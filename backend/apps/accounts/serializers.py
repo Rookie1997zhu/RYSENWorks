@@ -1,0 +1,88 @@
+from django.contrib.auth import get_user_model
+from rest_framework import serializers
+from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
+
+from apps.accounts.models import WechatBinding
+
+User = get_user_model()
+
+
+class UserSerializer(serializers.ModelSerializer):
+    wechat_bound = serializers.SerializerMethodField()
+
+    class Meta:
+        model = User
+        fields = ("id", "username", "first_name", "last_name", "role", "email", "is_active", "wechat_bound")
+        read_only_fields = ("id", "wechat_bound")
+
+    def get_wechat_bound(self, obj):
+        return WechatBinding.objects.filter(user_id=obj.pk).exists()
+
+
+class UserCreateSerializer(serializers.ModelSerializer):
+    password = serializers.CharField(write_only=True, min_length=6)
+
+    class Meta:
+        model = User
+        fields = ("id", "username", "password", "first_name", "last_name", "role", "email", "is_active")
+
+    def validate_role(self, value):
+        valid = {c[0] for c in User.Role.choices}
+        if value not in valid:
+            raise serializers.ValidationError("无效角色")
+        return value
+
+    def create(self, validated_data):
+        password = validated_data.pop("password")
+        user = User(**validated_data)
+        user.is_staff = validated_data.get("role") == User.Role.ADMIN
+        user.set_password(password)
+        user.save()
+        return user
+
+
+class UserUpdateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = User
+        fields = ("first_name", "last_name", "role", "email", "is_active")
+
+    def validate_role(self, value):
+        valid = {c[0] for c in User.Role.choices}
+        if value not in valid:
+            raise serializers.ValidationError("无效角色")
+        return value
+
+    def update(self, instance, validated_data):
+        role = validated_data.get("role", instance.role)
+        instance = super().update(instance, validated_data)
+        instance.is_staff = role == User.Role.ADMIN
+        instance.save(update_fields=["is_staff"])
+        return instance
+
+
+class ResetPasswordSerializer(serializers.Serializer):
+    password = serializers.CharField(min_length=6)
+
+
+class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
+    @classmethod
+    def get_token(cls, user):
+        token = super().get_token(user)
+        token["role"] = user.role
+        token["username"] = user.username
+        return token
+
+    def validate(self, attrs):
+        data = super().validate(attrs)
+        data["user"] = UserSerializer(self.user).data
+        return data
+
+
+class WechatLoginSerializer(serializers.Serializer):
+    code = serializers.CharField(min_length=1, max_length=128)
+
+
+class WechatBindSerializer(serializers.Serializer):
+    username = serializers.CharField(min_length=1, max_length=150)
+    password = serializers.CharField(min_length=1)
+    bind_ticket = serializers.CharField(min_length=1, max_length=128)

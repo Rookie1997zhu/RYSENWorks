@@ -1,0 +1,178 @@
+<template>
+  <view class="page">
+    <view class="card hero">
+      <view class="avatar">{{ avatarLetter }}</view>
+      <text class="username">{{ user?.username || '-' }}</text>
+      <text class="role">{{ roleLabel }}</text>
+    </view>
+
+    <view class="card">
+      <view class="row">
+        <text class="label">{{ t('profile.name') }}</text>
+        <text class="value">{{ user?.first_name || '-' }}</text>
+      </view>
+      <view class="row">
+        <text class="label">{{ t('profile.email') }}</text>
+        <text class="value">{{ user?.email || '-' }}</text>
+      </view>
+      <view class="row">
+        <text class="label">{{ t('profile.wechat') }}</text>
+        <text class="value">
+          {{ user?.wechat_bound ? t('profile.wechatBound') : t('profile.wechatUnbound') }}
+        </text>
+      </view>
+    </view>
+
+    <view class="card">
+      <view class="row clickable" @click="onToggleLang">
+        <text class="label">{{ t('profile.language') }}</text>
+        <text class="value link">
+          {{ locale === 'ko-KR' ? t('common.langZh') : t('common.langKo') }}
+        </text>
+      </view>
+    </view>
+
+    <button class="logout-btn" @click="onLogout">{{ t('common.logout') }}</button>
+  </view>
+</template>
+
+<script setup>
+import { computed, ref } from 'vue'
+import { onShow } from '@dcloudio/uni-app'
+import { useI18n } from 'vue-i18n'
+import { meApi } from '../../api/index.js'
+import { setNavTitle, syncTabBarLocale, toggleLocale } from '../../i18n/index.js'
+import { clearAuth, getUser, isLoggedIn, setAuth } from '../../stores/auth.js'
+
+const { t, locale } = useI18n()
+const user = ref(getUser())
+
+const avatarLetter = computed(() => {
+  const name = user.value?.username || user.value?.first_name || '?'
+  return String(name).slice(0, 1).toUpperCase()
+})
+
+const roleLabel = computed(() => {
+  const role = user.value?.role
+  return role ? t(`roles.${role}`) : '-'
+})
+
+function onToggleLang() {
+  toggleLocale()
+  setNavTitle('nav.profile')
+  syncTabBarLocale()
+}
+
+function onLogout() {
+  uni.showModal({
+    title: t('common.logout'),
+    content: t('profile.logoutConfirm'),
+    success(res) {
+      if (!res.confirm) return
+      clearAuth()
+      uni.reLaunch({ url: '/pages/login/index' })
+    },
+  })
+}
+
+async function reload() {
+  if (!isLoggedIn()) {
+    uni.reLaunch({ url: '/pages/login/index' })
+    return
+  }
+  try {
+    const res = await meApi()
+    if (res.data) {
+      user.value = res.data
+      setAuth({ user: res.data })
+    }
+  } catch {
+    user.value = getUser()
+  }
+}
+
+onShow(() => {
+  setNavTitle('nav.profile')
+  syncTabBarLocale()
+  reload()
+})
+</script>
+
+<style scoped>
+.page {
+  min-height: 100vh;
+  padding: 24rpx 28rpx calc(120rpx + env(safe-area-inset-bottom));
+  background: #f4f6f8;
+  box-sizing: border-box;
+}
+.card {
+  background: #fff;
+  border-radius: 14rpx;
+  padding: 8rpx 28rpx;
+  margin-bottom: 20rpx;
+}
+.hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 40rpx 28rpx 36rpx;
+}
+.avatar {
+  width: 112rpx;
+  height: 112rpx;
+  border-radius: 50%;
+  background: #1a3a4a;
+  color: #fff;
+  font-size: 44rpx;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 20rpx;
+}
+.username {
+  font-size: 34rpx;
+  font-weight: 600;
+  color: #1a3a4a;
+}
+.role {
+  margin-top: 8rpx;
+  font-size: 26rpx;
+  color: #7a8a94;
+}
+.row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 24rpx;
+  padding: 28rpx 0;
+  border-bottom: 1px solid #eef2f5;
+}
+.row:last-child {
+  border-bottom: none;
+}
+.row.clickable:active {
+  opacity: 0.7;
+}
+.label {
+  font-size: 28rpx;
+  color: #5a6f7a;
+  flex-shrink: 0;
+}
+.value {
+  font-size: 28rpx;
+  color: #1a3a4a;
+  text-align: right;
+  word-break: break-all;
+}
+.value.link {
+  color: #1a6f8a;
+}
+.logout-btn {
+  margin-top: 24rpx;
+  background: #fff !important;
+  color: #c45c4a !important;
+  border-radius: 14rpx !important;
+  font-size: 30rpx !important;
+}
+</style>

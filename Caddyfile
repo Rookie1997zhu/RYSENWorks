@@ -1,0 +1,35 @@
+# Easy ERP 反向代理
+#
+# 仅 HTTP（默认，适合本地 / 仅 IP）：
+#   ERP_SITE_ADDRESS 不设或设为 :80
+#
+# 正式小程序 HTTPS（域名需解析到本机，Caddy 自动申请证书）：
+#   在 .env 中设置 ERP_SITE_ADDRESS=erp.example.com
+#   并确保 docker-compose 映射了 80 与 443
+
+{$ERP_SITE_ADDRESS::80} {
+  encode gzip
+
+  handle /api* {
+    reverse_proxy backend:8000 {
+      transport http {
+        read_timeout 10m
+        write_timeout 10m
+      }
+    }
+  }
+
+  handle /media/* {
+    root * /srv
+    file_server
+  }
+
+  handle /static/* {
+    root * /srv
+    file_server
+  }
+
+  handle {
+    reverse_proxy frontend:80
+  }
+}

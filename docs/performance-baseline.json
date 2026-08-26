@@ -1,0 +1,22 @@
+{
+  "recorded_at": "2026-08-25",
+  "migration_check": "No changes detected",
+  "frontend_build": {
+    "order_list_chunk_gzip_kb": 4.89,
+    "order_list_chunk_raw_kb": 14.21,
+    "main_index_gzip_kb": 60.16,
+    "doc_preview_chunk_gzip_kb": 275.18,
+    "doc_preview_chunk_raw_kb": 936.21,
+    "stage_workbench_gzip_kb": 8.95,
+    "notes": "doc-preview (mammoth/xlsx) is split into its own async chunk and no longer ships with the default orders route."
+  },
+  "backend_checks": {
+    "django_check": "ok",
+    "health_endpoint": "/api/health/"
+  },
+  "notes": [
+    "Re-measure API p50/p95 for orders, inventory, notifications, attachment upload and Gemini translate under production-like load.",
+    "Compare SQL query counts before/after on notification list and inventory list.",
+    "Use the same auth token, page_size and dataset when re-running benchmarks."
+  ]
+}

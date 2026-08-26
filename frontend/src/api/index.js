@@ -1,0 +1,239 @@
+import http, { UPLOAD_TIMEOUT } from './http'
+
+function uploadRequestConfig(extra = {}) {
+  return {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: UPLOAD_TIMEOUT,
+    ...extra,
+  }
+}
+
+export function loginApi(username, password) {
+  return http.post('/auth/login/', { username, password })
+}
+
+export function meApi() {
+  return http.get('/auth/me/')
+}
+
+export function meUpdateApi(payload) {
+  return http.patch('/auth/me/', payload)
+}
+
+export function meChangePasswordApi(payload) {
+  return http.post('/auth/me/change-password/', payload)
+}
+
+export function customerListApi(params) {
+  return http.get('/customers/', { params })
+}
+
+export function customerCreateApi(payload) {
+  return http.post('/customers/', payload)
+}
+
+export function customerUpdateApi(id, payload) {
+  return http.patch(`/customers/${id}/`, payload)
+}
+
+export function customerDeleteApi(id) {
+  return http.delete(`/customers/${id}/`)
+}
+
+export function productListApi(params) {
+  return http.get('/products/', { params })
+}
+
+export function orderListApi(params) {
+  return http.get('/orders/', { params })
+}
+
+export function orderScheduleApi(params) {
+  return http.get('/orders/schedule/', { params })
+}
+
+export function orderCreateApi(payload) {
+  return http.post('/orders/', payload)
+}
+
+export function orderUpdateApi(id, payload) {
+  return http.patch(`/orders/${id}/`, payload)
+}
+
+export function orderDeleteApi(id) {
+  return http.delete(`/orders/${id}/`)
+}
+
+export function orderDetailApi(id) {
+  return http.get(`/orders/${id}/`)
+}
+
+export function orderImageContentApi(id, imageHtml) {
+  return http.patch(`/orders/${id}/image-content/`, { image_html: imageHtml })
+}
+
+export function orderRichMediaApi(id, file) {
+  const form = new FormData()
+  form.append('file', file)
+  return http.post(`/orders/${id}/rich-media/`, form, uploadRequestConfig())
+}
+
+export function orderRichFileApi(id, file) {
+  const form = new FormData()
+  form.append('file', file)
+  return http.post(`/orders/${id}/rich-file/`, form, uploadRequestConfig())
+}
+
+export function orderCommentsApi(orderId) {
+  return http.get(`/orders/${orderId}/comments/`)
+}
+
+export function orderCommentCreateApi(orderId, stage, content) {
+  return http.post(`/orders/${orderId}/comments/`, { content, stage })
+}
+
+export function commentTranslateApi(orderId, commentId, targetLang) {
+  return http.post(`/orders/${orderId}/comments/${commentId}/translate/`, {
+    target_lang: targetLang,
+  })
+}
+
+export function orderAdvanceApi(id) {
+  return http.post(`/orders/${id}/advance/`)
+}
+
+export function orderRollbackApi(id) {
+  return http.post(`/orders/${id}/rollback/`)
+}
+
+export function stageAttachmentsApi(orderId, stage) {
+  return http.get(`/orders/${orderId}/stages/${stage}/attachments/`)
+}
+
+export function stageUploadApi(orderId, stage, file, displayZone = 'panel', folderId = null, onUploadProgress = null) {
+  const form = new FormData()
+  form.append('file', file)
+  form.append('display_zone', displayZone)
+  if (folderId != null && folderId !== '') {
+    form.append('folder_id', String(folderId))
+  }
+  const config = uploadRequestConfig()
+  if (typeof onUploadProgress === 'function') {
+    config.onUploadProgress = onUploadProgress
+  }
+  return http.post(`/orders/${orderId}/stages/${stage}/attachments/`, form, config)
+}
+
+export function stageAttachmentMoveApi(orderId, stage, attachmentId, folderId) {
+  return http.patch(`/orders/${orderId}/stages/${stage}/attachments/${attachmentId}/`, {
+    folder_id: folderId,
+  })
+}
+
+export function stageFoldersApi(orderId, stage) {
+  return http.get(`/orders/${orderId}/stages/${stage}/folders/`)
+}
+
+export function stageFolderCreateApi(orderId, stage, payload) {
+  return http.post(`/orders/${orderId}/stages/${stage}/folders/`, payload)
+}
+
+export function stageFolderUpdateApi(orderId, stage, folderId, payload) {
+  return http.patch(`/orders/${orderId}/stages/${stage}/folders/${folderId}/`, payload)
+}
+
+export function stageFolderDeleteApi(orderId, stage, folderId) {
+  return http.delete(`/orders/${orderId}/stages/${stage}/folders/${folderId}/`)
+}
+
+export function stageReviewApi(orderId, stage, attachmentId, payload) {
+  return http.post(`/orders/${orderId}/stages/${stage}/attachments/${attachmentId}/review/`, payload)
+}
+
+export function stageAttachmentDeleteApi(orderId, stage, attachmentId) {
+  return http.delete(`/orders/${orderId}/stages/${stage}/attachments/${attachmentId}/`)
+}
+
+export function stageCommentsApi(orderId, stage) {
+  return http.get(`/orders/${orderId}/stages/${stage}/comments/`)
+}
+
+export function stageCommentCreateApi(orderId, stage, content) {
+  return http.post(`/orders/${orderId}/stages/${stage}/comments/`, { content, stage })
+}
+
+export function userListApi(params) {
+  return http.get('/users/', { params })
+}
+
+export function userCreateApi(payload) {
+  return http.post('/users/', payload)
+}
+
+export function userUpdateApi(id, payload) {
+  return http.patch(`/users/${id}/`, payload)
+}
+
+export function userResetPasswordApi(id, password) {
+  return http.post(`/users/${id}/reset-password/`, { password })
+}
+
+export function inventoryListApi(params) {
+  return http.get('/inventory/items/', { params })
+}
+
+export function inventoryCreateApi(payload) {
+  const form = new FormData()
+  form.append('code', payload.code)
+  form.append('name', payload.name)
+  form.append('model_no', payload.model_no || '')
+  form.append('quantity', String(payload.quantity ?? 0))
+  form.append('shelf_location', payload.shelf_location || '')
+  form.append('supplier_name', payload.supplier_name || '')
+  if (payload.reason) form.append('reason', payload.reason)
+  if (payload.image) form.append('image', payload.image)
+  return http.post('/inventory/items/create/', form, uploadRequestConfig())
+}
+
+export function inventoryUpdateApi(id, payload) {
+  const form = new FormData()
+  form.append('code', payload.code)
+  form.append('name', payload.name)
+  form.append('model_no', payload.model_no || '')
+  form.append('shelf_location', payload.shelf_location || '')
+  form.append('supplier_name', payload.supplier_name || '')
+  if (payload.image) form.append('image', payload.image)
+  return http.patch(`/inventory/items/${id}/update/`, form, uploadRequestConfig())
+}
+
+export function inventoryDeleteApi(id, reason) {
+  return http.post(`/inventory/items/${id}/delete/`, { reason })
+}
+
+export function inventoryAdjustApi(payload) {
+  return http.post('/inventory/items/adjust/', payload)
+}
+
+export function inventoryMovementsApi(params) {
+  return http.get('/inventory/movements/', { params })
+}
+
+export function notificationListApi(params) {
+  return http.get('/notifications/', { params })
+}
+
+export function notificationUnreadApi() {
+  return http.get('/notifications/unread-count/')
+}
+
+export function notificationReadApi(id) {
+  return http.post(`/notifications/${id}/read/`)
+}
+
+export function notificationReadAllApi() {
+  return http.post('/notifications/read-all/')
+}
+
+export function notificationReadOrderApi(orderId) {
+  return http.post(`/notifications/read-order/${orderId}/`)
+}

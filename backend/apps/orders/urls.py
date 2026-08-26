@@ -1,0 +1,61 @@
+from django.urls import include, path
+from rest_framework.routers import DefaultRouter
+
+from apps.orders.views import (
+    CommentTranslateView,
+    OrderCommentListCreateView,
+    OrderViewSet,
+    StageAttachmentDetailView,
+    StageAttachmentListCreateView,
+    StageAttachmentReviewView,
+    StageCommentListCreateView,
+    StageFolderDetailView,
+    StageFolderListCreateView,
+)
+
+router = DefaultRouter()
+router.register("orders", OrderViewSet, basename="order")
+
+urlpatterns = [
+    path("", include(router.urls)),
+    path(
+        "orders/<int:order_id>/comments/",
+        OrderCommentListCreateView.as_view(),
+        name="order_comments",
+    ),
+    path(
+        "orders/<int:order_id>/comments/<int:comment_id>/translate/",
+        CommentTranslateView.as_view(),
+        name="comment_translate",
+    ),
+    path(
+        "orders/<int:order_id>/stages/<str:stage>/folders/",
+        StageFolderListCreateView.as_view(),
+        name="stage_folders",
+    ),
+    path(
+        "orders/<int:order_id>/stages/<str:stage>/folders/<int:folder_id>/",
+        StageFolderDetailView.as_view(),
+        name="stage_folder_detail",
+    ),
+    path(
+        "orders/<int:order_id>/stages/<str:stage>/attachments/",
+        StageAttachmentListCreateView.as_view(),
+        name="stage_attachments",
+    ),
+    path(
+        "orders/<int:order_id>/stages/<str:stage>/attachments/<int:attachment_id>/",
+        StageAttachmentDetailView.as_view(),
+        name="stage_attachment_detail",
+    ),
+    path(
+        "orders/<int:order_id>/stages/<str:stage>/attachments/<int:attachment_id>/review/",
+        StageAttachmentReviewView.as_view(),
+        name="stage_attachment_review",
+    ),
+    path(
+        "orders/<int:order_id>/stages/<str:stage>/comments/",
+        StageCommentListCreateView.as_view(),
+        name="stage_comments",
+    ),
+]

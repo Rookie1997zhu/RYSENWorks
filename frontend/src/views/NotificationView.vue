@@ -1,0 +1,112 @@
+<template>
+  <div class="page">
+    <div class="header-row">
+      <h2 class="page-title">{{ t('notification.title') }}</h2>
+      <el-button @click="markAll">{{ t('notification.markAllRead') }}</el-button>
+    </div>
+    <div class="panel">
+      <div v-if="items.length === 0" class="muted">{{ t('notification.empty') }}</div>
+      <div
+        v-for="n in items"
+        :key="n.id"
+        class="notif-item"
+        :class="{ unread: !n.is_read }"
+        @click="open(n)"
+      >
+        <div class="line">
+          <strong>{{ n.order_no }}</strong>
+          <span>· {{ stageLabel(n.stage) }}</span>
+          <span>· {{ n.actor_name }}</span>
+          <span>· {{ eventLabel(n.event_type) }}</span>
+        </div>
+        <div class="summary">{{ n.summary }}</div>
+        <div class="muted time">{{ formatTime(n.created_at) }}</div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
+import { ElMessage } from 'element-plus'
+import { notificationListApi, notificationReadAllApi, notificationReadApi } from '@/api'
+
+const { t } = useI18n()
+const router = useRouter()
+const items = ref([])
+
+function formatTime(v) {
+  return new Date(v).toLocaleString('zh-CN')
+}
+
+function stageLabel(s) {
+  return t(`order.stages.${s}`)
+}
+
+function eventLabel(type) {
+  if (type === 'comment') return t('notification.comment')
+  if (type === 'advance') return t('notification.advance')
+  if (type === 'rollback') return t('notification.rollback')
+  return t('notification.upload')
+}
+
+async function load() {
+  try {
+    const res = await notificationListApi()
+    items.value = res.data.items || res.data
+  } catch (e) {
+    ElMessage.error(e?.message || '加载失败')
+  }
+}
+
+async function markAll() {
+  await notificationReadAllApi()
+  await load()
+}
+
+async function open(n) {
+  await notificationReadApi(n.id)
+  router.push({
+    name: 'orders',
+    query: { order: String(n.order), stage: n.stage },
+  })
+}
+
+onMounted(load)
+</script>
+
+<style scoped>
+.header-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.notif-item {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--erp-border);
+  cursor: pointer;
+}
+.notif-item.unread {
+  background: #f0fdfa;
+  margin: 0 -12px;
+  padding-left: 12px;
+  padding-right: 12px;
+  border-radius: 8px;
+}
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.summary {
+  margin-top: 4px;
+}
+.time {
+  margin-top: 4px;
+  font-size: 12px;
+}
+</style>

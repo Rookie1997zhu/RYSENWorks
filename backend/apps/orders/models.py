@@ -1,0 +1,216 @@
+from django.conf import settings
+from django.db import models
+from django.db.models import Max
+
+
+class Order(models.Model):
+    class Stage(models.TextChoices):
+        ORDER = "order", "订单"
+        PURCHASE = "purchase", "采购"
+        WAREHOUSE = "warehouse", "仓库"
+        PRODUCTION = "production", "生产"
+        SHIPPING = "shipping", "出货"
+        DONE = "done", "完成"
+
+    STAGE_FLOW = [
+        Stage.ORDER,
+        Stage.PURCHASE,
+        Stage.WAREHOUSE,
+        Stage.PRODUCTION,
+        Stage.SHIPPING,
+        Stage.DONE,
+    ]
+
+    order_no = models.CharField(max_length=32, unique=True)
+    name = models.CharField(max_length=200, blank=True, default="")
+    customer = models.ForeignKey("catalog.Customer", on_delete=models.PROTECT, related_name="orders")
+    customer_seq = models.PositiveIntegerField(null=True, blank=True)
+    product = models.ForeignKey(
+        "catalog.Product",
+        on_delete=models.PROTECT,
+        related_name="orders",
+        null=True,
+        blank=True,
+    )
+    quantity = models.PositiveIntegerField(null=True, blank=True)
+    delivery_date = models.DateField()
+    start_date = models.DateField(null=True, blank=True)
+    remark = models.TextField(blank=True, default="")
+    image_html = models.TextField(blank=True, default="")
+    current_stage = models.CharField(max_length=20, choices=Stage.choices, default=Stage.ORDER)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="created_orders"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["-created_at"], name="orders_order_created_desc"),
+            models.Index(fields=["delivery_date"], name="orders_order_delivery_date"),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["customer", "customer_seq"],
+                name="uniq_order_customer_seq",
+            ),
+        ]
+
+    def __str__(self):
+        return self.order_no
+
+    @staticmethod
+    def allocate_order_no(customer):
+        """按客户独立流水分配订单号，形如 12-001；超过 300 继续递增。
+
+        调用方须置于 transaction.atomic() 内，以便 select_for_update 覆盖到建单完成。
+        """
+        from apps.catalog.models import Customer
+
+        locked = Customer.objects.select_for_update().get(pk=customer.pk)
+        last = (
+            Order.objects.filter(customer_id=locked.pk)
+            .aggregate(m=Max("customer_seq"))
+            .get("m")
+        )
+        seq = int(last or 0) + 1
+        order_no = f"{locked.pk}-{seq:03d}"
+        return order_no, seq
+
+    def advance(self):
+        if self.current_stage == self.Stage.DONE:
+            raise ValueError("订单已完成")
+        idx = self.STAGE_FLOW.index(self.current_stage)
+        self.current_stage = self.STAGE_FLOW[idx + 1]
+        self.save(update_fields=["current_stage", "updated_at"])
+
+    def rollback(self):
+        if self.current_stage == self.Stage.ORDER:
+            raise ValueError("已在首个阶段，无法回档")
+        idx = self.STAGE_FLOW.index(self.current_stage)
+        self.current_stage = self.STAGE_FLOW[idx - 1]
+        self.save(update_fields=["current_stage", "updated_at"])
+
+
+class StageAttachment(models.Model):
+    class ReviewStatus(models.TextChoices):
+        NONE = "none", "无需审核"
+        PENDING = "pending", "待审核"
+        APPROVED = "approved", "已同意"
+        REJECTED = "rejected", "已拒绝"
+
+    class DisplayZone(models.TextChoices):
+        PANEL = "panel", "文件区"
+        CHAT = "chat", "留言区"
+
+    class ConversionStatus(models.TextChoices):
+        NOT_REQUIRED = "not_required", "无需转换"
+        PENDING = "pending", "待转换"
+        PROCESSING = "processing", "转换中"
+        DONE = "done", "已完成"
+        FAILED = "failed", "转换失败"
+
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="attachments")
+    stage = models.CharField(max_length=20, choices=Order.Stage.choices)
+    folder = models.ForeignKey(
+        "StageFolder",
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="attachments",
+    )
+    file = models.FileField(upload_to="stage_files/%Y/%m/")
+    preview_pdf = models.FileField(upload_to="stage_previews/%Y/%m/", blank=True, null=True)
+    original_name = models.CharField(max_length=255)
+    is_image = models.BooleanField(default=False)
+    display_zone = models.CharField(
+        max_length=20, choices=DisplayZone.choices, default=DisplayZone.PANEL
+    )
+    conversion_status = models.CharField(
+        max_length=20,
+        choices=ConversionStatus.choices,
+        default=ConversionStatus.NOT_REQUIRED,
+    )
+    conversion_error = models.CharField(max_length=500, blank=True, default="")
+    review_status = models.CharField(
+        max_length=20, choices=ReviewStatus.choices, default=ReviewStatus.NONE
+    )
+    reject_reason = models.TextField(blank=True, default="")
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="reviewed_attachments",
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="uploaded_attachments"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+
+class StageFolder(models.Model):
+    MAX_DEPTH = 10
+
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="folders")
+    stage = models.CharField(max_length=20, choices=Order.Stage.choices)
+    name = models.CharField(max_length=100)
+    parent = models.ForeignKey(
+        "self",
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="children",
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="created_folders"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["name", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["order", "stage", "parent", "name"],
+                name="uniq_stage_folder_sibling_name",
+            ),
+            models.UniqueConstraint(
+                fields=["order", "stage", "name"],
+                condition=models.Q(parent__isnull=True),
+                name="uniq_stage_folder_root_name",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.order_id}:{self.stage}/{self.name}"
+
+    def depth(self) -> int:
+        depth = 0
+        current = self.parent
+        seen = set()
+        while current is not None:
+            if current.pk in seen:
+                break
+            seen.add(current.pk)
+            depth += 1
+            current = current.parent
+        return depth
+
+
+class StageComment(models.Model):
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="comments")
+    stage = models.CharField(max_length=20, choices=Order.Stage.choices)
+    content = models.TextField()
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="stage_comments"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at"]

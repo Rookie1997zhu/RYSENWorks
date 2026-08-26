@@ -1,0 +1,46 @@
+from django.conf import settings
+from django.db import models
+
+
+class Notification(models.Model):
+    class EventType(models.TextChoices):
+        COMMENT = "comment", "留言"
+        UPLOAD = "upload", "上传附件"
+        ADVANCE = "advance", "推进阶段"
+        ROLLBACK = "rollback", "回档"
+
+    order = models.ForeignKey("orders.Order", on_delete=models.CASCADE, related_name="notifications")
+    stage = models.CharField(max_length=20)
+    event_type = models.CharField(max_length=20, choices=EventType.choices)
+    summary = models.CharField(max_length=255)
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="acted_notifications"
+    )
+    attachment = models.ForeignKey(
+        "orders.StageAttachment", null=True, blank=True, on_delete=models.SET_NULL
+    )
+    comment = models.ForeignKey(
+        "orders.StageComment", null=True, blank=True, on_delete=models.SET_NULL
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["-created_at"], name="notif_created_desc"),
+            models.Index(fields=["order", "actor"], name="notif_order_actor"),
+        ]
+
+
+class NotificationRead(models.Model):
+    notification = models.ForeignKey(Notification, on_delete=models.CASCADE, related_name="reads")
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="notification_reads"
+    )
+    read_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = ("notification", "user")
+        indexes = [
+            models.Index(fields=["user", "notification"], name="notifread_user_notif"),
+        ]

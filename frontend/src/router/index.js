@@ -1,0 +1,90 @@
+import { createRouter, createWebHistory } from 'vue-router'
+import { useAuthStore } from '@/stores/auth'
+
+const router = createRouter({
+  history: createWebHistory(),
+  routes: [
+    {
+      path: '/login',
+      name: 'login',
+      component: () => import('@/views/LoginView.vue'),
+      meta: { public: true },
+    },
+    {
+      path: '/',
+      component: () => import('@/views/AppLayout.vue'),
+      children: [
+        { path: '', redirect: '/orders' },
+        {
+          path: 'orders',
+          name: 'orders',
+          component: () => import('@/views/OrderListView.vue'),
+        },
+        {
+          path: 'schedule',
+          name: 'schedule',
+          component: () => import('@/views/ScheduleView.vue'),
+        },
+        {
+          path: 'orders/:id',
+          name: 'order-detail',
+          redirect: (to) => ({
+            name: 'orders',
+            query: {
+              order: String(to.params.id),
+              ...(to.query.stage ? { stage: String(to.query.stage) } : {}),
+            },
+          }),
+        },
+        {
+          path: 'inventory',
+          name: 'inventory',
+          component: () => import('@/views/InventoryView.vue'),
+        },
+        {
+          path: 'notifications',
+          name: 'notifications',
+          component: () => import('@/views/NotificationView.vue'),
+        },
+        {
+          path: 'help',
+          name: 'help',
+          component: () => import('@/views/HelpView.vue'),
+        },
+        {
+          path: 'profile',
+          name: 'profile',
+          component: () => import('@/views/ProfileView.vue'),
+        },
+        {
+          path: 'users',
+          name: 'users',
+          component: () => import('@/views/UsersView.vue'),
+          meta: { admin: true },
+        },
+        {
+          path: 'customers',
+          name: 'customers',
+          component: () => import('@/views/CustomersView.vue'),
+          meta: { admin: true },
+        },
+      ],
+    },
+  ],
+})
+
+router.beforeEach((to) => {
+  const auth = useAuthStore()
+  if (!to.meta.public && !auth.isLoggedIn) {
+    return { name: 'login', query: { redirect: to.fullPath } }
+  }
+  if (to.name === 'login' && auth.isLoggedIn) {
+    return { name: 'orders' }
+  }
+  if (to.meta.admin && !auth.isAdmin) {
+    return { name: 'orders' }
+  }
+  return true
+})
+
+export default router

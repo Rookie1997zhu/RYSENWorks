@@ -1,0 +1,705 @@
+import logging
+import mimetypes
+import os
+import uuid
+
+from django.core.files.storage import default_storage
+from django.db import transaction
+from django.db.models import Count, F, IntegerField, OuterRef, Value
+from django.db.models.functions import Coalesce, TruncDate
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from rest_framework import viewsets
+from rest_framework.decorators import action
+from rest_framework.parsers import FormParser, MultiPartParser
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.views import APIView
+
+from apps.common.gemini_translate import (
+    GeminiNotConfiguredError,
+    GeminiRateLimitError,
+    GeminiTranslateError,
+    translate_html,
+)
+from apps.common.gotenberg_convert import is_convertible_filename
+from apps.common.permissions import (
+    IsAdminRole,
+    canDeleteAttachment,
+    canRollback,
+    canUploadOrAdvance,
+)
+from apps.common.response import fail, ok
+from apps.notifications.models import Notification
+from apps.notifications.services import create_notification
+from apps.orders.models import Order, StageAttachment, StageComment, StageFolder
+from apps.orders.serializers import (
+    AttachmentReviewSerializer,
+    OrderCreateSerializer,
+    OrderImageContentSerializer,
+    OrderListSerializer,
+    OrderScheduleQuerySerializer,
+    OrderScheduleSerializer,
+    OrderSerializer,
+    OrderUpdateSerializer,
+    StageAttachmentMoveSerializer,
+    StageAttachmentSerializer,
+    StageCommentSerializer,
+    StageFolderSerializer,
+    StageFolderWriteSerializer,
+)
+from apps.orders.tasks import enqueue_attachment_pdf_conversion
+
+logger = logging.getLogger(__name__)
+
+VALID_STAGES = {
+    Order.Stage.ORDER,
+    Order.Stage.PURCHASE,
+    Order.Stage.WAREHOUSE,
+    Order.Stage.PRODUCTION,
+    Order.Stage.SHIPPING,
+}
+
+
+def resolveStageFolder(order, stage, folder_id):
+    """Resolve folder_id to StageFolder or None; raises ValueError with (code, message)."""
+    if folder_id in (None, "", "null"):
+        return None
+    try:
+        folder_pk = int(folder_id)
+    except (TypeError, ValueError):
+        raise ValueError(("VALIDATION_ERROR", "无效的文件夹"))
+    folder = StageFolder.objects.filter(pk=folder_pk, order=order, stage=stage).first()
+    if folder is None:
+        raise ValueError(("VALIDATION_ERROR", "文件夹不存在或不属于当前阶段"))
+    return folder
+
+
+def folderDepthFromParent(parent) -> int:
+    if parent is None:
+        return 0
+    return parent.depth() + 1
+
+
+def wouldCreateCycle(folder, new_parent) -> bool:
+    if new_parent is None:
+        return False
+    if new_parent.pk == folder.pk:
+        return True
+    current = new_parent
+    seen = {folder.pk}
+    while current is not None:
+        if current.pk in seen:
+            return True
+        seen.add(current.pk)
+        current = current.parent
+    return False
+
+
+REVIEW_REQUIRED_STAGES = {
+    Order.Stage.PURCHASE,
+    Order.Stage.WAREHOUSE,
+    Order.Stage.PRODUCTION,
+    Order.Stage.SHIPPING,
+}
+
+
+class OrderViewSet(viewsets.ModelViewSet):
+    queryset = Order.objects.select_related("customer", "product", "created_by").all()
+    permission_classes = [IsAuthenticated]
+    http_method_names = ["get", "post", "patch", "delete", "head", "options"]
+
+    def get_permissions(self):
+        if self.action in ("partial_update", "update", "destroy"):
+            return [IsAuthenticated(), IsAdminRole()]
+        return [IsAuthenticated()]
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        user = self.request.user
+        if user.is_authenticated:
+            unread_subquery = (
+                Notification.objects.filter(order_id=OuterRef("pk"))
+                .exclude(actor_id=user.id)
+                .exclude(reads__user=user)
+                .order_by()
+                .values("order_id")
+                .annotate(cnt=Count("id"))
+                .values("cnt")[:1]
+            )
+            qs = qs.annotate(
+                _unread_count=Coalesce(
+                    unread_subquery,
+                    Value(0),
+                    output_field=IntegerField(),
+                )
+            )
+        return qs
+
+    def get_serializer_class(self):
+        if self.action == "create":
+            return OrderCreateSerializer
+        if self.action in ("partial_update", "update"):
+            return OrderUpdateSerializer
+        return OrderSerializer
+
+    def get_serializer_context(self):
+        ctx = super().get_serializer_context()
+        ctx["request"] = self.request
+        return ctx
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        ctx = self.get_serializer_context()
+        if page is not None:
+            serializer = OrderListSerializer(page, many=True, context=ctx)
+            return self.get_paginated_response(serializer.data)
+        return ok(OrderListSerializer(queryset, many=True, context=ctx).data, request=request)
+
+    def retrieve(self, request, *args, **kwargs):
+        return ok(
+            OrderSerializer(self.get_object(), context=self.get_serializer_context()).data,
+            request=request,
+        )
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        order = serializer.save()
+        order = self.get_queryset().get(pk=order.pk)
+        return ok(
+            OrderSerializer(order, context=self.get_serializer_context()).data,
+            message="创建成功",
+            request=request,
+            status=201,
+        )
+
+    def partial_update(self, request, *args, **kwargs):
+        order = self.get_object()
+        serializer = self.get_serializer(order, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        order = serializer.save()
+        order = self.get_queryset().get(pk=order.pk)
+        return ok(
+            OrderSerializer(order, context=self.get_serializer_context()).data,
+            message="更新成功",
+            request=request,
+        )
+
+    def destroy(self, request, *args, **kwargs):
+        order = self.get_object()
+        order.delete()
+        return ok({}, message="已删除", request=request)
+
+    @action(detail=False, methods=["get"], url_path="schedule")
+    def schedule(self, request):
+        query = OrderScheduleQuerySerializer(
+            data={
+                "from_date": request.query_params.get("from"),
+                "to_date": request.query_params.get("to"),
+            }
+        )
+        if not query.is_valid():
+            return fail(
+                "VALIDATION_ERROR",
+                "校验失败",
+                errors=query.errors,
+                request=request,
+                status=400,
+            )
+        from_date = query.validated_data["from_date"]
+        to_date = query.validated_data["to_date"]
+        qs = (
+            self.get_queryset()
+            .annotate(
+                effective_start=Coalesce(
+                    F("start_date"),
+                    TruncDate("created_at"),
+                )
+            )
+            .filter(effective_start__lte=to_date, delivery_date__gte=from_date)
+            .order_by("effective_start", "id")
+        )
+        return ok(
+            OrderScheduleSerializer(qs, many=True).data,
+            request=request,
+        )
+
+    @action(detail=True, methods=["post"], url_path="advance")
+    def advance(self, request, pk=None):
+        order = self.get_object()
+        if order.current_stage == Order.Stage.DONE:
+            return fail("ORDER_ALREADY_DONE", "订单已完成", request=request, status=400)
+        if not canUploadOrAdvance(request.user, order.current_stage):
+            return fail("AUTH_FORBIDDEN", "无权推进当前阶段", request=request, status=403)
+        prev_stage = order.current_stage
+        stage_labels = dict(Order.Stage.choices)
+        try:
+            order.advance()
+        except ValueError as exc:
+            return fail("ORDER_ALREADY_DONE", str(exc), request=request, status=400)
+        create_notification(
+            order=order,
+            stage=prev_stage,
+            event_type=Notification.EventType.ADVANCE,
+            actor=request.user,
+            summary=f"{request.user.username} 完成了{stage_labels.get(prev_stage, prev_stage)}阶段",
+        )
+        order = self.get_queryset().get(pk=order.pk)
+        return ok(
+            OrderSerializer(order, context=self.get_serializer_context()).data,
+            message="已推进阶段",
+            request=request,
+        )
+
+    @action(detail=True, methods=["post"], url_path="rollback")
+    def rollback(self, request, pk=None):
+        order = self.get_object()
+        if order.current_stage == Order.Stage.ORDER:
+            return fail("ORDER_AT_FIRST_STAGE", "已在首个阶段，无法回档", request=request, status=400)
+        if not canRollback(request.user, order.current_stage):
+            return fail("AUTH_FORBIDDEN", "无权回档当前阶段", request=request, status=403)
+        from_stage = order.current_stage
+        stage_labels = dict(Order.Stage.choices)
+        try:
+            order.rollback()
+        except ValueError as exc:
+            return fail("ORDER_AT_FIRST_STAGE", str(exc), request=request, status=400)
+        create_notification(
+            order=order,
+            stage=order.current_stage,
+            event_type=Notification.EventType.ROLLBACK,
+            actor=request.user,
+            summary=(
+                f"{request.user.username} 将订单从"
+                f"{stage_labels.get(from_stage, from_stage)}回档到"
+                f"{stage_labels.get(order.current_stage, order.current_stage)}"
+            ),
+        )
+        order = self.get_queryset().get(pk=order.pk)
+        return ok(
+            OrderSerializer(order, context=self.get_serializer_context()).data,
+            message="已回档阶段",
+            request=request,
+        )
+
+    @action(detail=True, methods=["patch"], url_path="image-content")
+    def image_content(self, request, pk=None):
+        order = self.get_object()
+        serializer = OrderImageContentSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        order.image_html = serializer.validated_data.get("image_html", "")
+        order.save(update_fields=["image_html", "updated_at"])
+        return ok(
+            OrderSerializer(order, context=self.get_serializer_context()).data,
+            message="保存成功",
+            request=request,
+        )
+
+    @action(
+        detail=True,
+        methods=["post"],
+        url_path="rich-media",
+        parser_classes=[MultiPartParser, FormParser],
+    )
+    def rich_media(self, request, pk=None):
+        order = self.get_object()
+        upload = request.FILES.get("file")
+        if not upload:
+            return fail("VALIDATION_ERROR", "请上传文件", errors={"file": "必填"}, request=request)
+        content_type = upload.content_type or mimetypes.guess_type(upload.name)[0] or ""
+        if not content_type.startswith("image/"):
+            return fail("VALIDATION_ERROR", "请上传图片文件", request=request, status=400)
+        url = _save_rich_upload(request, order.pk, upload)
+        return ok({"url": url}, message="上传成功", request=request, status=201)
+
+    @action(
+        detail=True,
+        methods=["post"],
+        url_path="rich-file",
+        parser_classes=[MultiPartParser, FormParser],
+    )
+    def rich_file(self, request, pk=None):
+        order = self.get_object()
+        upload = request.FILES.get("file")
+        if not upload:
+            return fail("VALIDATION_ERROR", "请上传文件", errors={"file": "必填"}, request=request)
+        url = _save_rich_upload(request, order.pk, upload)
+        return ok({"url": url, "name": upload.name}, message="上传成功", request=request, status=201)
+
+
+def _save_rich_upload(request, order_id, upload):
+    ext = os.path.splitext(upload.name)[1]
+    name = f"rich_files/{order_id}/{uuid.uuid4().hex}{ext}"
+    path = default_storage.save(name, upload)
+    relative = default_storage.url(path)
+    if request is not None:
+        return request.build_absolute_uri(relative)
+    return relative
+
+
+class OrderCommentListCreateView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, order_id):
+        order = get_object_or_404(Order, pk=order_id)
+        qs = order.comments.select_related("author").all()
+        return ok(StageCommentSerializer(qs, many=True).data, request=request)
+
+    @transaction.atomic
+    def post(self, request, order_id):
+        order = get_object_or_404(Order, pk=order_id)
+        stage = (request.data.get("stage") or Order.Stage.ORDER).strip()
+        if stage not in VALID_STAGES:
+            return fail("VALIDATION_ERROR", "无效阶段", request=request)
+        serializer = StageCommentSerializer(data={**request.data, "stage": stage})
+        serializer.is_valid(raise_exception=True)
+        comment = serializer.save(order=order, author=request.user, stage=stage)
+        create_notification(
+            order=order,
+            stage=stage,
+            event_type="comment",
+            actor=request.user,
+            summary=(comment.content[:80] + ("…" if len(comment.content) > 80 else "")),
+            comment=comment,
+        )
+        return ok(StageCommentSerializer(comment).data, message="留言成功", request=request, status=201)
+
+
+class StageAttachmentListCreateView(APIView):
+    permission_classes = [IsAuthenticated]
+    parser_classes = [MultiPartParser, FormParser]
+
+    def get(self, request, order_id, stage):
+        if stage not in VALID_STAGES:
+            return fail("VALIDATION_ERROR", "无效阶段", request=request)
+        order = get_object_or_404(Order, pk=order_id)
+        qs = order.attachments.filter(stage=stage).select_related("uploaded_by", "reviewed_by")
+        data = StageAttachmentSerializer(qs, many=True, context={"request": request}).data
+        return ok(data, request=request)
+
+    def post(self, request, order_id, stage):
+        if stage not in VALID_STAGES:
+            return fail("VALIDATION_ERROR", "无效阶段", request=request)
+        if not canUploadOrAdvance(request.user, stage):
+            return fail("AUTH_FORBIDDEN", "无权在此阶段上传", request=request, status=403)
+        order = get_object_or_404(Order, pk=order_id)
+        upload = request.FILES.get("file")
+        if not upload:
+            return fail("VALIDATION_ERROR", "请上传文件", errors={"file": "必填"}, request=request)
+
+        content_type = upload.content_type or mimetypes.guess_type(upload.name)[0] or ""
+        is_image = content_type.startswith("image/")
+        zone = (request.data.get("display_zone") or StageAttachment.DisplayZone.PANEL).strip()
+        if zone not in StageAttachment.DisplayZone.values:
+            zone = StageAttachment.DisplayZone.PANEL
+        review_status = (
+            StageAttachment.ReviewStatus.PENDING
+            if stage in REVIEW_REQUIRED_STAGES
+            else StageAttachment.ReviewStatus.NONE
+        )
+        folder_raw = request.data.get("folder_id", None)
+        try:
+            folder = resolveStageFolder(order, stage, folder_raw)
+        except ValueError as exc:
+            code, message = exc.args[0]
+            return fail(code, message, request=request)
+
+        needs_conversion = (not is_image) and is_convertible_filename(upload.name)
+        conversion_status = (
+            StageAttachment.ConversionStatus.PENDING
+            if needs_conversion
+            else StageAttachment.ConversionStatus.NOT_REQUIRED
+        )
+        with transaction.atomic():
+            attachment = StageAttachment.objects.create(
+                order=order,
+                stage=stage,
+                folder=folder,
+                file=upload,
+                original_name=upload.name,
+                is_image=is_image,
+                display_zone=zone,
+                conversion_status=conversion_status,
+                review_status=review_status,
+                uploaded_by=request.user,
+            )
+            create_notification(
+                order=order,
+                stage=stage,
+                event_type="upload",
+                actor=request.user,
+                summary=upload.name,
+                attachment=attachment,
+            )
+            if needs_conversion:
+                attachment_id = attachment.pk
+
+                def _enqueue():
+                    try:
+                        enqueue_attachment_pdf_conversion(attachment_id)
+                    except Exception:
+                        logger.exception(
+                            "Failed to enqueue PDF conversion attachment=%s",
+                            attachment_id,
+                        )
+                        StageAttachment.objects.filter(pk=attachment_id).update(
+                            conversion_status=StageAttachment.ConversionStatus.FAILED,
+                            conversion_error="预览任务入队失败",
+                        )
+
+                transaction.on_commit(_enqueue)
+
+        attachment = StageAttachment.objects.select_related("uploaded_by", "reviewed_by").get(
+            pk=attachment.pk
+        )
+        data = StageAttachmentSerializer(attachment, context={"request": request}).data
+        return ok(data, message="上传成功", request=request, status=201)
+
+
+class StageAttachmentDetailView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @transaction.atomic
+    def patch(self, request, order_id, stage, attachment_id):
+        if stage not in VALID_STAGES:
+            return fail("VALIDATION_ERROR", "无效阶段", request=request)
+        if not canUploadOrAdvance(request.user, stage):
+            return fail("AUTH_FORBIDDEN", "无权移动此阶段文件", request=request, status=403)
+        order = get_object_or_404(Order, pk=order_id)
+        attachment = get_object_or_404(StageAttachment, pk=attachment_id, order=order, stage=stage)
+        serializer = StageAttachmentMoveSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        folder_raw = serializer.validated_data.get("folder_id")
+        try:
+            folder = resolveStageFolder(order, stage, folder_raw)
+        except ValueError as exc:
+            code, message = exc.args[0]
+            return fail(code, message, request=request)
+        attachment.folder = folder
+        attachment.save(update_fields=["folder"])
+        data = StageAttachmentSerializer(attachment, context={"request": request}).data
+        return ok(data, message="已移动", request=request)
+
+    @transaction.atomic
+    def delete(self, request, order_id, stage, attachment_id):
+        if stage not in VALID_STAGES:
+            return fail("VALIDATION_ERROR", "无效阶段", request=request)
+        order = get_object_or_404(Order, pk=order_id)
+        attachment = get_object_or_404(StageAttachment, pk=attachment_id, order=order, stage=stage)
+        if not canDeleteAttachment(request.user, attachment):
+            return fail("AUTH_FORBIDDEN", "无权删除该附件", request=request, status=403)
+        if attachment.file:
+            attachment.file.delete(save=False)
+        if attachment.preview_pdf:
+            attachment.preview_pdf.delete(save=False)
+        attachment.delete()
+        return ok({}, message="已删除", request=request)
+
+
+
+def collectFolderSubtreeIds(root_folder):
+    """Return root + all descendant folder ids (BFS)."""
+    ids = [root_folder.id]
+    queue = [root_folder.id]
+    while queue:
+        parent_id = queue.pop(0)
+        child_ids = list(
+            StageFolder.objects.filter(parent_id=parent_id).values_list("id", flat=True)
+        )
+        ids.extend(child_ids)
+        queue.extend(child_ids)
+    return ids
+
+
+def cascadeDeleteStageFolder(folder):
+    """Delete folder subtree: attachments (and disk files) then folders."""
+    folder_ids = collectFolderSubtreeIds(folder)
+    attachments = list(StageAttachment.objects.filter(folder_id__in=folder_ids))
+    for attachment in attachments:
+        if attachment.file:
+            attachment.file.delete(save=False)
+        if attachment.preview_pdf:
+            attachment.preview_pdf.delete(save=False)
+    StageAttachment.objects.filter(folder_id__in=folder_ids).delete()
+    folder.delete()
+
+
+class StageFolderListCreateView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, order_id, stage):
+        if stage not in VALID_STAGES:
+            return fail("VALIDATION_ERROR", "无效阶段", request=request)
+        order = get_object_or_404(Order, pk=order_id)
+        qs = order.folders.filter(stage=stage).select_related("created_by", "parent")
+        data = StageFolderSerializer(qs, many=True).data
+        return ok(data, request=request)
+
+    @transaction.atomic
+    def post(self, request, order_id, stage):
+        if stage not in VALID_STAGES:
+            return fail("VALIDATION_ERROR", "无效阶段", request=request)
+        if not canUploadOrAdvance(request.user, stage):
+            return fail("AUTH_FORBIDDEN", "无权在此阶段管理文件夹", request=request, status=403)
+        order = get_object_or_404(Order, pk=order_id)
+        serializer = StageFolderWriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        name = serializer.validated_data.get("name")
+        if not name:
+            return fail("VALIDATION_ERROR", "文件夹名称不能为空", errors={"name": "必填"}, request=request)
+        parent_raw = serializer.validated_data.get("parent_id", None)
+        if "parent_id" not in request.data:
+            parent_raw = None
+        else:
+            parent_raw = serializer.validated_data.get("parent_id", None)
+        try:
+            parent = resolveStageFolder(order, stage, parent_raw)
+        except ValueError as exc:
+            code, message = exc.args[0]
+            return fail(code, message, request=request)
+        depth = folderDepthFromParent(parent)
+        if depth >= StageFolder.MAX_DEPTH:
+            return fail("VALIDATION_ERROR", f"文件夹最多嵌套 {StageFolder.MAX_DEPTH} 层", request=request)
+        if StageFolder.objects.filter(order=order, stage=stage, parent=parent, name=name).exists():
+            return fail("VALIDATION_ERROR", "同级已存在同名文件夹", errors={"name": "重名"}, request=request)
+        folder = StageFolder.objects.create(
+            order=order,
+            stage=stage,
+            name=name,
+            parent=parent,
+            created_by=request.user,
+        )
+        return ok(StageFolderSerializer(folder).data, message="创建成功", request=request, status=201)
+
+
+class StageFolderDetailView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @transaction.atomic
+    def patch(self, request, order_id, stage, folder_id):
+        if stage not in VALID_STAGES:
+            return fail("VALIDATION_ERROR", "无效阶段", request=request)
+        if not canUploadOrAdvance(request.user, stage):
+            return fail("AUTH_FORBIDDEN", "无权在此阶段管理文件夹", request=request, status=403)
+        order = get_object_or_404(Order, pk=order_id)
+        folder = get_object_or_404(StageFolder, pk=folder_id, order=order, stage=stage)
+        write = StageFolderWriteSerializer(data=request.data)
+        write.is_valid(raise_exception=True)
+        new_name = write.validated_data.get("name", folder.name)
+        new_parent = folder.parent
+        if "parent_id" in request.data:
+            try:
+                new_parent = resolveStageFolder(order, stage, write.validated_data.get("parent_id"))
+            except ValueError as exc:
+                code, message = exc.args[0]
+                return fail(code, message, request=request)
+            if wouldCreateCycle(folder, new_parent):
+                return fail("FOLDER_CYCLE", "不能将文件夹移动到自身或其子文件夹下", request=request)
+            depth = folderDepthFromParent(new_parent)
+            if depth >= StageFolder.MAX_DEPTH:
+                return fail(
+                    "VALIDATION_ERROR",
+                    f"文件夹最多嵌套 {StageFolder.MAX_DEPTH} 层",
+                    request=request,
+                )
+        if (
+            StageFolder.objects.filter(order=order, stage=stage, parent=new_parent, name=new_name)
+            .exclude(pk=folder.pk)
+            .exists()
+        ):
+            return fail("VALIDATION_ERROR", "同级已存在同名文件夹", errors={"name": "重名"}, request=request)
+        folder.name = new_name
+        folder.parent = new_parent
+        folder.save(update_fields=["name", "parent", "updated_at"])
+        return ok(StageFolderSerializer(folder).data, message="已更新", request=request)
+
+    @transaction.atomic
+    def delete(self, request, order_id, stage, folder_id):
+        if stage not in VALID_STAGES:
+            return fail("VALIDATION_ERROR", "无效阶段", request=request)
+        if not canUploadOrAdvance(request.user, stage):
+            return fail("AUTH_FORBIDDEN", "无权在此阶段管理文件夹", request=request, status=403)
+        order = get_object_or_404(Order, pk=order_id)
+        folder = get_object_or_404(StageFolder, pk=folder_id, order=order, stage=stage)
+        cascadeDeleteStageFolder(folder)
+        return ok({}, message="已删除", request=request)
+
+
+class StageAttachmentReviewView(APIView):
+    permission_classes = [IsAuthenticated, IsAdminRole]
+
+    @transaction.atomic
+    def post(self, request, order_id, stage, attachment_id):
+        if stage not in REVIEW_REQUIRED_STAGES:
+            return fail("VALIDATION_ERROR", "该阶段无需审核", request=request)
+        order = get_object_or_404(Order, pk=order_id)
+        attachment = get_object_or_404(StageAttachment, pk=attachment_id, order=order, stage=stage)
+        serializer = AttachmentReviewSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        action_name = serializer.validated_data["action"]
+        if attachment.review_status != StageAttachment.ReviewStatus.PENDING:
+            return fail("ATTACHMENT_NOT_PENDING", "当前附件不在待审核状态", request=request, status=409)
+
+        if action_name == "approve":
+            attachment.review_status = StageAttachment.ReviewStatus.APPROVED
+            attachment.reject_reason = ""
+        else:
+            attachment.review_status = StageAttachment.ReviewStatus.REJECTED
+            attachment.reject_reason = serializer.validated_data["reject_reason"].strip()
+        attachment.reviewed_by = request.user
+        attachment.reviewed_at = timezone.now()
+        attachment.save()
+        data = StageAttachmentSerializer(attachment, context={"request": request}).data
+        return ok(data, message="审核完成", request=request)
+
+
+class StageCommentListCreateView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, order_id, stage):
+        if stage not in VALID_STAGES:
+            return fail("VALIDATION_ERROR", "无效阶段", request=request)
+        order = get_object_or_404(Order, pk=order_id)
+        qs = order.comments.filter(stage=stage).select_related("author")
+        return ok(StageCommentSerializer(qs, many=True).data, request=request)
+
+    @transaction.atomic
+    def post(self, request, order_id, stage):
+        if stage not in VALID_STAGES:
+            return fail("VALIDATION_ERROR", "无效阶段", request=request)
+        order = get_object_or_404(Order, pk=order_id)
+        serializer = StageCommentSerializer(data={**request.data, "stage": stage})
+        serializer.is_valid(raise_exception=True)
+        comment = serializer.save(order=order, author=request.user, stage=stage)
+        create_notification(
+            order=order,
+            stage=stage,
+            event_type="comment",
+            actor=request.user,
+            summary=(comment.content[:80] + ("…" if len(comment.content) > 80 else "")),
+            comment=comment,
+        )
+        return ok(StageCommentSerializer(comment).data, message="留言成功", request=request, status=201)
+
+
+class CommentTranslateView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, order_id, comment_id):
+        get_object_or_404(Order, pk=order_id)
+        comment = get_object_or_404(StageComment, pk=comment_id, order_id=order_id)
+        target_lang = (request.data.get("target_lang") or "").strip()
+        if target_lang not in ("zh-CN", "ko-KR"):
+            return fail("VALIDATION_ERROR", "无效目标语言", request=request)
+
+        try:
+            translated_html = translate_html(comment.content, target_lang, user_id=request.user.id)
+        except GeminiNotConfiguredError:
+            return fail("GEMINI_NOT_CONFIGURED", "翻译服务未配置", request=request, status=503)
+        except GeminiRateLimitError:
+            return fail("GEMINI_RATE_LIMITED", "翻译请求过于频繁，请稍后再试", request=request, status=429)
+        except GeminiTranslateError:
+            return fail("GEMINI_TRANSLATE_FAILED", "翻译失败，请稍后重试", request=request, status=502)
+
+        return ok({"translated_html": translated_html}, message="翻译成功", request=request)

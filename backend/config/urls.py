@@ -1,0 +1,21 @@
+from django.contrib import admin
+from django.urls import include, path
+from django.conf import settings
+from django.conf.urls.static import static
+
+from apps.accounts.urls import auth_urlpatterns, user_urlpatterns
+from apps.common.views import HealthView
+
+urlpatterns = [
+    path("admin/", admin.site.urls),
+    path("api/health/", HealthView.as_view()),
+    path("api/auth/", include(auth_urlpatterns)),
+    path("api/", include(user_urlpatterns)),
+    path("api/", include("apps.catalog.urls")),
+    path("api/", include("apps.orders.urls")),
+    path("api/", include("apps.inventory.urls")),
+    path("api/", include("apps.notifications.urls")),
+]
+
+if settings.DEBUG:
+    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

@@ -1,0 +1,104 @@
+services:
+  frontend:
+    build: ./frontend
+    container_name: erp-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+
+  backend:
+    build: ./backend
+    container_name: erp-backend
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      SEED_DEMO: ${SEED_DEMO:-0}
+    volumes:
+      - ./backend:/app
+      - media_data:/app/media
+      - static_data:/app/staticfiles
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      gotenberg:
+        condition: service_started
+
+  worker:
+    build: ./backend
+    container_name: erp-worker
+    restart: unless-stopped
+    env_file:
+      - .env
+    entrypoint: ["python", "manage.py", "rqworker", "pdf"]
+    volumes:
+      - ./backend:/app
+      - media_data:/app/media
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      gotenberg:
+        condition: service_started
+
+  gotenberg:
+    image: gotenberg/gotenberg:8
+    container_name: erp-gotenberg
+    restart: unless-stopped
+    command:
+      - gotenberg
+      - --api-timeout=120s
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+
+  db:
+    image: postgres:15
+    container_name: erp-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-erp}
+      POSTGRES_USER: ${DB_USER:-erp_user}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-erp_password}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: erp-redis
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: erp-caddy
+    restart: unless-stopped
+    ports:
+      - "0.0.0.0:80:80"
+      - "0.0.0.0:443:443"
+    environment:
+      ERP_SITE_ADDRESS: ${ERP_SITE_ADDRESS:-:80}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+      - media_data:/srv/media:ro
+      - static_data:/srv/static:ro
+    depends_on:
+      - frontend
+      - backend
+
+volumes:
+  pg_data:
+  caddy_data:
+  caddy_config:
+  media_data:
+  static_data:

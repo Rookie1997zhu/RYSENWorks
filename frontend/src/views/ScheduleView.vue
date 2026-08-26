@@ -1,0 +1,153 @@
+<template>
+  <div class="page schedule-page">
+    <h2 class="page-title">{{ t('schedule.title') }}</h2>
+    <div class="panel schedule-panel">
+      <FullCalendar class="schedule-calendar" :options="calendarOptions" />
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { computed, reactive, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
+import FullCalendar from '@fullcalendar/vue3'
+import dayGridPlugin from '@fullcalendar/daygrid'
+import timeGridPlugin from '@fullcalendar/timegrid'
+import interactionPlugin from '@fullcalendar/interaction'
+import zhCnLocale from '@fullcalendar/core/locales/zh-cn'
+import koLocale from '@fullcalendar/core/locales/ko'
+import { orderScheduleApi } from '@/api'
+
+const STAGE_COLORS = {
+  order: '#0f766e',
+  purchase: '#2563eb',
+  warehouse: '#d97706',
+  production: '#7c3aed',
+  shipping: '#db2777',
+  done: '#6b7280',
+}
+
+const { t, locale } = useI18n()
+const router = useRouter()
+
+const fcLocale = computed(() => (locale.value === 'ko-KR' ? koLocale : zhCnLocale))
+
+function formatDate(d) {
+  if (!d) return ''
+  const year = d.getFullYear()
+  const month = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+function addOneDay(dateStr) {
+  const d = new Date(`${dateStr}T00:00:00`)
+  d.setDate(d.getDate() + 1)
+  return formatDate(d)
+}
+
+function mapOrdersToEvents(items) {
+  return (items || [])
+    .filter((o) => o.start_date && o.delivery_date)
+    .map((o) => ({
+      id: String(o.id),
+      title: o.name ? `${o.order_no} ${o.name}` : o.order_no,
+      start: o.start_date,
+      end: addOneDay(o.delivery_date),
+      allDay: true,
+      backgroundColor: STAGE_COLORS[o.current_stage] || STAGE_COLORS.order,
+      borderColor: STAGE_COLORS[o.current_stage] || STAGE_COLORS.order,
+      extendedProps: { orderId: o.id },
+    }))
+}
+
+function fetchEvents(info, successCallback, failureCallback) {
+  const from = formatDate(info.start)
+  const to = formatDate(new Date(info.end.getTime() - 1))
+  orderScheduleApi({ from, to })
+    .then((res) => {
+      successCallback(mapOrdersToEvents(res.data || []))
+    })
+    .catch((err) => {
+      failureCallback(err)
+    })
+}
+
+const calendarOptions = reactive({
+  plugins: [dayGridPlugin, timeGridPlugin, interactionPlugin],
+  initialView: 'dayGridMonth',
+  locale: fcLocale.value,
+  height: 'auto',
+  contentHeight: 'auto',
+  expandRows: true,
+  headerToolbar: {
+    left: 'prev,next today',
+    center: 'title',
+    right: 'dayGridMonth,timeGridWeek,timeGridDay',
+  },
+  buttonText: {
+    today: t('schedule.today'),
+    month: t('schedule.month'),
+    week: t('schedule.week'),
+    day: t('schedule.day'),
+  },
+  events: fetchEvents,
+  eventClick: (info) => {
+    const orderId = info.event.extendedProps.orderId || info.event.id
+    router.push({ name: 'orders', query: { order: String(orderId) } })
+  },
+})
+
+watch(locale, () => {
+  calendarOptions.locale = fcLocale.value
+  calendarOptions.buttonText = {
+    today: t('schedule.today'),
+    month: t('schedule.month'),
+    week: t('schedule.week'),
+    day: t('schedule.day'),
+  }
+})
+</script>
+
+<style scoped>
+.schedule-panel {
+  overflow-x: auto;
+}
+
+.schedule-calendar {
+  min-width: 280px;
+  min-height: 520px;
+}
+
+.schedule-calendar :deep(.fc) {
+  --fc-border-color: var(--erp-border);
+  --fc-button-bg-color: var(--erp-accent);
+  --fc-button-border-color: var(--erp-accent);
+  --fc-button-hover-bg-color: #0d9488;
+  --fc-button-hover-border-color: #0d9488;
+  --fc-button-active-bg-color: #115e59;
+  --fc-button-active-border-color: #115e59;
+  --fc-today-bg-color: var(--erp-accent-soft);
+}
+
+.schedule-calendar :deep(.fc-event) {
+  cursor: pointer;
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+@media (max-width: 768px) {
+  .schedule-calendar :deep(.fc-header-toolbar) {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .schedule-calendar :deep(.fc-toolbar-chunk) {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px;
+  }
+}
+</style>

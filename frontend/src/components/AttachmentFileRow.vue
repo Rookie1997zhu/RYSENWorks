@@ -1,0 +1,257 @@
+<template>
+  <div class="attachment-row">
+    <div class="attachment-row-main">
+      <el-image
+        v-if="showThumb"
+        :src="fileUrl"
+        :preview-src-list="[fileUrl]"
+        fit="cover"
+        class="thumb-sm"
+      />
+      <span class="file-name" :title="filename">{{ filename }}</span>
+      <el-tag v-if="conversionTag" size="small" :type="conversionTag.type">{{ conversionTag.label }}</el-tag>
+      <el-tag v-if="reviewStatus" size="small" :type="statusType(reviewStatus)">{{ statusLabel }}</el-tag>
+      <span v-if="metaText" class="muted meta-inline">{{ metaText }}</span>
+    </div>
+    <div class="attachment-row-actions">
+      <el-button size="small" plain :disabled="conversionInProgress" @click="openPreview">
+        {{ t('order.preview') }}
+      </el-button>
+      <el-button size="small" plain :loading="downloading" @click="onDownload">{{ t('order.download') }}</el-button>
+      <slot name="actions" />
+    </div>
+    <p v-if="rejectReason" class="reject">{{ t('order.rejectReason') }}：{{ rejectReason }}</p>
+
+    <el-dialog
+      v-model="previewVisible"
+      :title="filename"
+      class="responsive-dialog preview-dialog"
+      width="80%"
+      destroy-on-close
+      append-to-body
+      @closed="resetPreview"
+    >
+      <div v-loading="previewLoading" class="preview-body">
+        <img v-if="previewType === 'image'" :src="fileUrl" class="preview-image" alt="" />
+        <iframe v-else-if="previewType === 'pdf'" :src="pdfPreviewUrl" class="preview-iframe" title="preview" />
+        <div v-else-if="previewType === 'document'" class="preview-document" v-html="previewHtml" />
+      </div>
+    </el-dialog>
+  </div>
+</template>
+
+<script setup>
+import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { ElMessage } from 'element-plus'
+import {
+  buildDocumentPreviewHtml,
+  canPreviewFile,
+  fetchFileBuffer,
+  isPdfFile,
+} from '@/utils/filePreview'
+import { downloadFile } from '@/utils/fileDownload'
+
+const props = defineProps({
+  fileUrl: { type: String, required: true },
+  previewPdfUrl: { type: String, default: '' },
+  filename: { type: String, default: '' },
+  isImage: { type: Boolean, default: false },
+  showThumb: { type: Boolean, default: false },
+  conversionStatus: { type: String, default: '' },
+  reviewStatus: { type: String, default: '' },
+  metaText: { type: String, default: '' },
+  rejectReason: { type: String, default: '' },
+})
+
+const { t } = useI18n()
+const previewVisible = ref(false)
+const previewLoading = ref(false)
+const downloading = ref(false)
+const previewType = ref(null)
+const previewHtml = ref('')
+
+const isPdf = computed(() => isPdfFile(props.filename))
+const pdfPreviewUrl = computed(() => {
+  if (isPdf.value) return props.fileUrl
+  if (props.previewPdfUrl) return props.previewPdfUrl
+  return ''
+})
+const statusLabel = computed(() => (props.reviewStatus ? t(`order.${props.reviewStatus}`) : ''))
+const conversionInProgress = computed(() =>
+  ['pending', 'processing'].includes(props.conversionStatus),
+)
+const conversionTag = computed(() => {
+  if (conversionInProgress.value) {
+    return { type: 'warning', label: t('order.converting') }
+  }
+  if (props.conversionStatus === 'failed') {
+    return { type: 'danger', label: t('order.convertFailed') }
+  }
+  return null
+})
+
+function statusType(s) {
+  return { pending: 'warning', approved: 'success', rejected: 'danger', none: 'info' }[s] || 'info'
+}
+
+function resetPreview() {
+  previewType.value = null
+  previewHtml.value = ''
+  previewLoading.value = false
+}
+
+async function openPreview() {
+  if (conversionInProgress.value) {
+    ElMessage.info(t('order.convertingWait'))
+    return
+  }
+  if (!canPreviewFile(props.filename, props.isImage)) {
+    ElMessage.warning(t('order.previewUnsupported'))
+    return
+  }
+
+  resetPreview()
+  previewVisible.value = true
+
+  if (props.isImage) {
+    previewType.value = 'image'
+    return
+  }
+  if (pdfPreviewUrl.value) {
+    previewType.value = 'pdf'
+    return
+  }
+  if (isPdf.value) {
+    previewType.value = 'pdf'
+    return
+  }
+
+  previewLoading.value = true
+  try {
+    const buffer = await fetchFileBuffer(props.fileUrl)
+    previewHtml.value = await buildDocumentPreviewHtml(buffer, props.filename)
+    previewType.value = 'document'
+  } catch {
+    previewVisible.value = false
+    ElMessage.warning(t('order.previewUnsupported'))
+  } finally {
+    previewLoading.value = false
+  }
+}
+
+async function onDownload() {
+  downloading.value = true
+  try {
+    await downloadFile(props.fileUrl, props.filename)
+  } finally {
+    downloading.value = false
+  }
+}
+</script>
+
+<style scoped>
+.attachment-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--erp-border);
+}
+.attachment-row:last-child {
+  border-bottom: none;
+}
+.attachment-row-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+.attachment-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+.file-name {
+  max-width: min(420px, 100%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  color: var(--erp-ink);
+}
+.thumb-sm {
+  width: 40px;
+  height: 40px;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+.meta-inline {
+  font-size: 12px;
+}
+.reject {
+  width: 100%;
+  margin: 0;
+  color: #b91c1c;
+  font-size: 12px;
+}
+.preview-body {
+  min-height: 200px;
+}
+.preview-image {
+  display: block;
+  max-width: 100%;
+  max-height: 70vh;
+  margin: 0 auto;
+}
+.preview-iframe {
+  width: 100%;
+  height: 70vh;
+  border: none;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+.preview-document {
+  max-height: 70vh;
+  overflow: auto;
+  padding: 4px;
+  line-height: 1.6;
+  color: var(--erp-ink);
+}
+.preview-document :deep(.sheet-block + .sheet-block) {
+  margin-top: 20px;
+}
+.preview-document :deep(.sheet-title) {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.preview-document :deep(table) {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13px;
+}
+.preview-document :deep(td),
+.preview-document :deep(th) {
+  border: 1px solid var(--erp-border);
+  padding: 4px 8px;
+  vertical-align: top;
+}
+.preview-document :deep(p) {
+  margin: 0 0 8px;
+}
+
+@media (max-width: 768px) {
+  .attachment-row-actions {
+    margin-left: 0;
+    width: 100%;
+  }
+  .file-name {
+    max-width: 100%;
+  }
+}
+</style>

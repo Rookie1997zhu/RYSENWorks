@@ -1,0 +1,354 @@
+from django.utils import timezone
+from rest_framework import serializers
+
+from apps.catalog.serializers import CustomerSerializer, ProductSerializer
+from apps.common.html_sanitize import html_has_content, sanitize_html
+from apps.orders.models import Order, StageAttachment, StageComment, StageFolder
+
+
+def user_display_name(user):
+    if not user:
+        return ""
+    name = (user.first_name or "").strip()
+    return name or user.username
+
+
+class StageAttachmentSerializer(serializers.ModelSerializer):
+    uploaded_by_name = serializers.CharField(source="uploaded_by.username", read_only=True)
+    reviewed_by_name = serializers.CharField(source="reviewed_by.username", read_only=True, default="")
+    file_url = serializers.SerializerMethodField()
+    preview_pdf_url = serializers.SerializerMethodField()
+    folder_id = serializers.IntegerField(read_only=True, allow_null=True)
+
+    class Meta:
+        model = StageAttachment
+        fields = (
+            "id",
+            "stage",
+            "folder_id",
+            "file",
+            "file_url",
+            "preview_pdf_url",
+            "original_name",
+            "is_image",
+            "display_zone",
+            "conversion_status",
+            "review_status",
+            "reject_reason",
+            "reviewed_by",
+            "reviewed_by_name",
+            "reviewed_at",
+            "uploaded_by",
+            "uploaded_by_name",
+            "created_at",
+        )
+        read_only_fields = (
+            "id",
+            "folder_id",
+            "file_url",
+            "preview_pdf_url",
+            "is_image",
+            "display_zone",
+            "conversion_status",
+            "review_status",
+            "reject_reason",
+            "reviewed_by",
+            "reviewed_by_name",
+            "reviewed_at",
+            "uploaded_by",
+            "uploaded_by_name",
+            "created_at",
+        )
+
+    def get_file_url(self, obj):
+        request = self.context.get("request")
+        if obj.file and request:
+            return request.build_absolute_uri(obj.file.url)
+        if obj.file:
+            return obj.file.url
+        return ""
+
+    def get_preview_pdf_url(self, obj):
+        request = self.context.get("request")
+        if obj.preview_pdf and request:
+            return request.build_absolute_uri(obj.preview_pdf.url)
+        if obj.preview_pdf:
+            return obj.preview_pdf.url
+        return ""
+
+
+class StageCommentSerializer(serializers.ModelSerializer):
+    author_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = StageComment
+        fields = ("id", "stage", "content", "author", "author_name", "created_at")
+        read_only_fields = ("id", "author", "author_name", "created_at")
+
+    def get_author_name(self, obj):
+        return user_display_name(obj.author)
+
+    def validate_content(self, value):
+        value = sanitize_html(value or "")
+        if not html_has_content(value):
+            raise serializers.ValidationError("留言内容不能为空")
+        return value
+
+
+class OrderImageContentSerializer(serializers.Serializer):
+    image_html = serializers.CharField(required=False, allow_blank=True)
+
+    def validate_image_html(self, value):
+        return sanitize_html(value or "")
+
+
+class OrderListSerializer(serializers.ModelSerializer):
+    customer_detail = CustomerSerializer(source="customer", read_only=True)
+    product_detail = ProductSerializer(source="product", read_only=True)
+    created_by_name = serializers.SerializerMethodField()
+    current_stage_label = serializers.CharField(source="get_current_stage_display", read_only=True)
+    unread_count = serializers.SerializerMethodField()
+    has_unread = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Order
+        fields = (
+            "id",
+            "order_no",
+            "name",
+            "customer",
+            "customer_seq",
+            "customer_detail",
+            "product",
+            "product_detail",
+            "quantity",
+            "delivery_date",
+            "start_date",
+            "remark",
+            "current_stage",
+            "current_stage_label",
+            "created_by",
+            "created_by_name",
+            "created_at",
+            "updated_at",
+            "unread_count",
+            "has_unread",
+        )
+        read_only_fields = fields
+
+    def get_created_by_name(self, obj):
+        return user_display_name(obj.created_by)
+
+    def get_unread_count(self, obj):
+        if hasattr(obj, "_unread_count"):
+            return int(obj._unread_count or 0)
+        return 0
+
+    def get_has_unread(self, obj):
+        return self.get_unread_count(obj) > 0
+
+
+class OrderSerializer(OrderListSerializer):
+    class Meta(OrderListSerializer.Meta):
+        fields = OrderListSerializer.Meta.fields + ("image_html",)
+        read_only_fields = OrderListSerializer.Meta.read_only_fields + ("image_html",)
+
+    def get_unread_count(self, obj):
+        if hasattr(obj, "_unread_count"):
+            return int(obj._unread_count or 0)
+        request = self.context.get("request")
+        if not request or not request.user.is_authenticated:
+            return 0
+        from apps.notifications.models import Notification
+
+        return (
+            Notification.objects.filter(order_id=obj.pk)
+            .exclude(actor_id=request.user.id)
+            .exclude(reads__user=request.user)
+            .count()
+        )
+
+
+class OrderWriteSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Order
+        fields = ("name", "delivery_date")
+
+    def validate_name(self, value):
+        value = (value or "").strip()
+        if not value:
+            raise serializers.ValidationError("订单名必填")
+        return value
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        delivery_date = attrs.get("delivery_date")
+        if delivery_date is None and self.instance is not None:
+            delivery_date = self.instance.delivery_date
+        if delivery_date is None:
+            return attrs
+
+        if self.instance is not None:
+            start = self.instance.start_date or (
+                self.instance.created_at.date() if self.instance.created_at else timezone.localdate()
+            )
+        else:
+            start = timezone.localdate()
+
+        if delivery_date < start:
+            raise serializers.ValidationError({"delivery_date": "交货日期不能早于起始日期"})
+        return attrs
+
+
+class OrderCreateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Order
+        fields = ("customer", "order_no", "name", "delivery_date")
+        extra_kwargs = {"customer": {"required": True}}
+
+    def validate_order_no(self, value):
+        value = (value or "").strip()
+        if not value:
+            raise serializers.ValidationError("订单编号必填")
+        if len(value) > 32:
+            raise serializers.ValidationError("订单编号不能超过 32 个字符")
+        if Order.objects.filter(order_no=value).exists():
+            raise serializers.ValidationError("订单编号已存在")
+        return value
+
+    def validate_name(self, value):
+        value = (value or "").strip()
+        if not value:
+            raise serializers.ValidationError("订单名必填")
+        return value
+
+    def validate_customer(self, value):
+        if value is None:
+            raise serializers.ValidationError("客户必选")
+        return value
+
+    def validate(self, attrs):
+        delivery_date = attrs.get("delivery_date")
+        if delivery_date is not None:
+            start = timezone.localdate()
+            if delivery_date < start:
+                raise serializers.ValidationError({"delivery_date": "交货日期不能早于起始日期"})
+        return attrs
+
+    def create(self, validated_data):
+        user = self.context["request"].user
+        order_no = validated_data.pop("order_no")
+        return Order.objects.create(
+            created_by=user,
+            current_stage=Order.Stage.ORDER,
+            start_date=timezone.localdate(),
+            order_no=order_no,
+            **validated_data,
+        )
+
+
+class OrderUpdateSerializer(OrderWriteSerializer):
+    class Meta(OrderWriteSerializer.Meta):
+        fields = OrderWriteSerializer.Meta.fields + ("order_no",)
+
+    def validate_order_no(self, value):
+        value = (value or "").strip()
+        if not value:
+            raise serializers.ValidationError("订单编号必填")
+        if len(value) > 32:
+            raise serializers.ValidationError("订单编号不能超过 32 个字符")
+        qs = Order.objects.filter(order_no=value)
+        if self.instance:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise serializers.ValidationError("订单编号已存在")
+        return value
+
+
+class OrderScheduleQuerySerializer(serializers.Serializer):
+    from_date = serializers.DateField()
+    to_date = serializers.DateField()
+
+    def validate(self, attrs):
+        if attrs["from_date"] > attrs["to_date"]:
+            raise serializers.ValidationError({"to_date": "结束日期不能早于开始日期"})
+        return attrs
+
+
+class OrderScheduleSerializer(serializers.ModelSerializer):
+    start_date = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Order
+        fields = (
+            "id",
+            "order_no",
+            "name",
+            "start_date",
+            "delivery_date",
+            "current_stage",
+        )
+
+    def get_start_date(self, obj):
+        if obj.start_date:
+            return obj.start_date
+        if obj.created_at:
+            return obj.created_at.date()
+        return None
+
+
+class AttachmentReviewSerializer(serializers.Serializer):
+    action = serializers.ChoiceField(choices=["approve", "reject"])
+    reject_reason = serializers.CharField(required=False, allow_blank=True)
+
+    def validate(self, attrs):
+        if attrs.get("action") == "reject" and not (attrs.get("reject_reason") or "").strip():
+            raise serializers.ValidationError({"reject_reason": "不同意时必须填写理由"})
+        return attrs
+
+
+class StageFolderSerializer(serializers.ModelSerializer):
+    parent_id = serializers.IntegerField(read_only=True, allow_null=True)
+    created_by_name = serializers.CharField(source="created_by.username", read_only=True)
+
+    class Meta:
+        model = StageFolder
+        fields = (
+            "id",
+            "stage",
+            "name",
+            "parent_id",
+            "created_by",
+            "created_by_name",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = (
+            "id",
+            "stage",
+            "parent_id",
+            "created_by",
+            "created_by_name",
+            "created_at",
+            "updated_at",
+        )
+
+
+class StageFolderWriteSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=100, required=False)
+    parent_id = serializers.IntegerField(required=False, allow_null=True)
+
+    def validate_name(self, value):
+        value = (value or "").strip()
+        if not value:
+            raise serializers.ValidationError("文件夹名称不能为空")
+        return value
+
+    def validate(self, attrs):
+        if "name" not in attrs and "parent_id" not in self.initial_data:
+            raise serializers.ValidationError("请提供 name 或 parent_id")
+        return attrs
+
+
+class StageAttachmentMoveSerializer(serializers.Serializer):
+    folder_id = serializers.IntegerField(required=True, allow_null=True)

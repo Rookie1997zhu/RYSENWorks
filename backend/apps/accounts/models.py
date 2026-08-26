@@ -1,0 +1,36 @@
+from django.conf import settings
+from django.contrib.auth.models import AbstractUser
+from django.db import models
+
+
+class User(AbstractUser):
+    class Role(models.TextChoices):
+        ADMIN = "admin", "管理员"
+        PURCHASE = "purchase", "采购"
+        WAREHOUSE = "warehouse", "仓库"
+        PRODUCTION = "production", "生产"
+
+    role = models.CharField(max_length=20, choices=Role.choices, default=Role.PURCHASE)
+
+    def __str__(self):
+        return f"{self.username}({self.role})"
+
+
+class WechatBinding(models.Model):
+    """微信小程序 openid 与员工账号的一对一绑定。"""
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="wechat_binding",
+    )
+    openid = models.CharField(max_length=64, unique=True, db_index=True)
+    unionid = models.CharField(max_length=64, blank=True, default="", null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "微信绑定"
+        verbose_name_plural = "微信绑定"
+
+    def __str__(self):
+        return f"{self.openid} -> {self.user_id}"

@@ -1,0 +1,119 @@
+import hashlib
+import logging
+import re
+import time
+
+from django.conf import settings
+from django.core.cache import cache
+
+from apps.common.html_sanitize import sanitize_html
+
+logger = logging.getLogger(__name__)
+
+LANG_MAP = {
+    "zh-CN": "Simplified Chinese",
+    "ko-KR": "Korean",
+}
+
+
+class GeminiNotConfiguredError(Exception):
+    pass
+
+
+class GeminiTranslateError(Exception):
+    pass
+
+
+class GeminiRateLimitError(Exception):
+    pass
+
+
+def _plain_text_length(html: str) -> int:
+    text = re.sub(r"<[^>]+>", " ", html or "")
+    return len(re.sub(r"\s+", " ", text).strip())
+
+
+def _cache_key(html: str, target_lang: str) -> str:
+    digest = hashlib.sha256(f"{target_lang}:{html}".encode("utf-8")).hexdigest()
+    return f"gemini:translate:{digest}"
+
+
+def _check_rate_limit(user_id: int) -> None:
+    limit = getattr(settings, "GEMINI_TRANSLATE_RATE_LIMIT", 10)
+    window = getattr(settings, "GEMINI_TRANSLATE_RATE_WINDOW", 60)
+    key = f"gemini:rate:{user_id}"
+    count = cache.get(key, 0)
+    if count >= limit:
+        raise GeminiRateLimitError("rate limit exceeded")
+    cache.set(key, count + 1, timeout=window)
+
+
+def translate_html(html: str, target_lang: str, *, user_id: int | None = None) -> str:
+    if not settings.GEMINI_API_KEY:
+        raise GeminiNotConfiguredError("GEMINI_API_KEY not configured")
+
+    if target_lang not in LANG_MAP:
+        raise ValueError(f"Unsupported target_lang: {target_lang}")
+
+    max_chars = getattr(settings, "GEMINI_TRANSLATE_MAX_CHARS", 8000)
+    if _plain_text_length(html) > max_chars:
+        raise GeminiTranslateError(f"input exceeds {max_chars} characters")
+
+    if user_id is not None:
+        _check_rate_limit(user_id)
+
+    cache_key = _cache_key(html, target_lang)
+    cached = cache.get(cache_key)
+    if cached:
+        logger.info("Gemini translate cache hit target_lang=%s user_id=%s", target_lang, user_id)
+        return cached
+
+    import google.generativeai as genai
+
+    genai.configure(api_key=settings.GEMINI_API_KEY)
+    model = genai.GenerativeModel(settings.GEMINI_MODEL)
+
+    target_name = LANG_MAP[target_lang]
+    prompt = (
+        f"You are a professional translator. Translate the visible text in the following HTML "
+        f"to {target_name}.\n\n"
+        "Rules:\n"
+        "- Preserve all HTML tags, attributes, structure, image src URLs, and link href URLs exactly.\n"
+        "- Only translate human-readable text content.\n"
+        "- Do NOT wrap the output in markdown code blocks.\n"
+        "- Return only the translated HTML, no explanations.\n\n"
+        f"HTML:\n{html}"
+    )
+
+    timeout = getattr(settings, "GEMINI_TRANSLATE_TIMEOUT", 30)
+    started = time.perf_counter()
+    try:
+        response = model.generate_content(prompt, request_options={"timeout": timeout})
+        text = (response.text or "").strip()
+        if text.startswith("```"):
+            text = re.sub(r"^```(?:html)?\s*", "", text)
+            text = re.sub(r"\s*```$", "", text)
+        translated = sanitize_html(text)
+        elapsed_ms = int((time.perf_counter() - started) * 1000)
+        logger.info(
+            "Gemini translate ok elapsed_ms=%s target_lang=%s user_id=%s chars=%s",
+            elapsed_ms,
+            target_lang,
+            user_id,
+            _plain_text_length(html),
+        )
+        cache_ttl = getattr(settings, "GEMINI_TRANSLATE_CACHE_TTL", 3600)
+        cache.set(cache_key, translated, timeout=cache_ttl)
+        return translated
+    except GeminiRateLimitError:
+        raise
+    except Exception as exc:
+        elapsed_ms = int((time.perf_counter() - started) * 1000)
+        logger.exception(
+            "Gemini translate failed elapsed_ms=%s target_lang=%s user_id=%s: %s",
+            elapsed_ms,
+            target_lang,
+            user_id,
+            exc,
+        )
+        raise GeminiTranslateError(str(exc)) from exc
