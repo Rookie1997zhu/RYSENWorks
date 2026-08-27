@@ -161,6 +161,7 @@ const loading = ref(false)
 const saving = ref(false)
 const dialogVisible = ref(false)
 const editingId = ref(null)
+const editingCustomerName = ref('')
 const selectedOrderId = ref(null)
 const selectedStage = ref('')
 const splitRef = ref(null)
@@ -177,6 +178,7 @@ const form = reactive({
 const dialogTitle = computed(() => (editingId.value ? t('order.edit') : t('order.create')))
 
 const customerLabel = computed(() => {
+  if (editingCustomerName.value) return editingCustomerName.value
   const found = customers.value.find((c) => c.id === form.customer)
   return found?.name || ''
 })
@@ -249,17 +251,19 @@ onBeforeUnmount(() => {
 async function load() {
   loading.value = true
   try {
-    const [o, c] = await Promise.all([
-      orderListApi({ page_size: 100 }),
-      customerListApi({ page_size: 100 }),
-    ])
-    orders.value = o.data.items || o.data
-    customers.value = c.data.items || c.data
+    const res = await orderListApi({ page_size: 100 })
+    orders.value = res.data.items || res.data
   } catch (e) {
     ElMessage.error(e?.message || 'error')
   } finally {
     loading.value = false
   }
+}
+
+async function ensureCustomersLoaded() {
+  if (auth.isCustomer || customers.value.length) return
+  const res = await customerListApi({ page_size: 100 })
+  customers.value = res.data.items || res.data
 }
 
 function resetForm() {
@@ -269,14 +273,22 @@ function resetForm() {
   form.delivery_date = ''
 }
 
-function openCreate() {
+async function openCreate() {
   editingId.value = null
+  editingCustomerName.value = ''
   resetForm()
+  try {
+    await ensureCustomersLoaded()
+  } catch (e) {
+    ElMessage.error(e?.message || 'error')
+    return
+  }
   dialogVisible.value = true
 }
 
 function openEdit(row) {
   editingId.value = row.id
+  editingCustomerName.value = row.customer_detail?.name || ''
   form.customer = row.customer
   form.order_no = row.order_no
   form.name = row.name || ''
