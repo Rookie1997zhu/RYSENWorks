@@ -28,8 +28,10 @@ export function syncTabBarLocale() {
   try {
     const t = i18n.global.t
     uni.setTabBarItem({ index: 0, text: t('tabBar.orders') })
-    uni.setTabBarItem({ index: 1, text: t('tabBar.notifications') })
-    uni.setTabBarItem({ index: 2, text: t('tabBar.profile') })
+    uni.setTabBarItem({ index: 1, text: t('tabBar.schedule') })
+    uni.setTabBarItem({ index: 2, text: t('tabBar.inventory') })
+    uni.setTabBarItem({ index: 3, text: t('tabBar.notifications') })
+    uni.setTabBarItem({ index: 4, text: t('tabBar.profile') })
   } catch (_) {
     /* ignore */
   }

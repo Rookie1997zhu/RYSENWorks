@@ -26,3 +26,11 @@ def html_has_content(html: str) -> bool:
     if re.search(r"<a\b", html, re.IGNORECASE):
         return True
     return False
+
+
+def strip_html_to_text(html: str) -> str:
+    if not html:
+        return ""
+    text = re.sub(r"<[^>]+>", " ", str(html))
+    text = re.sub(r"\s+", " ", text)
+    return text.strip()

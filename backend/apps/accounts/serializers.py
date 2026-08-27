@@ -9,14 +9,34 @@ User = get_user_model()
 
 class UserSerializer(serializers.ModelSerializer):
     wechat_bound = serializers.SerializerMethodField()
+    customer_name = serializers.CharField(source="customer.name", read_only=True, default="")
 
     class Meta:
         model = User
-        fields = ("id", "username", "first_name", "last_name", "role", "email", "is_active", "wechat_bound")
-        read_only_fields = ("id", "wechat_bound")
+        fields = (
+            "id",
+            "username",
+            "first_name",
+            "last_name",
+            "role",
+            "email",
+            "is_active",
+            "customer",
+            "customer_name",
+            "wechat_bound",
+        )
+        read_only_fields = ("id", "customer_name", "wechat_bound")
 
     def get_wechat_bound(self, obj):
         return WechatBinding.objects.filter(user_id=obj.pk).exists()
+
+
+def _validateCustomerBinding(role, customer):
+    if role == User.Role.CUSTOMER:
+        if not customer:
+            raise serializers.ValidationError({"customer": "客户角色必须绑定客户"})
+    elif customer:
+        raise serializers.ValidationError({"customer": "仅客户角色可绑定客户"})
 
 
 class UserCreateSerializer(serializers.ModelSerializer):
@@ -24,13 +44,31 @@ class UserCreateSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = User
-        fields = ("id", "username", "password", "first_name", "last_name", "role", "email", "is_active")
+        fields = (
+            "id",
+            "username",
+            "password",
+            "first_name",
+            "last_name",
+            "role",
+            "email",
+            "is_active",
+            "customer",
+        )
 
     def validate_role(self, value):
         valid = {c[0] for c in User.Role.choices}
         if value not in valid:
             raise serializers.ValidationError("无效角色")
         return value
+
+    def validate(self, attrs):
+        role = attrs.get("role", User.Role.PURCHASE)
+        customer = attrs.get("customer")
+        _validateCustomerBinding(role, customer)
+        if role != User.Role.CUSTOMER:
+            attrs["customer"] = None
+        return attrs
 
     def create(self, validated_data):
         password = validated_data.pop("password")
@@ -44,13 +82,23 @@ class UserCreateSerializer(serializers.ModelSerializer):
 class UserUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
-        fields = ("first_name", "last_name", "role", "email", "is_active")
+        fields = ("first_name", "last_name", "role", "email", "is_active", "customer")
 
     def validate_role(self, value):
         valid = {c[0] for c in User.Role.choices}
         if value not in valid:
             raise serializers.ValidationError("无效角色")
         return value
+
+    def validate(self, attrs):
+        role = attrs.get("role", self.instance.role if self.instance else User.Role.PURCHASE)
+        customer = attrs.get("customer", getattr(self.instance, "customer", None) if self.instance else None)
+        if "customer" not in attrs and self.instance:
+            customer = self.instance.customer
+        _validateCustomerBinding(role, customer)
+        if role != User.Role.CUSTOMER:
+            attrs["customer"] = None
+        return attrs
 
     def update(self, instance, validated_data):
         role = validated_data.get("role", instance.role)

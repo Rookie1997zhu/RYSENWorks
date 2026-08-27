@@ -21,6 +21,9 @@
         </div>
         <div class="meta-actions">
           <div class="meta-action-buttons">
+            <el-button v-if="order && !loading" @click="printDetail">
+              {{ t('order.print') }}
+            </el-button>
             <el-button
               v-if="auth.canRollback(order.current_stage)"
               :loading="rollingBack"
@@ -70,6 +73,8 @@
         :stage="activeStage"
         :image-html="order.image_html || ''"
         :can-review="auth.isAdmin && needsReview"
+        :can-view-files="!auth.isCustomer"
+        :can-edit-image="!auth.isCustomer"
         @changed="emit('changed')"
         @image-updated="onImageUpdated"
       />
@@ -135,6 +140,16 @@ function onImageUpdated(html) {
 function formatTime(value) {
   if (!value) return ''
   return new Date(value).toLocaleString(locale.value === 'ko-KR' ? 'ko-KR' : 'zh-CN')
+}
+
+function printDetail() {
+  document.body.classList.add('printing-order-detail')
+  const cleanup = () => {
+    document.body.classList.remove('printing-order-detail')
+    window.removeEventListener('afterprint', cleanup)
+  }
+  window.addEventListener('afterprint', cleanup)
+  window.print()
 }
 
 async function load() {

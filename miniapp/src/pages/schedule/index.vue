@@ -1,0 +1,396 @@
+<template>
+  <view class="page">
+    <view class="header">
+      <button class="nav-btn" size="mini" @click="prevMonth">{{ t('schedule.prevMonth') }}</button>
+      <text class="month-label">{{ monthLabel }}</text>
+      <button class="nav-btn" size="mini" @click="nextMonth">{{ t('schedule.nextMonth') }}</button>
+    </view>
+    <button class="today-btn" size="mini" @click="goToday">{{ t('schedule.today') }}</button>
+
+    <view class="weekdays">
+      <text v-for="(wd, idx) in weekdays" :key="idx" class="weekday">{{ wd }}</text>
+    </view>
+
+    <view v-if="loading" class="empty">{{ t('common.loading') }}</view>
+    <view v-else class="grid">
+      <view
+        v-for="cell in calendarCells"
+        :key="cell.key"
+        class="cell"
+        :class="{ outside: !cell.inMonth, today: cell.isToday, selected: cell.date === selectedDate }"
+        @click="selectDate(cell.date)"
+      >
+        <text class="day-num">{{ cell.day }}</text>
+        <view v-if="cell.dots.length" class="dots">
+          <view
+            v-for="(dot, idx) in cell.dots.slice(0, 3)"
+            :key="idx"
+            class="dot"
+            :style="{ backgroundColor: stageColor(dot) }"
+          />
+          <text v-if="cell.extraCount > 0" class="dot-more">+{{ cell.extraCount }}</text>
+        </view>
+      </view>
+    </view>
+
+    <view class="day-panel">
+      <text class="day-title">{{ t('schedule.dayOrders') }} · {{ selectedDate }}</text>
+      <view v-if="!selectedOrders.length" class="empty">{{ t('schedule.dayEmpty') }}</view>
+      <view
+        v-for="order in selectedOrders"
+        :key="order.id"
+        class="order-row"
+        @click="openOrder(order)"
+      >
+        <view class="order-top">
+          <text class="order-no">{{ order.order_no }}</text>
+          <text class="stage-tag" :style="{ backgroundColor: stageBg(order.current_stage), color: stageColor(order.current_stage) }">
+            {{ stageLabel(order.current_stage) }}
+          </text>
+        </view>
+        <text class="order-name">{{ order.name || t('orders.unnamed') }}</text>
+        <text class="order-date">{{ t('orderDetail.delivery') }}: {{ order.delivery_date || '-' }}</text>
+      </view>
+    </view>
+  </view>
+</template>
+
+<script setup>
+import { computed, ref } from 'vue'
+import { onShow } from '@dcloudio/uni-app'
+import { useI18n } from 'vue-i18n'
+import { orderScheduleApi } from '../../api/index.js'
+import { setNavTitle, syncTabBarLocale } from '../../i18n/index.js'
+import { isLoggedIn } from '../../stores/auth.js'
+
+const STAGE_COLORS = {
+  order: '#0f766e',
+  purchase: '#2563eb',
+  warehouse: '#d97706',
+  production: '#7c3aed',
+  shipping: '#db2777',
+  done: '#6b7280',
+}
+
+const { t } = useI18n()
+
+const viewYear = ref(new Date().getFullYear())
+const viewMonth = ref(new Date().getMonth())
+const selectedDate = ref(formatDate(new Date()))
+const loading = ref(false)
+const orders = ref([])
+const monthCache = {}
+
+const weekdays = computed(() => t('schedule.weekdays').split(','))
+
+const monthLabel = computed(() => {
+  return `${viewYear.value}年${viewMonth.value + 1}月`
+})
+
+const dayBuckets = computed(() => buildDayBuckets(orders.value, monthRange.value))
+
+const calendarCells = computed(() => {
+  const today = formatDate(new Date())
+  const cells = buildMonthCells(viewYear.value, viewMonth.value)
+  return cells.map((cell) => {
+    const bucket = dayBuckets.value[cell.date] || []
+    const stages = [...new Set(bucket.map((item) => item.current_stage).filter(Boolean))]
+    return {
+      ...cell,
+      key: cell.date,
+      isToday: cell.date === today,
+      dots: stages,
+      extraCount: Math.max(stages.length - 3, 0),
+    }
+  })
+})
+
+const selectedOrders = computed(() => dayBuckets.value[selectedDate.value] || [])
+
+const monthRange = computed(() => {
+  const first = new Date(viewYear.value, viewMonth.value, 1)
+  const last = new Date(viewYear.value, viewMonth.value + 1, 0)
+  return { from: formatDate(first), to: formatDate(last) }
+})
+
+function stageColor(stage) {
+  return STAGE_COLORS[stage] || '#6b7280'
+}
+
+function stageBg(stage) {
+  const color = stageColor(stage)
+  return `${color}22`
+}
+
+function stageLabel(stage) {
+  if (!stage) return '-'
+  return t(`stages.${stage}`)
+}
+
+function formatDate(date) {
+  const y = date.getFullYear()
+  const m = String(date.getMonth() + 1).padStart(2, '0')
+  const d = String(date.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+
+function parseDate(str) {
+  const [y, m, d] = String(str).split('-').map(Number)
+  return new Date(y, m - 1, d)
+}
+
+function addDays(date, days) {
+  const next = new Date(date)
+  next.setDate(next.getDate() + days)
+  return next
+}
+
+function buildMonthCells(year, month) {
+  const first = new Date(year, month, 1)
+  const last = new Date(year, month + 1, 0)
+  const cells = []
+  const startPad = first.getDay()
+  for (let i = startPad - 1; i >= 0; i -= 1) {
+    const date = addDays(first, -i - 1)
+    cells.push({ date: formatDate(date), day: date.getDate(), inMonth: false })
+  }
+  for (let day = 1; day <= last.getDate(); day += 1) {
+    const date = new Date(year, month, day)
+    cells.push({ date: formatDate(date), day, inMonth: true })
+  }
+  let padDay = 1
+  while (cells.length % 7 !== 0) {
+    const date = addDays(last, padDay)
+    cells.push({ date: formatDate(date), day: date.getDate(), inMonth: false })
+    padDay += 1
+  }
+  return cells
+}
+
+function buildDayBuckets(list, range) {
+  const buckets = {}
+  list.forEach((order) => {
+    const start = order.start_date
+    const end = order.delivery_date
+    if (!start || !end) return
+    let cur = parseDate(start)
+    const endDate = parseDate(end)
+    while (cur <= endDate) {
+      const key = formatDate(cur)
+      if (key >= range.from && key <= range.to) {
+        if (!buckets[key]) buckets[key] = []
+        buckets[key].push(order)
+      }
+      cur = addDays(cur, 1)
+    }
+  })
+  return buckets
+}
+
+function selectDate(date) {
+  selectedDate.value = date
+}
+
+function openOrder(order) {
+  uni.navigateTo({ url: `/pages/order-detail/index?id=${order.id}` })
+}
+
+function prevMonth() {
+  if (viewMonth.value === 0) {
+    viewYear.value -= 1
+    viewMonth.value = 11
+  } else {
+    viewMonth.value -= 1
+  }
+  loadMonth()
+}
+
+function nextMonth() {
+  if (viewMonth.value === 11) {
+    viewYear.value += 1
+    viewMonth.value = 0
+  } else {
+    viewMonth.value += 1
+  }
+  loadMonth()
+}
+
+function goToday() {
+  const now = new Date()
+  viewYear.value = now.getFullYear()
+  viewMonth.value = now.getMonth()
+  selectedDate.value = formatDate(now)
+  loadMonth()
+}
+
+async function loadMonth() {
+  if (!isLoggedIn()) {
+    uni.reLaunch({ url: '/pages/login/index' })
+    return
+  }
+  const key = `${viewYear.value}-${String(viewMonth.value + 1).padStart(2, '0')}`
+  if (monthCache[key]) {
+    orders.value = monthCache[key]
+    return
+  }
+  loading.value = true
+  try {
+    const res = await orderScheduleApi({
+      from: monthRange.value.from,
+      to: monthRange.value.to,
+    })
+    const rows = res.data || []
+    monthCache[key] = rows
+    orders.value = rows
+  } catch (err) {
+    uni.showToast({ title: (err && err.message) || t('common.loadFailed'), icon: 'none' })
+  } finally {
+    loading.value = false
+  }
+}
+
+onShow(() => {
+  setNavTitle('nav.schedule')
+  syncTabBarLocale()
+  loadMonth()
+})
+</script>
+
+<style scoped>
+.page {
+  min-height: 100vh;
+  padding: 24rpx 28rpx calc(120rpx + env(safe-area-inset-bottom));
+  background: #f4f6f8;
+  box-sizing: border-box;
+}
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12rpx;
+}
+.month-label {
+  font-size: 32rpx;
+  font-weight: 600;
+  color: #1a3a4a;
+}
+.nav-btn,
+.today-btn {
+  background: #fff !important;
+  color: #1a3a4a !important;
+}
+.today-btn {
+  margin-top: 12rpx;
+}
+.weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  margin-top: 20rpx;
+  margin-bottom: 8rpx;
+}
+.weekday {
+  text-align: center;
+  font-size: 24rpx;
+  color: #889;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 8rpx;
+  background: #fff;
+  border-radius: 14rpx;
+  padding: 12rpx;
+}
+.cell {
+  min-height: 96rpx;
+  border-radius: 10rpx;
+  padding: 8rpx 4rpx;
+  box-sizing: border-box;
+}
+.cell.outside {
+  opacity: 0.35;
+}
+.cell.today {
+  background: #e8f3f5;
+}
+.cell.selected {
+  outline: 2rpx solid #1a3a4a;
+}
+.day-num {
+  display: block;
+  text-align: center;
+  font-size: 24rpx;
+  color: #1a3a4a;
+}
+.dots {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 4rpx;
+  margin-top: 8rpx;
+  min-height: 12rpx;
+}
+.dot {
+  width: 10rpx;
+  height: 10rpx;
+  border-radius: 50%;
+}
+.dot-more {
+  font-size: 18rpx;
+  color: #667;
+}
+.day-panel {
+  margin-top: 24rpx;
+  background: #fff;
+  border-radius: 14rpx;
+  padding: 24rpx;
+}
+.day-title {
+  display: block;
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #1a3a4a;
+  margin-bottom: 16rpx;
+}
+.order-row {
+  padding: 20rpx 0;
+  border-bottom: 1px solid #eef2f5;
+}
+.order-row:last-child {
+  border-bottom: none;
+}
+.order-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12rpx;
+}
+.order-no {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #1a3a4a;
+}
+.stage-tag {
+  font-size: 22rpx;
+  padding: 4rpx 12rpx;
+  border-radius: 8rpx;
+}
+.order-name {
+  display: block;
+  margin-top: 8rpx;
+  font-size: 26rpx;
+  color: #333;
+}
+.order-date {
+  display: block;
+  margin-top: 6rpx;
+  font-size: 24rpx;
+  color: #889;
+}
+.empty {
+  text-align: center;
+  padding: 32rpx;
+  color: #889;
+  font-size: 26rpx;
+}
+</style>

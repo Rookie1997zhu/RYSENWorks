@@ -33,30 +33,44 @@ export const REVIEW_REQUIRED_STAGES = new Set([
   STAGE_SHIPPING,
 ])
 
-const STAGE_FLOW = [
-  STAGE_ORDER,
-  STAGE_PURCHASE,
-  STAGE_WAREHOUSE,
-  STAGE_PRODUCTION,
-  STAGE_SHIPPING,
-  'done',
-]
+export function isCustomer(user) {
+  return user?.role === 'customer'
+}
+
+export function canViewAttachments(role) {
+  return role !== 'customer'
+}
 
 export function canUploadOrAdvance(role, stage) {
   if (!role || !stage) return false
+  if (role === 'customer') return false
   if (role === 'admin') return ALL_WORK_STAGES.has(stage)
   const allowed = ROLE_STAGE_MAP[role]
   return allowed != null && allowed.has(stage)
 }
 
 export function canRollback(role, currentStage) {
-  if (!role || !currentStage) return false
-  if (!STAGE_FLOW.includes(currentStage) || currentStage === STAGE_ORDER) return false
-  const prev = STAGE_FLOW[STAGE_FLOW.indexOf(currentStage) - 1]
+  if (!role || !currentStage || role === 'customer') return false
+  const flow = [
+    STAGE_ORDER,
+    STAGE_PURCHASE,
+    STAGE_WAREHOUSE,
+    STAGE_PRODUCTION,
+    STAGE_SHIPPING,
+    'done',
+  ]
+  if (!flow.includes(currentStage) || currentStage === STAGE_ORDER) return false
+  const prev = flow[flow.indexOf(currentStage) - 1]
   return canUploadOrAdvance(role, prev)
 }
 
+export function canOperateInventory(user) {
+  const role = user?.role
+  if (role === 'customer') return false
+  return role === 'warehouse' || role === 'admin'
+}
+
 export function defaultAttachmentStage(currentStage) {
-  if (!currentStage || currentStage === 'done') return STAGE_SHIPPING
+  if (!currentStage || currentStage === 'done') return STAGE_PRODUCTION
   return currentStage
 }

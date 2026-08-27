@@ -9,8 +9,16 @@ class User(AbstractUser):
         PURCHASE = "purchase", "采购"
         WAREHOUSE = "warehouse", "仓库"
         PRODUCTION = "production", "生产"
+        CUSTOMER = "customer", "客户"
 
     role = models.CharField(max_length=20, choices=Role.choices, default=Role.PURCHASE)
+    customer = models.ForeignKey(
+        "catalog.Customer",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="portal_users",
+    )
 
     def __str__(self):
         return f"{self.username}({self.role})"

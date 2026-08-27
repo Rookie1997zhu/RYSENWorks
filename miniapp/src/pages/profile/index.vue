@@ -24,6 +24,26 @@
     </view>
 
     <view class="card">
+      <view class="notify-head">
+        <text class="notify-title">{{ t('profile.notifyTitle') }}</text>
+        <button
+          class="notify-btn"
+          size="mini"
+          :loading="enablingNotify"
+          :disabled="!user?.wechat_bound || enablingNotify"
+          @click="onEnableNotify"
+        >
+          {{ t('profile.notifyEnable') }}
+        </button>
+      </view>
+      <text v-if="!user?.wechat_bound" class="notify-tip">{{ t('profile.notifyNeedBind') }}</text>
+      <view v-for="item in subscribeTemplates" :key="item.key" class="row">
+        <text class="label">{{ notifyLabel(item.key) }}</text>
+        <text class="value">{{ item.remaining || 0 }}</text>
+      </view>
+    </view>
+
+    <view class="card">
       <view class="row clickable" @click="onToggleLang">
         <text class="label">{{ t('profile.language') }}</text>
         <text class="value link">
@@ -40,12 +60,15 @@
 import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { useI18n } from 'vue-i18n'
-import { meApi } from '../../api/index.js'
+import { meApi, wechatSubscribeTemplatesApi } from '../../api/index.js'
 import { setNavTitle, syncTabBarLocale, toggleLocale } from '../../i18n/index.js'
 import { clearAuth, getUser, isLoggedIn, setAuth } from '../../stores/auth.js'
+import { requestSubscribe } from '../../utils/subscribe.js'
 
 const { t, locale } = useI18n()
 const user = ref(getUser())
+const subscribeTemplates = ref([])
+const enablingNotify = ref(false)
 
 const avatarLetter = computed(() => {
   const name = user.value?.username || user.value?.first_name || '?'
@@ -56,6 +79,13 @@ const roleLabel = computed(() => {
   const role = user.value?.role
   return role ? t(`roles.${role}`) : '-'
 })
+
+function notifyLabel(key) {
+  if (key === 'comment') return t('profile.notifyComment')
+  if (key === 'upload') return t('profile.notifyUpload')
+  if (key === 'advance') return t('profile.notifyAdvance')
+  return key
+}
 
 function onToggleLang() {
   toggleLocale()
@@ -75,6 +105,33 @@ function onLogout() {
   })
 }
 
+async function loadSubscribeTemplates() {
+  if (!user.value?.wechat_bound) {
+    subscribeTemplates.value = []
+    return
+  }
+  try {
+    const res = await wechatSubscribeTemplatesApi()
+    subscribeTemplates.value = res.data?.templates || []
+  } catch {
+    subscribeTemplates.value = []
+  }
+}
+
+async function onEnableNotify() {
+  if (!user.value?.wechat_bound) return
+  enablingNotify.value = true
+  try {
+    subscribeTemplates.value = await requestSubscribe({ silent: false })
+  } catch (err) {
+    if (err?.code === 'WECHAT_NOT_BOUND') {
+      uni.showToast({ title: t('profile.notifyNeedBind'), icon: 'none' })
+    }
+  } finally {
+    enablingNotify.value = false
+  }
+}
+
 async function reload() {
   if (!isLoggedIn()) {
     uni.reLaunch({ url: '/pages/login/index' })
@@ -89,6 +146,7 @@ async function reload() {
   } catch {
     user.value = getUser()
   }
+  await loadSubscribeTemplates()
 }
 
 onShow(() => {
@@ -139,6 +197,28 @@ onShow(() => {
   margin-top: 8rpx;
   font-size: 26rpx;
   color: #7a8a94;
+}
+.notify-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16rpx;
+  padding: 20rpx 0 8rpx;
+}
+.notify-title {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #1a3a4a;
+}
+.notify-btn {
+  background: #1a3a4a !important;
+  color: #fff !important;
+}
+.notify-tip {
+  display: block;
+  padding-bottom: 12rpx;
+  font-size: 24rpx;
+  color: #889;
 }
 .row {
   display: flex;

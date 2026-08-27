@@ -94,3 +94,47 @@ a {
     margin-bottom: 12px;
   }
 }
+
+@media print {
+  body.printing-order-detail .topbar,
+  body.printing-order-detail .list-pane,
+  body.printing-order-detail .header-row,
+  body.printing-order-detail .split-resizer,
+  body.printing-order-detail .meta-action-buttons,
+  body.printing-order-detail .composer,
+  body.printing-order-detail .composer-actions,
+  body.printing-order-detail .section-head .el-button,
+  body.printing-order-detail .search-capsule,
+  body.printing-order-detail .comment-head .el-button,
+  body.printing-order-detail .files-dialog {
+    display: none !important;
+  }
+
+  body.printing-order-detail .split {
+    display: block !important;
+  }
+
+  body.printing-order-detail .detail-pane,
+  body.printing-order-detail .detail-panel,
+  body.printing-order-detail .detail-inner {
+    width: 100% !important;
+    max-width: none !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+
+  body.printing-order-detail .panel,
+  body.printing-order-detail .panel-inner {
+    box-shadow: none !important;
+    break-inside: avoid;
+  }
+
+  body.printing-order-detail .rich-readonly img {
+    max-width: 100% !important;
+    height: auto !important;
+  }
+
+  body.printing-order-detail .rich-readonly table {
+    page-break-inside: avoid;
+  }
+}

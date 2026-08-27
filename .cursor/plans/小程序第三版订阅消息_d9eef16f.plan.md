@@ -4,25 +4,25 @@ overview: 第三版为小程序接入微信订阅消息，把留言、上传附�
 todos:
   - id: mp3-model
     content: 新增 WechatSubscribeGrant 模型与迁移，并在 admin 注册便于排查额度
-    status: pending
+    status: completed
   - id: mp3-wechat-client
     content: 封装 stable access_token 缓存与订阅消息发送，含字段裁剪与错误码分支
-    status: pending
+    status: completed
   - id: mp3-task-hook
     content: 新增 notify 队列推送任务，并在 create_notification 中用 on_commit 挂钩三类事件
-    status: pending
+    status: completed
   - id: mp3-subscribe-api
     content: 实现订阅模板查询与授权上报接口，含未绑定与非法 key 校验
-    status: pending
+    status: completed
   - id: mp3-config
     content: 补齐 settings 模板 ID 与页面配置、.env.example 占位，worker 同时消费 pdf 与 notify
-    status: pending
+    status: completed
   - id: mp3-miniapp
     content: 「我的」页新增开启消息提醒与剩余次数展示，订单列表进入时自动尝试授权，补齐中韩文案
-    status: pending
+    status: completed
   - id: mp3-verify
     content: 补后端订阅测试、构建小程序并做双账号真机推送联调
-    status: pending
+    status: completed
 isProject: false
 ---
 

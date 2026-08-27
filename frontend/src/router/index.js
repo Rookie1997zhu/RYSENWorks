@@ -40,6 +40,7 @@ const router = createRouter({
           path: 'inventory',
           name: 'inventory',
           component: () => import('@/views/InventoryView.vue'),
+          meta: { denyCustomer: true },
         },
         {
           path: 'notifications',
@@ -82,6 +83,9 @@ router.beforeEach((to) => {
     return { name: 'orders' }
   }
   if (to.meta.admin && !auth.isAdmin) {
+    return { name: 'orders' }
+  }
+  if (to.meta.denyCustomer && auth.isCustomer) {
     return { name: 'orders' }
   }
   return true

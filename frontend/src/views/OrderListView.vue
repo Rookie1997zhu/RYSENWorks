@@ -2,7 +2,7 @@
   <div class="page">
     <div class="header-row">
       <h2 class="page-title">{{ t('order.list') }}</h2>
-      <el-button type="primary" @click="openCreate">{{ t('order.create') }}</el-button>
+      <el-button v-if="auth.canManageOrders" type="primary" @click="openCreate">{{ t('order.create') }}</el-button>
     </div>
 
     <div ref="splitRef" class="split" :class="{ open: !!selectedOrderId, resizing: isResizing }">

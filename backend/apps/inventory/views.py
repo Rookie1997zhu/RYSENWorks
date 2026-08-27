@@ -1,4 +1,5 @@
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework import serializers, viewsets
 from rest_framework.decorators import action
@@ -8,7 +9,7 @@ from rest_framework.views import APIView
 
 from apps.catalog.models import Product
 from apps.catalog.serializers import ProductSerializer
-from apps.common.permissions import CanOperateInventory
+from apps.common.permissions import CanOperateInventory, IsNotCustomerRole
 from apps.common.pagination import StandardPagination
 from apps.common.response import fail, ok
 from apps.inventory.models import StockItem, StockMovement
@@ -186,7 +187,7 @@ class StockDeleteSerializer(serializers.Serializer):
 class StockItemViewSet(viewsets.ReadOnlyModelViewSet):
     queryset = StockItem.objects.select_related("product").filter(is_deleted=False)
     serializer_class = StockItemSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, IsNotCustomerRole]
     parser_classes = [JSONParser, MultiPartParser, FormParser]
     pagination_class = StandardPagination
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]
@@ -195,6 +196,19 @@ class StockItemViewSet(viewsets.ReadOnlyModelViewSet):
         if self.action in ("adjust", "create_material", "update_material", "delete_material"):
             return [IsAuthenticated(), CanOperateInventory()]
         return [IsAuthenticated()]
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        search = (self.request.query_params.get("search") or "").strip()
+        if search:
+            qs = qs.filter(
+                Q(product__code__icontains=search)
+                | Q(product__name__icontains=search)
+                | Q(model_no__icontains=search)
+                | Q(shelf_location__icontains=search)
+                | Q(supplier_name__icontains=search)
+            )
+        return qs
 
     def get_serializer_context(self):
         ctx = super().get_serializer_context()
@@ -379,7 +393,7 @@ class StockItemViewSet(viewsets.ReadOnlyModelViewSet):
 
 
 class StockMovementListView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, IsNotCustomerRole]
 
     def get(self, request):
         qs = StockMovement.objects.select_related("product", "operated_by").all()

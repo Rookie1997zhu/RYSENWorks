@@ -6,7 +6,7 @@
       <nav class="nav desktop-nav">
         <router-link to="/orders">{{ t('nav.orders') }}</router-link>
         <router-link to="/schedule">{{ t('nav.schedule') }}</router-link>
-        <router-link to="/inventory">{{ t('nav.inventory') }}</router-link>
+        <router-link v-if="auth.canViewInventory" to="/inventory">{{ t('nav.inventory') }}</router-link>
         <router-link to="/notifications" class="notif-link">
           {{ t('nav.notifications') }}
           <span v-if="unread > 0" class="badge">{{ unread }}</span>
@@ -35,7 +35,7 @@
       <nav class="drawer-nav">
         <router-link to="/orders" @click="drawerOpen = false">{{ t('nav.orders') }}</router-link>
         <router-link to="/schedule" @click="drawerOpen = false">{{ t('nav.schedule') }}</router-link>
-        <router-link to="/inventory" @click="drawerOpen = false">{{ t('nav.inventory') }}</router-link>
+        <router-link v-if="auth.canViewInventory" to="/inventory" @click="drawerOpen = false">{{ t('nav.inventory') }}</router-link>
         <router-link to="/notifications" class="notif-link" @click="drawerOpen = false">
           {{ t('nav.notifications') }}
           <span v-if="unread > 0" class="badge">{{ unread }}</span>

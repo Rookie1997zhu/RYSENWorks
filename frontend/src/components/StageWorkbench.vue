@@ -4,7 +4,7 @@
     <section class="panel-inner image-section">
       <div class="section-head">
         <h3>{{ t('order.images') }}</h3>
-        <el-button v-if="!imageEditing" size="small" @click="startImageEdit">{{ t('order.editContent') }}</el-button>
+        <el-button v-if="canEditImage && !imageEditing" size="small" @click="startImageEdit">{{ t('order.editContent') }}</el-button>
         <template v-else>
           <el-button size="small" @click="cancelImageEdit">{{ t('common.cancel') }}</el-button>
           <el-button size="small" type="primary" :loading="imageSaving" @click="saveImageContent">
@@ -32,7 +32,7 @@
     
 
     <!-- 文件区：点击打开弹窗 -->
-    <section class="panel-inner files-entry-section">
+    <section v-if="canViewFiles" class="panel-inner files-entry-section">
       <button type="button" class="files-entry-btn" @click="filesDialogVisible = true">
         <span class="files-entry-main">
           <span class="files-entry-label">{{ t('order.filesOnly') }}</span>
@@ -43,6 +43,7 @@
     </section>
 
     <el-dialog
+      v-if="canViewFiles"
       v-model="filesDialogVisible"
       :title="filesDialogTitle"
       width="760px"
@@ -142,6 +143,8 @@ const props = defineProps({
   stage: { type: String, required: true },
   imageHtml: { type: String, default: '' },
   canReview: { type: Boolean, default: false },
+  canViewFiles: { type: Boolean, default: true },
+  canEditImage: { type: Boolean, default: true },
 })
 
 const emit = defineEmits(['changed', 'image-updated'])
@@ -185,6 +188,10 @@ function onFilesDialogOpened() {
 }
 
 async function loadFilesSummary() {
+  if (!props.canViewFiles) {
+    filesSummary.value = ''
+    return
+  }
   try {
     const [a, f] = await Promise.all([
       stageAttachmentsApi(props.orderId, props.stage),
@@ -332,7 +339,9 @@ watch(
 watch(
   () => props.stage,
   () => {
-    loadFilesSummary()
+    if (props.canViewFiles) {
+      loadFilesSummary()
+    }
   },
   { immediate: true },
 )

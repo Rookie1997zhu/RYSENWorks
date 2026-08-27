@@ -5,8 +5,9 @@ import uuid
 
 from django.core.files.storage import default_storage
 from django.db import transaction
-from django.db.models import Count, F, IntegerField, OuterRef, Value
+from django.db.models import Count, F, IntegerField, OuterRef, Q, Value
 from django.db.models.functions import Coalesce, TruncDate
+from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import viewsets
@@ -24,9 +25,11 @@ from apps.common.gemini_translate import (
 from apps.common.gotenberg_convert import is_convertible_filename
 from apps.common.permissions import (
     IsAdminRole,
+    IsNotCustomerRole,
     canDeleteAttachment,
     canRollback,
     canUploadOrAdvance,
+    isCustomerRole,
 )
 from apps.common.response import fail, ok
 from apps.notifications.models import Notification
@@ -103,6 +106,13 @@ REVIEW_REQUIRED_STAGES = {
 }
 
 
+def getOrderForUser(user, order_id):
+    order = get_object_or_404(Order, pk=order_id)
+    if isCustomerRole(user) and order.customer_id != user.customer_id:
+        raise Http404
+    return order
+
+
 class OrderViewSet(viewsets.ModelViewSet):
     queryset = Order.objects.select_related("customer", "product", "created_by").all()
     permission_classes = [IsAuthenticated]
@@ -111,6 +121,8 @@ class OrderViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ("partial_update", "update", "destroy"):
             return [IsAuthenticated(), IsAdminRole()]
+        if self.action in ("create", "image_content", "rich_media", "rich_file"):
+            return [IsAuthenticated(), IsNotCustomerRole()]
         return [IsAuthenticated()]
 
     def get_queryset(self):
@@ -133,6 +145,26 @@ class OrderViewSet(viewsets.ModelViewSet):
                     output_field=IntegerField(),
                 )
             )
+
+        search = (self.request.query_params.get("search") or "").strip()
+        if search:
+            qs = qs.filter(
+                Q(order_no__icontains=search)
+                | Q(name__icontains=search)
+                | Q(customer__name__icontains=search)
+            )
+
+        stage = (self.request.query_params.get("stage") or "").strip()
+        if stage == "active":
+            qs = qs.exclude(current_stage=Order.Stage.DONE)
+        elif stage == "done":
+            qs = qs.filter(current_stage=Order.Stage.DONE)
+        elif stage in Order.Stage.values:
+            qs = qs.filter(current_stage=stage)
+
+        if isCustomerRole(user):
+            qs = qs.filter(customer_id=user.customer_id) if user.customer_id else qs.none()
+
         return qs
 
     def get_serializer_class(self):
@@ -342,13 +374,13 @@ class OrderCommentListCreateView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, order_id):
-        order = get_object_or_404(Order, pk=order_id)
+        order = getOrderForUser(request.user, order_id)
         qs = order.comments.select_related("author").all()
         return ok(StageCommentSerializer(qs, many=True).data, request=request)
 
     @transaction.atomic
     def post(self, request, order_id):
-        order = get_object_or_404(Order, pk=order_id)
+        order = getOrderForUser(request.user, order_id)
         stage = (request.data.get("stage") or Order.Stage.ORDER).strip()
         if stage not in VALID_STAGES:
             return fail("VALIDATION_ERROR", "无效阶段", request=request)
@@ -367,7 +399,7 @@ class OrderCommentListCreateView(APIView):
 
 
 class StageAttachmentListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, IsNotCustomerRole]
     parser_classes = [MultiPartParser, FormParser]
 
     def get(self, request, order_id, stage):
@@ -458,7 +490,7 @@ class StageAttachmentListCreateView(APIView):
 
 
 class StageAttachmentDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, IsNotCustomerRole]
 
     @transaction.atomic
     def patch(self, request, order_id, stage, attachment_id):
@@ -526,7 +558,7 @@ def cascadeDeleteStageFolder(folder):
 
 
 class StageFolderListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, IsNotCustomerRole]
 
     def get(self, request, order_id, stage):
         if stage not in VALID_STAGES:
@@ -574,7 +606,7 @@ class StageFolderListCreateView(APIView):
 
 
 class StageFolderDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, IsNotCustomerRole]
 
     @transaction.atomic
     def patch(self, request, order_id, stage, folder_id):
@@ -660,7 +692,7 @@ class StageCommentListCreateView(APIView):
     def get(self, request, order_id, stage):
         if stage not in VALID_STAGES:
             return fail("VALIDATION_ERROR", "无效阶段", request=request)
-        order = get_object_or_404(Order, pk=order_id)
+        order = getOrderForUser(request.user, order_id)
         qs = order.comments.filter(stage=stage).select_related("author")
         return ok(StageCommentSerializer(qs, many=True).data, request=request)
 
@@ -668,7 +700,7 @@ class StageCommentListCreateView(APIView):
     def post(self, request, order_id, stage):
         if stage not in VALID_STAGES:
             return fail("VALIDATION_ERROR", "无效阶段", request=request)
-        order = get_object_or_404(Order, pk=order_id)
+        order = getOrderForUser(request.user, order_id)
         serializer = StageCommentSerializer(data={**request.data, "stage": stage})
         serializer.is_valid(raise_exception=True)
         comment = serializer.save(order=order, author=request.user, stage=stage)
@@ -687,7 +719,7 @@ class CommentTranslateView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, order_id, comment_id):
-        get_object_or_404(Order, pk=order_id)
+        getOrderForUser(request.user, order_id)
         comment = get_object_or_404(StageComment, pk=comment_id, order_id=order_id)
         target_lang = (request.data.get("target_lang") or "").strip()
         if target_lang not in ("zh-CN", "ko-KR"):

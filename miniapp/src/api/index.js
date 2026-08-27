@@ -16,6 +16,10 @@ export function orderListApi(params = {}) {
   return request({ url: '/orders/', method: 'GET', data: params })
 }
 
+export function orderScheduleApi(params = {}) {
+  return request({ url: '/orders/schedule/', method: 'GET', data: params })
+}
+
 export function orderDetailApi(id) {
   return request({ url: `/orders/${id}/`, method: 'GET' })
 }
@@ -97,4 +101,32 @@ export function notificationReadApi(id) {
 
 export function notificationReadAllApi() {
   return request({ url: '/notifications/read-all/', method: 'POST' })
+}
+
+export function wechatSubscribeTemplatesApi() {
+  return request({ url: '/notifications/wechat/subscribe/', method: 'GET' })
+}
+
+export function wechatSubscribeReportApi(accepted) {
+  return request({
+    url: '/notifications/wechat/subscribe/',
+    method: 'POST',
+    data: { accepted },
+  })
+}
+
+export function inventoryListApi(params = {}) {
+  return request({ url: '/inventory/items/', method: 'GET', data: params })
+}
+
+export function inventoryDetailApi(id) {
+  return request({ url: `/inventory/items/${id}/`, method: 'GET' })
+}
+
+export function inventoryAdjustApi(payload) {
+  return request({ url: '/inventory/items/adjust/', method: 'POST', data: payload })
+}
+
+export function inventoryMovementsApi(params = {}) {
+  return request({ url: '/inventory/movements/', method: 'GET', data: params })
 }

@@ -3,11 +3,11 @@ export function syncNotifyTabBadge(count) {
   try {
     if (n > 0) {
       uni.setTabBarBadge({
-        index: 1,
+        index: 3,
         text: n > 99 ? '99+' : String(n),
       })
     } else {
-      uni.removeTabBarBadge({ index: 1 })
+      uni.removeTabBarBadge({ index: 3 })
     }
   } catch (_) {
     /* ignore */

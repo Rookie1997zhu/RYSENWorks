@@ -6,6 +6,8 @@ STAGE_WAREHOUSE = "warehouse"
 STAGE_PRODUCTION = "production"
 STAGE_SHIPPING = "shipping"
 
+ROLE_CUSTOMER = "customer"
+
 ROLE_STAGE_MAP = {
     "purchase": {STAGE_PURCHASE},
     "warehouse": {STAGE_WAREHOUSE, STAGE_SHIPPING},
@@ -30,9 +32,18 @@ STAGE_FLOW = [
 ]
 
 
+def isCustomerRole(user) -> bool:
+    return bool(user and user.is_authenticated and user.role == ROLE_CUSTOMER)
+
+
 class IsAdminRole(BasePermission):
     def has_permission(self, request, view):
         return bool(request.user and request.user.is_authenticated and request.user.role == "admin")
+
+
+class IsNotCustomerRole(BasePermission):
+    def has_permission(self, request, view):
+        return bool(request.user and request.user.is_authenticated and not isCustomerRole(request.user))
 
 
 class CanOperateInventory(BasePermission):

@@ -15,6 +15,25 @@
       }
     },
     {
+      "path": "pages/schedule/index",
+      "style": {
+        "navigationBarTitleText": "排产"
+      }
+    },
+    {
+      "path": "pages/inventory/index",
+      "style": {
+        "navigationBarTitleText": "库存",
+        "enablePullDownRefresh": true
+      }
+    },
+    {
+      "path": "pages/inventory-detail/index",
+      "style": {
+        "navigationBarTitleText": "库存详情"
+      }
+    },
+    {
       "path": "pages/order-detail/index",
       "style": {
         "navigationBarTitleText": "订单详情"
@@ -51,6 +70,18 @@
         "text": "订单",
         "iconPath": "static/tab/orders.png",
         "selectedIconPath": "static/tab/orders-active.png"
+      },
+      {
+        "pagePath": "pages/schedule/index",
+        "text": "排产",
+        "iconPath": "static/tab/schedule.png",
+        "selectedIconPath": "static/tab/schedule-active.png"
+      },
+      {
+        "pagePath": "pages/inventory/index",
+        "text": "库存",
+        "iconPath": "static/tab/inventory.png",
+        "selectedIconPath": "static/tab/inventory-active.png"
       },
       {
         "pagePath": "pages/notifications/index",

@@ -32,7 +32,7 @@ services:
     restart: unless-stopped
     env_file:
       - .env
-    entrypoint: ["python", "manage.py", "rqworker", "pdf"]
+    entrypoint: ["python", "manage.py", "rqworker", "pdf", "notify"]
     volumes:
       - ./backend:/app
       - media_data:/app/media

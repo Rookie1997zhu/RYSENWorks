@@ -105,7 +105,13 @@ RQ_QUEUES = {
         "PORT": REDIS_PORT,
         "DB": 2,
         "DEFAULT_TIMEOUT": 300,
-    }
+    },
+    "notify": {
+        "HOST": REDIS_HOST or "localhost",
+        "PORT": REDIS_PORT,
+        "DB": 2,
+        "DEFAULT_TIMEOUT": 120,
+    },
 }
 
 GOTENBERG_URL = os.getenv("GOTENBERG_URL", "")
@@ -163,6 +169,13 @@ SIMPLE_JWT = {
 # 微信小程序（仅服务端使用 Secret，勿写入前端）
 WECHAT_MINI_APPID = os.getenv("WECHAT_MINI_APPID", "")
 WECHAT_MINI_SECRET = os.getenv("WECHAT_MINI_SECRET", "")
+
+# 微信小程序订阅消息（模板 ID 在微信公众平台申请后填入 .env）
+WECHAT_SUBSCRIBE_TMPL_COMMENT = os.getenv("WECHAT_SUBSCRIBE_TMPL_COMMENT", "")
+WECHAT_SUBSCRIBE_TMPL_UPLOAD = os.getenv("WECHAT_SUBSCRIBE_TMPL_UPLOAD", "")
+WECHAT_SUBSCRIBE_TMPL_ADVANCE = os.getenv("WECHAT_SUBSCRIBE_TMPL_ADVANCE", "")
+WECHAT_SUBSCRIBE_PAGE = os.getenv("WECHAT_SUBSCRIBE_PAGE", "pages/order-detail/index")
+WECHAT_SUBSCRIBE_TIMEOUT = int(os.getenv("WECHAT_SUBSCRIBE_TIMEOUT", "10"))
 
 # Gemini 留言翻译（仅服务端；Key 勿写入前端或提交仓库）
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")

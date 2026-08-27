@@ -17,6 +17,7 @@ export default {
     purchase: '구매',
     warehouse: '창고',
     production: '생산',
+    customer: '고객',
   },
   common: {
     cancel: '취소',
@@ -75,6 +76,7 @@ export default {
     rollbackConfirm: '이전 단계로 되돌릴까요?',
     rollbackSuccess: '되돌렸습니다',
     closeDetail: '닫기',
+    print: '인쇄',
     stages: {
       order: '주문',
       purchase: '구매',
@@ -208,6 +210,9 @@ export default {
     name: '이름',
     role: '역할',
     status: '상태',
+    customer: '고객 연결',
+    customerPlaceholder: '고객을 선택하세요',
+    customerRequired: '고객 역할은 고객 연결이 필수입니다',
     resetPassword: '비밀번호 재설정',
     newPassword: '새 비밀번호',
   },

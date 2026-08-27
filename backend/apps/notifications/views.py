@@ -1,13 +1,14 @@
 from django.db.models import Exists, OuterRef
 from django.utils import timezone
+from rest_framework import serializers
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
 from apps.common.pagination import StandardPagination
+from apps.common.permissions import isCustomerRole
 from apps.common.response import fail, ok
 from apps.notifications.models import Notification, NotificationRead
 from apps.orders.models import Order
-from rest_framework import serializers
 
 
 class NotificationSerializer(serializers.ModelSerializer):
@@ -33,6 +34,22 @@ class NotificationSerializer(serializers.ModelSerializer):
         )
 
 
+def notificationsForUser(user):
+    qs = Notification.objects.all()
+    if isCustomerRole(user):
+        qs = qs.filter(order__customer_id=user.customer_id) if user.customer_id else qs.none()
+    return qs
+
+
+def orderAccessibleByUser(user, order_id):
+    order = Order.objects.filter(pk=order_id).first()
+    if order is None:
+        return None
+    if isCustomerRole(user) and order.customer_id != user.customer_id:
+        return None
+    return order
+
+
 class NotificationListView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -43,9 +60,9 @@ class NotificationListView(APIView):
             user_id=user.id,
         )
         qs = (
-            Notification.objects.select_related("order", "actor")
+            notificationsForUser(user)
+            .select_related("order", "actor")
             .annotate(is_read=Exists(read_exists))
-            .all()
         )
         paginator = StandardPagination()
         page = paginator.paginate_queryset(qs, request)
@@ -62,8 +79,9 @@ class NotificationUnreadCountView(APIView):
             notification_id=OuterRef("pk"),
             user_id=user.id,
         )
-        total = Notification.objects.count()
-        unread = Notification.objects.annotate(_is_read=Exists(read_exists)).filter(_is_read=False).count()
+        base = notificationsForUser(user)
+        total = base.count()
+        unread = base.annotate(_is_read=Exists(read_exists)).filter(_is_read=False).count()
         return ok({"unread": unread, "total": total}, request=request)
 
 
@@ -72,13 +90,14 @@ class NotificationMarkReadView(APIView):
 
     def post(self, request, pk=None):
         if pk:
-            notification = Notification.objects.filter(pk=pk).first()
+            notification = notificationsForUser(request.user).filter(pk=pk).first()
             if notification:
                 NotificationRead.objects.get_or_create(notification=notification, user=request.user)
             return ok({}, message="已标记已读", request=request)
 
         unread_ids = (
-            Notification.objects.annotate(
+            notificationsForUser(request.user)
+            .annotate(
                 _is_read=Exists(
                     NotificationRead.objects.filter(
                         notification_id=OuterRef("pk"),
@@ -107,10 +126,11 @@ class NotificationMarkOrderReadView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, order_id):
-        if not Order.objects.filter(pk=order_id).exists():
+        if orderAccessibleByUser(request.user, order_id) is None:
             return fail("NOT_FOUND", "订单不存在", request=request, status=404)
         unread_ids = (
-            Notification.objects.filter(order_id=order_id)
+            notificationsForUser(request.user)
+            .filter(order_id=order_id)
             .annotate(
                 _is_read=Exists(
                     NotificationRead.objects.filter(

@@ -140,9 +140,6 @@ async function submitForm() {
     phone: form.phone.trim(),
     contact: form.contact.trim(),
   }
-  // #region agent log
-  fetch('http://127.0.0.1:7461/ingest/a13b8ccf-aae6-47c1-b672-4893a9423b3d',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'f45366'},body:JSON.stringify({sessionId:'f45366',runId:'pre-fix',hypothesisId:'C',location:'CustomersView.vue:submitForm',message:'customer submit start',data:{editingId:editingId.value,nameLen:(payload.name||'').length,hasAddress:Boolean(payload.address),host:location.host,href:location.href},timestamp:Date.now()})}).catch(()=>{})
-  // #endregion
   saving.value = true
   try {
     if (editingId.value) {
@@ -150,16 +147,10 @@ async function submitForm() {
     } else {
       await customerCreateApi(payload)
     }
-    // #region agent log
-    fetch('http://127.0.0.1:7461/ingest/a13b8ccf-aae6-47c1-b672-4893a9423b3d',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'f45366'},body:JSON.stringify({sessionId:'f45366',runId:'pre-fix',hypothesisId:'A',location:'CustomersView.vue:submitForm',message:'customer submit success',data:{editingId:editingId.value},timestamp:Date.now()})}).catch(()=>{})
-    // #endregion
     ElMessage.success('OK')
     dialogVisible.value = false
     await load()
   } catch (e) {
-    // #region agent log
-    fetch('http://127.0.0.1:7461/ingest/a13b8ccf-aae6-47c1-b672-4893a9423b3d',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'f45366'},body:JSON.stringify({sessionId:'f45366',runId:'pre-fix',hypothesisId:'A',location:'CustomersView.vue:submitForm',message:'customer submit failed',data:{code:e?.code,message:e?.message,errors:e?.errors,rawType:typeof e},timestamp:Date.now()})}).catch(()=>{})
-    // #endregion
     ElMessage.error(formatApiError(e))
   } finally {
     saving.value = false

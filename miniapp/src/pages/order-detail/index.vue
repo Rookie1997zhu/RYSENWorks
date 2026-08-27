@@ -51,7 +51,7 @@
       </view>
     </view>
 
-    <view v-if="order" class="attachments">
+    <view v-if="order && canViewAttachmentsSection" class="attachments">
       <view class="attachments-head">
         <text class="attachments-title">{{ t('attachments.title') }}</text>
         <view v-if="canUploadSelectedStage" class="upload-actions">
@@ -193,6 +193,7 @@ import {
 import {
   canRollback,
   canUploadOrAdvance,
+  canViewAttachments,
   defaultAttachmentStage,
   REVIEW_REQUIRED_STAGES,
   WORK_STAGES,
@@ -224,6 +225,8 @@ const rollingBack = ref(false)
 
 const userRole = computed(() => getUser()?.role || '')
 
+const canViewAttachmentsSection = computed(() => canViewAttachments(userRole.value))
+
 const showAdvanceBtn = computed(() => {
   const cur = order.value?.current_stage
   return cur && cur !== 'done' && canUploadOrAdvance(userRole.value, cur)
@@ -238,7 +241,7 @@ const canUploadSelectedStage = computed(() => canUploadOrAdvance(userRole.value,
 
 const currentAttachments = computed(() => {
   const list = attachmentMap.value[selectedStage.value] || []
-  return list.filter((item) => (item.display_zone || 'panel') === 'panel')
+  return list.filter((item) => (item.display_zone || 'panel') === 'panel' && !item.is_image)
 })
 
 const filteredComments = computed(() => {
@@ -280,7 +283,7 @@ function chipClass(s) {
 
 function attachmentCount(stage) {
   const list = attachmentMap.value[stage] || []
-  return list.filter((item) => (item.display_zone || 'panel') === 'panel').length
+  return list.filter((item) => (item.display_zone || 'panel') === 'panel' && !item.is_image).length
 }
 
 function folderName(folderId) {
@@ -336,6 +339,7 @@ async function loadOrder() {
 }
 
 async function loadAttachments() {
+  if (!canViewAttachmentsSection.value) return
   loadingAttachments.value = true
   try {
     const results = await Promise.allSettled(

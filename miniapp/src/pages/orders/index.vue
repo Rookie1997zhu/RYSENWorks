@@ -11,14 +11,14 @@
       <view
         class="tab"
         :class="{ active: listTab === 'active' }"
-        @click="listTab = 'active'"
+        @click="switchTab('active')"
       >
         {{ t('orders.tabActive') }}
       </view>
       <view
         class="tab"
         :class="{ active: listTab === 'done' }"
-        @click="listTab = 'done'"
+        @click="switchTab('done')"
       >
         {{ t('orders.tabDone') }}
       </view>
@@ -30,16 +30,16 @@
         v-model="listSearch"
         :placeholder="t('orders.searchPlaceholder')"
         confirm-type="search"
-        @confirm="onSearch"
+        @confirm="onSearchConfirm"
       />
-      <button class="search-btn" size="mini" @click="onSearch">{{ t('common.search') }}</button>
+      <button class="search-btn" size="mini" @click="onSearchConfirm">{{ t('common.search') }}</button>
     </view>
 
-    <view v-if="loading && !orders.length" class="empty">{{ t('common.loading') }}</view>
-    <view v-else-if="!filteredOrders.length" class="empty">{{ t('orders.empty') }}</view>
+    <SkeletonList v-if="loading && !orders.length" />
+    <view v-else-if="!orders.length" class="empty">{{ t('orders.empty') }}</view>
 
     <view
-      v-for="item in filteredOrders"
+      v-for="item in orders"
       :key="item.id"
       class="row"
       @click="openDetail(item)"
@@ -57,25 +57,37 @@
       </view>
       <text class="stage">{{ stageLabel(item.current_stage) }}</text>
     </view>
+
+    <view v-if="loadingMore" class="footer">{{ t('common.loadingMore') }}</view>
+    <view v-else-if="!hasMore && orders.length" class="footer">{{ t('common.noMore') }}</view>
   </view>
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
-import { onPullDownRefresh, onShow } from '@dcloudio/uni-app'
+import { computed, ref, watch } from 'vue'
+import { onPullDownRefresh, onReachBottom, onShow } from '@dcloudio/uni-app'
 import { useI18n } from 'vue-i18n'
-import { orderListApi, notificationUnreadCountApi } from '../../api/index.js'
+import { notificationUnreadCountApi, orderListApi } from '../../api/index.js'
+import SkeletonList from '../../components/SkeletonList.vue'
 import { setNavTitle, syncTabBarLocale, toggleLocale } from '../../i18n/index.js'
 import { getUser, isLoggedIn } from '../../stores/auth.js'
 import { syncNotifyTabBadge } from '../../utils/tabBar.js'
+import { maybeAutoSubscribeOnOrders } from '../../utils/subscribe.js'
+
+const CACHE_KEY = 'cache:orders:page1'
+const CACHE_TTL_MS = 5 * 60 * 1000
 
 const { t, locale } = useI18n()
 
 const orders = ref([])
 const listTab = ref('active')
 const listSearch = ref('')
-const listSearchQuery = ref('')
+const searchQuery = ref('')
 const loading = ref(false)
+const loadingMore = ref(false)
+const page = ref(1)
+const totalPages = ref(1)
+let searchTimer = null
 
 const userLabel = computed(() => {
   const u = getUser()
@@ -85,23 +97,7 @@ const userLabel = computed(() => {
   return `${u.username} · ${roleText}`
 })
 
-const filteredOrders = computed(() => {
-  let rows = orders.value
-  if (listTab.value === 'done') {
-    rows = rows.filter((o) => o.current_stage === 'done')
-  } else {
-    rows = rows.filter((o) => o.current_stage !== 'done')
-  }
-  const q = listSearchQuery.value.trim().toLowerCase()
-  if (!q) return rows
-  return rows.filter((o) => {
-    const orderNo = (o.order_no || '').toLowerCase()
-    const name = (o.name || '').toLowerCase()
-    const customer = (o.customer_detail?.name || '').toLowerCase()
-    const stage = stageLabel(o.current_stage).toLowerCase()
-    return orderNo.includes(q) || name.includes(q) || customer.includes(q) || stage.includes(q)
-  })
-})
+const hasMore = computed(() => page.value < totalPages.value)
 
 function stageLabel(stage) {
   if (!stage) return '-'
@@ -122,6 +118,31 @@ function openDetail(item) {
   uni.navigateTo({ url: `/pages/order-detail/index?id=${item.id}` })
 }
 
+function canUseCache() {
+  return listTab.value === 'active' && !searchQuery.value.trim()
+}
+
+function readCache() {
+  if (!canUseCache()) return null
+  try {
+    const raw = uni.getStorageSync(CACHE_KEY)
+    if (!raw || !raw.savedAt || !Array.isArray(raw.items)) return null
+    if (Date.now() - raw.savedAt > CACHE_TTL_MS) return null
+    return raw.items
+  } catch {
+    return null
+  }
+}
+
+function writeCache(items) {
+  if (!canUseCache()) return
+  try {
+    uni.setStorageSync(CACHE_KEY, { savedAt: Date.now(), items })
+  } catch {
+    /* ignore */
+  }
+}
+
 async function loadNotifyUnread() {
   try {
     const res = await notificationUnreadCountApi()
@@ -136,20 +157,64 @@ function onToggleLang() {
   setNavTitle('nav.orders')
 }
 
-function onSearch() {
-  listSearchQuery.value = listSearch.value
+function onSearchConfirm() {
+  searchQuery.value = listSearch.value.trim()
+  reload(true)
 }
 
-async function reload() {
+function switchTab(tab) {
+  if (listTab.value === tab) return
+  listTab.value = tab
+  reload(true)
+}
+
+watch(listSearch, () => {
+  clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => {
+    const next = listSearch.value.trim()
+    if (next === searchQuery.value) return
+    searchQuery.value = next
+    reload(true)
+  }, 300)
+})
+
+async function fetchPage(pageNum, append) {
+  const params = {
+    page: pageNum,
+    page_size: 20,
+    stage: listTab.value,
+  }
+  const search = searchQuery.value.trim()
+  if (search) params.search = search
+
+  const res = await orderListApi(params)
+  const data = res.data || {}
+  const rows = data.items || []
+  const pagination = data.pagination || {}
+  totalPages.value = pagination.total_pages || 1
+  page.value = pagination.page || pageNum
+  orders.value = append ? orders.value.concat(rows) : rows
+  if (pageNum === 1 && !append) {
+    writeCache(rows)
+  }
+}
+
+async function reload(reset = true) {
   if (!isLoggedIn()) {
     uni.reLaunch({ url: '/pages/login/index' })
     return
   }
+  if (reset) {
+    page.value = 1
+    totalPages.value = 1
+    const cached = readCache()
+    if (cached && cached.length) {
+      orders.value = cached
+    }
+  }
   loading.value = true
   try {
-    const res = await orderListApi({ page_size: 100 })
-    const data = res.data || {}
-    orders.value = data.items || (Array.isArray(data) ? data : [])
+    await fetchPage(1, false)
   } catch (err) {
     uni.showToast({ title: (err && err.message) || t('common.loadFailed'), icon: 'none' })
   } finally {
@@ -158,15 +223,32 @@ async function reload() {
   }
 }
 
+async function loadMore() {
+  if (loading.value || loadingMore.value || !hasMore.value) return
+  loadingMore.value = true
+  try {
+    await fetchPage(page.value + 1, true)
+  } catch (err) {
+    uni.showToast({ title: (err && err.message) || t('common.loadFailed'), icon: 'none' })
+  } finally {
+    loadingMore.value = false
+  }
+}
+
 onShow(() => {
   setNavTitle('nav.orders')
   syncTabBarLocale()
-  reload()
+  reload(true)
   loadNotifyUnread()
+  maybeAutoSubscribeOnOrders()
 })
 
 onPullDownRefresh(() => {
-  reload()
+  reload(true)
+})
+
+onReachBottom(() => {
+  loadMore()
 })
 </script>
 
@@ -282,7 +364,8 @@ onPullDownRefresh(() => {
   padding: 6rpx 16rpx;
   border-radius: 8rpx;
 }
-.empty {
+.empty,
+.footer {
   text-align: center;
   padding: 40rpx;
   color: #889;

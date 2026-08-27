@@ -12,6 +12,9 @@
           <el-table-column :label="t('users.role')" width="120">
             <template #default="{ row }">{{ t(`roles.${row.role}`) }}</template>
           </el-table-column>
+          <el-table-column :label="t('users.customer')" min-width="120">
+            <template #default="{ row }">{{ row.customer_name || '—' }}</template>
+          </el-table-column>
           <el-table-column :label="t('users.status')" width="100">
             <template #default="{ row }">
               {{ row.is_active ? t('common.active') : t('common.inactive') }}
@@ -53,6 +56,22 @@
             <el-option v-for="r in roles" :key="r" :label="t(`roles.${r}`)" :value="r" />
           </el-select>
         </el-form-item>
+        <el-form-item v-if="form.role === 'customer'" :label="t('users.customer')">
+          <el-select
+            v-model="form.customer"
+            filterable
+            clearable
+            :placeholder="t('users.customerPlaceholder')"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="c in customers"
+              :key="c.id"
+              :label="c.name"
+              :value="c.id"
+            />
+          </el-select>
+        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="createVisible = false">{{ t('common.cancel') }}</el-button>
@@ -78,11 +97,12 @@
 import { onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
-import { userCreateApi, userListApi, userResetPasswordApi, userUpdateApi } from '@/api'
+import { customerListApi, userCreateApi, userListApi, userResetPasswordApi, userUpdateApi } from '@/api'
 
 const { t } = useI18n()
-const roles = ['admin', 'purchase', 'warehouse', 'production']
+const roles = ['admin', 'purchase', 'warehouse', 'production', 'customer']
 const users = ref([])
+const customers = ref([])
 const loading = ref(false)
 const saving = ref(false)
 const createVisible = ref(false)
@@ -94,8 +114,18 @@ const form = reactive({
   password: '',
   first_name: '',
   role: 'purchase',
+  customer: null,
   is_active: true,
 })
+
+async function loadCustomers() {
+  try {
+    const res = await customerListApi({ page_size: 500 })
+    customers.value = res.data.items || res.data || []
+  } catch {
+    customers.value = []
+  }
+}
 
 async function load() {
   loading.value = true
@@ -114,13 +144,28 @@ function openCreate() {
   form.password = ''
   form.first_name = ''
   form.role = 'purchase'
+  form.customer = null
   createVisible.value = true
 }
 
 async function createUser() {
+  if (form.role === 'customer' && !form.customer) {
+    ElMessage.warning(t('users.customerRequired'))
+    return
+  }
   saving.value = true
   try {
-    await userCreateApi(form)
+    const payload = {
+      username: form.username,
+      password: form.password,
+      first_name: form.first_name,
+      role: form.role,
+      is_active: form.is_active,
+    }
+    if (form.role === 'customer') {
+      payload.customer = form.customer
+    }
+    await userCreateApi(payload)
     ElMessage.success('OK')
     createVisible.value = false
     await load()
@@ -142,7 +187,11 @@ async function toggleActive(row) {
 
 async function changeRole(row, role) {
   try {
-    await userUpdateApi(row.id, { role })
+    const payload = { role }
+    if (role === 'customer' && row.customer) {
+      payload.customer = row.customer
+    }
+    await userUpdateApi(row.id, payload)
     await load()
   } catch (e) {
     ElMessage.error(e?.message || 'error')
@@ -166,7 +215,9 @@ async function confirmReset() {
   }
 }
 
-onMounted(load)
+onMounted(async () => {
+  await Promise.all([load(), loadCustomers()])
+})
 </script>
 
 <style scoped>
