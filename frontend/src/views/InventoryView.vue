@@ -109,8 +109,16 @@
         </el-tab-pane>
 
         <el-tab-pane :label="t('inventory.movements')" name="movements">
+          <div class="toolbar">
+            <SearchCapsule
+              v-model="movementSearch"
+              :placeholder="t('inventory.movementSearchPlaceholder')"
+              :button-label="t('common.search')"
+              @search="onMovementSearch"
+            />
+          </div>
           <div class="table-scroll">
-            <el-table :data="movements" v-loading="loading">
+            <el-table :data="movements" v-loading="movementLoading">
               <el-table-column :label="t('inventory.time')" min-width="160">
                 <template #default="{ row }">{{ formatTime(row.created_at) }}</template>
               </el-table-column>
@@ -122,7 +130,35 @@
               <el-table-column prop="reason" :label="t('inventory.reason')" min-width="160" />
               <el-table-column prop="balance_after" :label="t('inventory.balance')" width="90" />
               <el-table-column prop="operated_by_name" :label="t('users.username')" width="100" />
+              <el-table-column
+                v-if="auth.canOperateInventory"
+                :label="t('common.actions')"
+                width="100"
+                fixed="right"
+              >
+                <template #default="{ row }">
+                  <el-button
+                    size="small"
+                    link
+                    type="danger"
+                    :loading="deletingMovementId === row.id"
+                    @click="deleteMovement(row)"
+                  >
+                    {{ t('common.delete') }}
+                  </el-button>
+                </template>
+              </el-table-column>
             </el-table>
+          </div>
+          <div v-if="movementPagination.total_pages > 1" class="pager">
+            <el-pagination
+              background
+              layout="prev, pager, next"
+              :current-page="movementPagination.page"
+              :page-size="movementPagination.page_size"
+              :total="movementPagination.count"
+              @current-change="onMovementPageChange"
+            />
           </div>
         </el-tab-pane>
       </el-tabs>
@@ -243,12 +279,13 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   inventoryAdjustApi,
   inventoryCreateApi,
   inventoryDeleteApi,
   inventoryListApi,
+  inventoryMovementDeleteApi,
   inventoryMovementsApi,
   inventoryUpdateApi,
 } from '@/api'
@@ -261,6 +298,7 @@ const activeTab = ref('materials')
 const stocks = ref([])
 const movements = ref([])
 const loading = ref(false)
+const movementLoading = ref(false)
 const saving = ref(false)
 const creating = ref(false)
 const updating = ref(false)
@@ -272,7 +310,15 @@ const selectedProductId = ref(null)
 const selectedLabel = ref('')
 const listSearch = ref('')
 const listSearchQuery = ref('')
+const movementSearch = ref('')
+const movementSearchQuery = ref('')
 const pagination = reactive({
+  page: 1,
+  page_size: 20,
+  count: 0,
+  total_pages: 1,
+})
+const movementPagination = reactive({
   page: 1,
   page_size: 20,
   count: 0,
@@ -280,6 +326,7 @@ const pagination = reactive({
 })
 const editingId = ref(null)
 const deletingId = ref(null)
+const deletingMovementId = ref(null)
 const deleteLabel = ref('')
 const deleteReason = ref('')
 const createImageFile = ref(null)
@@ -430,13 +477,37 @@ async function deleteMaterial() {
   }
 }
 
-async function load() {
+async function deleteMovement(row) {
+  if (!auth.canOperateInventory || !row) return
+  try {
+    await ElMessageBox.confirm(
+      t('inventory.deleteMovementConfirm'),
+      t('inventory.deleteMovement'),
+      {
+        confirmButtonText: t('common.delete'),
+        cancelButtonText: t('common.cancel'),
+        type: 'warning',
+      },
+    )
+  } catch {
+    return
+  }
+  deletingMovementId.value = row.id
+  try {
+    await inventoryMovementDeleteApi(row.id)
+    ElMessage.success(t('inventory.deleteMovementSuccess'))
+    await loadMovements()
+  } catch (e) {
+    ElMessage.error(e?.message || 'error')
+  } finally {
+    deletingMovementId.value = null
+  }
+}
+
+async function loadStocks() {
   loading.value = true
   try {
-    const [s, m] = await Promise.all([
-      inventoryListApi({ page: pagination.page, page_size: pagination.page_size }),
-      inventoryMovementsApi(),
-    ])
+    const s = await inventoryListApi({ page: pagination.page, page_size: pagination.page_size })
     stocks.value = s.data.items || s.data
     if (s.data.pagination) {
       pagination.page = s.data.pagination.page
@@ -444,7 +515,6 @@ async function load() {
       pagination.count = s.data.pagination.count
       pagination.total_pages = s.data.pagination.total_pages
     }
-    movements.value = m.data.items || m.data
   } catch (e) {
     ElMessage.error(e?.message || 'error')
   } finally {
@@ -452,9 +522,48 @@ async function load() {
   }
 }
 
+async function loadMovements() {
+  movementLoading.value = true
+  try {
+    const params = {
+      page: movementPagination.page,
+      page_size: movementPagination.page_size,
+    }
+    const q = movementSearchQuery.value.trim()
+    if (q) params.search = q
+    const m = await inventoryMovementsApi(params)
+    movements.value = m.data.items || m.data
+    if (m.data.pagination) {
+      movementPagination.page = m.data.pagination.page
+      movementPagination.page_size = m.data.pagination.page_size
+      movementPagination.count = m.data.pagination.count
+      movementPagination.total_pages = m.data.pagination.total_pages
+    }
+  } catch (e) {
+    ElMessage.error(e?.message || 'error')
+  } finally {
+    movementLoading.value = false
+  }
+}
+
+async function load() {
+  await Promise.all([loadStocks(), loadMovements()])
+}
+
+function onMovementSearch(query) {
+  movementSearchQuery.value = query
+  movementPagination.page = 1
+  loadMovements()
+}
+
+function onMovementPageChange(page) {
+  movementPagination.page = page
+  loadMovements()
+}
+
 function onPageChange(page) {
   pagination.page = page
-  load()
+  loadStocks()
 }
 
 watch(createVisible, (visible) => {

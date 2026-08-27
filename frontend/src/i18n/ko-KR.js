@@ -158,6 +158,7 @@ export default {
     month: '월',
     week: '주',
     day: '일',
+    legendHint: '색상은 주문의 현재 단계를 나타냅니다:',
   },
   inventory: {
     title: '자재 관리',
@@ -192,6 +193,10 @@ export default {
     fillRequired: '이미지, 번호, 이름, 모델, 수량, 선반 위치를 입력하세요',
     fillRequiredEdit: '번호, 이름, 모델, 선반 위치를 입력하세요',
     reasonRequired: '설명(사유)을 입력하세요',
+    movementSearchPlaceholder: '번호 / 이름 / 사유 / 담당자',
+    deleteMovement: '기록 삭제',
+    deleteMovementConfirm: '이 입출고 기록을 삭제하시겠습니까? 삭제해도 현재 재고 수량은 변경되지 않습니다.',
+    deleteMovementSuccess: '기록이 삭제되었습니다',
   },
   notification: {
     title: '알림',

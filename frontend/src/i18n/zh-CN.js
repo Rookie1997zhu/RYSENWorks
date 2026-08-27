@@ -159,6 +159,7 @@ export default {
     month: '月',
     week: '周',
     day: '日',
+    legendHint: '色条颜色表示订单当前阶段：',
   },
   inventory: {
     title: '物料管理',
@@ -193,6 +194,10 @@ export default {
     fillRequired: '请填写图片、编号、名称、型号、数量与货架位置',
     fillRequiredEdit: '请填写编号、名称、型号与货架位置',
     reasonRequired: '请填写说明（理由）',
+    movementSearchPlaceholder: '编号 / 名称 / 理由 / 操作人',
+    deleteMovement: '删除记录',
+    deleteMovementConfirm: '确认删除这条出入库记录？删除后不会改变当前库存数量。',
+    deleteMovementSuccess: '记录已删除',
   },
   notification: {
     title: '通知',

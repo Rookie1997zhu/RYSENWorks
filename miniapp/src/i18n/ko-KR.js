@@ -188,5 +188,6 @@ export default {
     dayOrders: '당일 주문',
     dayEmpty: '당일 주문 없음',
     weekdays: '일,월,화,수,목,금,토',
+    legendHint: '색상은 주문의 현재 단계를 나타냅니다:',
   },
 }

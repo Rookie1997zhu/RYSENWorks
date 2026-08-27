@@ -218,6 +218,10 @@ export function inventoryMovementsApi(params) {
   return http.get('/inventory/movements/', { params })
 }
 
+export function inventoryMovementDeleteApi(id) {
+  return http.delete(`/inventory/movements/${id}/`)
+}
+
 export function notificationListApi(params) {
   return http.get('/notifications/', { params })
 }

@@ -26,9 +26,15 @@
             highlight-current-row
             :row-class-name="rowClassName"
             @row-click="selectOrder"
+            @sort-change="onSortChange"
             style="cursor: pointer"
           >
-            <el-table-column :label="t('order.orderNo')" min-width="160">
+            <el-table-column
+              prop="order_no"
+              sortable="custom"
+              :label="t('order.orderNo')"
+              min-width="160"
+            >
               <template #default="{ row }">
                 <span class="order-no-cell">
                   <span v-if="(row.unread_count || 0) > 0" class="unread-badge">
@@ -38,14 +44,19 @@
                 </span>
               </template>
             </el-table-column>
-            <el-table-column prop="name" :label="t('order.name')" min-width="140">
+            <el-table-column prop="name" sortable="custom" :label="t('order.name')" min-width="140">
               <template #default="{ row }">{{ row.name || row.order_no }}</template>
             </el-table-column>
-            <el-table-column prop="delivery_date" :label="t('order.deliveryDate')" width="120" />
-            <el-table-column :label="t('order.customer')" min-width="120">
+            <el-table-column
+              prop="delivery_date"
+              sortable="custom"
+              :label="t('order.deliveryDate')"
+              width="120"
+            />
+            <el-table-column prop="customer" sortable="custom" :label="t('order.customer')" min-width="120">
               <template #default="{ row }">{{ row.customer_detail?.name }}</template>
             </el-table-column>
-            <el-table-column :label="t('order.stage')" width="100">
+            <el-table-column prop="current_stage" sortable="custom" :label="t('order.stage')" width="100">
               <template #default="{ row }">{{ t(`order.stages.${row.current_stage}`) }}</template>
             </el-table-column>
             <el-table-column v-if="auth.isAdmin" :label="t('common.actions')" width="160" fixed="right">
@@ -147,8 +158,10 @@ const SPLIT_RATIO_KEY = 'erp.orderSplitRatio'
 const SPLIT_MIN = 0.28
 const SPLIT_MAX = 0.7
 const SPLIT_DEFAULT = 0.4
+const STAGE_SORT_ORDER = ['order', 'purchase', 'warehouse', 'production', 'shipping', 'done']
+const STAGE_SORT_INDEX = Object.fromEntries(STAGE_SORT_ORDER.map((stage, index) => [stage, index]))
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const auth = useAuthStore()
 const route = useRoute()
 const router = useRouter()
@@ -157,6 +170,8 @@ const customers = ref([])
 const listTab = ref('active')
 const listSearch = ref('')
 const listSearchQuery = ref('')
+const sortProp = ref('')
+const sortOrder = ref('')
 const loading = ref(false)
 const saving = ref(false)
 const dialogVisible = ref(false)
@@ -183,6 +198,62 @@ const customerLabel = computed(() => {
   return found?.name || ''
 })
 
+function compareStrings(a, b) {
+  const sa = (a ?? '').trim()
+  const sb = (b ?? '').trim()
+  if (!sa && !sb) return 0
+  if (!sa) return 1
+  if (!sb) return -1
+  return sa.localeCompare(sb, locale.value === 'ko-KR' ? 'ko-KR' : 'zh-CN')
+}
+
+function compareOrderName(rowA, rowB) {
+  return compareStrings(rowA.name || rowA.order_no, rowB.name || rowB.order_no)
+}
+
+function compareCustomer(rowA, rowB) {
+  return compareStrings(rowA.customer_detail?.name, rowB.customer_detail?.name)
+}
+
+function compareStage(rowA, rowB) {
+  const indexA = STAGE_SORT_INDEX[rowA.current_stage] ?? STAGE_SORT_ORDER.length
+  const indexB = STAGE_SORT_INDEX[rowB.current_stage] ?? STAGE_SORT_ORDER.length
+  return indexA - indexB
+}
+
+function sortOrders(rows) {
+  if (!sortProp.value || !sortOrder.value) return rows
+  const dir = sortOrder.value === 'ascending' ? 1 : -1
+  return [...rows].sort((rowA, rowB) => {
+    let cmp = 0
+    switch (sortProp.value) {
+      case 'order_no':
+        cmp = compareStrings(rowA.order_no, rowB.order_no)
+        break
+      case 'name':
+        cmp = compareOrderName(rowA, rowB)
+        break
+      case 'delivery_date':
+        cmp = compareStrings(rowA.delivery_date, rowB.delivery_date)
+        break
+      case 'customer':
+        cmp = compareCustomer(rowA, rowB)
+        break
+      case 'current_stage':
+        cmp = compareStage(rowA, rowB)
+        break
+      default:
+        return 0
+    }
+    return cmp * dir
+  })
+}
+
+function onSortChange({ prop, order }) {
+  sortProp.value = prop || ''
+  sortOrder.value = order || ''
+}
+
 const filteredOrders = computed(() => {
   let rows = orders.value
   if (listTab.value === 'done') {
@@ -191,14 +262,16 @@ const filteredOrders = computed(() => {
     rows = rows.filter((o) => o.current_stage !== 'done')
   }
   const q = listSearchQuery.value.trim().toLowerCase()
-  if (!q) return rows
-  return rows.filter((o) => {
-    const orderNo = (o.order_no || '').toLowerCase()
-    const name = (o.name || '').toLowerCase()
-    const customer = (o.customer_detail?.name || '').toLowerCase()
-    const stage = t(`order.stages.${o.current_stage}`).toLowerCase()
-    return orderNo.includes(q) || name.includes(q) || customer.includes(q) || stage.includes(q)
-  })
+  if (q) {
+    rows = rows.filter((o) => {
+      const orderNo = (o.order_no || '').toLowerCase()
+      const name = (o.name || '').toLowerCase()
+      const customer = (o.customer_detail?.name || '').toLowerCase()
+      const stage = t(`order.stages.${o.current_stage}`).toLowerCase()
+      return orderNo.includes(q) || name.includes(q) || customer.includes(q) || stage.includes(q)
+    })
+  }
+  return sortOrders(rows)
 })
 
 const listPaneStyle = computed(() => {

@@ -7,6 +7,16 @@
     </view>
     <button class="today-btn" size="mini" @click="goToday">{{ t('schedule.today') }}</button>
 
+    <view class="legend">
+      <text class="legend-hint">{{ t('schedule.legendHint') }}</text>
+      <view class="legend-items">
+        <view v-for="key in LEGEND_STAGE_KEYS" :key="key" class="legend-item">
+          <view class="legend-swatch" :style="{ backgroundColor: STAGE_COLORS[key] }" />
+          <text>{{ stageLabel(key) }}</text>
+        </view>
+      </view>
+    </view>
+
     <view class="weekdays">
       <text v-for="(wd, idx) in weekdays" :key="idx" class="weekday">{{ wd }}</text>
     </view>
@@ -71,6 +81,8 @@ const STAGE_COLORS = {
   shipping: '#db2777',
   done: '#6b7280',
 }
+
+const LEGEND_STAGE_KEYS = ['order', 'purchase', 'warehouse', 'production', 'shipping', 'done']
 
 const { t } = useI18n()
 
@@ -281,6 +293,36 @@ onShow(() => {
 }
 .today-btn {
   margin-top: 12rpx;
+}
+.legend {
+  margin-top: 16rpx;
+  padding: 20rpx 24rpx;
+  background: #fff;
+  border-radius: 14rpx;
+}
+.legend-hint {
+  display: block;
+  font-size: 24rpx;
+  color: #889;
+  margin-bottom: 12rpx;
+}
+.legend-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx 20rpx;
+}
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  font-size: 24rpx;
+  color: #333;
+}
+.legend-swatch {
+  width: 20rpx;
+  height: 20rpx;
+  border-radius: 4rpx;
+  flex-shrink: 0;
 }
 .weekdays {
   display: grid;

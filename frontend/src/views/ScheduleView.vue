@@ -1,6 +1,15 @@
 <template>
   <div class="page schedule-page">
     <h2 class="page-title">{{ t('schedule.title') }}</h2>
+    <div class="schedule-legend">
+      <span class="legend-hint muted">{{ t('schedule.legendHint') }}</span>
+      <div class="legend-items">
+        <span v-for="key in LEGEND_STAGE_KEYS" :key="key" class="legend-item">
+          <i class="legend-swatch" :style="{ backgroundColor: STAGE_COLORS[key] }" />
+          {{ t(`order.stages.${key}`) }}
+        </span>
+      </div>
+    </div>
     <div class="panel schedule-panel">
       <FullCalendar class="schedule-calendar" :options="calendarOptions" />
     </div>
@@ -27,6 +36,8 @@ const STAGE_COLORS = {
   shipping: '#db2777',
   done: '#6b7280',
 }
+
+const LEGEND_STAGE_KEYS = ['order', 'purchase', 'warehouse', 'production', 'shipping', 'done']
 
 const { t, locale } = useI18n()
 const router = useRouter()
@@ -111,6 +122,42 @@ watch(locale, () => {
 </script>
 
 <style scoped>
+.schedule-legend {
+  margin-bottom: 12px;
+  padding: 12px 16px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid var(--erp-border);
+  border-radius: 10px;
+}
+
+.legend-hint {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+
+.legend-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--erp-text, #334155);
+}
+
+.legend-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
 .schedule-panel {
   overflow-x: auto;
 }

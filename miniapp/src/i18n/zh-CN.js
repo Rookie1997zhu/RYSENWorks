@@ -188,5 +188,6 @@ export default {
     dayOrders: '当日订单',
     dayEmpty: '当日无订单',
     weekdays: '日,一,二,三,四,五,六',
+    legendHint: '色条颜色表示订单当前阶段：',
   },
 }

@@ -1,11 +1,10 @@
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
-from rest_framework import serializers, viewsets
+from rest_framework import mixins, serializers, viewsets
 from rest_framework.decorators import action
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
-from rest_framework.views import APIView
 
 from apps.catalog.models import Product
 from apps.catalog.serializers import ProductSerializer
@@ -392,18 +391,43 @@ class StockItemViewSet(viewsets.ReadOnlyModelViewSet):
         )
 
 
-class StockMovementListView(APIView):
+class StockMovementViewSet(mixins.ListModelMixin, mixins.DestroyModelMixin, viewsets.GenericViewSet):
+    queryset = StockMovement.objects.select_related("product", "operated_by").all()
+    serializer_class = StockMovementSerializer
     permission_classes = [IsAuthenticated, IsNotCustomerRole]
+    pagination_class = StandardPagination
+    http_method_names = ["get", "delete", "head", "options"]
 
-    def get(self, request):
-        qs = StockMovement.objects.select_related("product", "operated_by").all()
-        product_id = request.query_params.get("product_id")
+    def get_permissions(self):
+        if self.action == "destroy":
+            return [IsAuthenticated(), CanOperateInventory()]
+        return [IsAuthenticated(), IsNotCustomerRole()]
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        product_id = self.request.query_params.get("product_id")
         if product_id:
             qs = qs.filter(product_id=product_id)
-        from apps.common.pagination import StandardPagination
+        search = (self.request.query_params.get("search") or "").strip()
+        if search:
+            qs = qs.filter(
+                Q(product__code__icontains=search)
+                | Q(product__name__icontains=search)
+                | Q(reason__icontains=search)
+                | Q(operated_by__username__icontains=search)
+            )
+        return qs
 
-        paginator = StandardPagination()
-        page = paginator.paginate_queryset(qs, request)
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
         if page is not None:
-            return paginator.get_paginated_response(StockMovementSerializer(page, many=True).data)
-        return ok(StockMovementSerializer(qs, many=True).data, request=request)
+            serializer = self.get_serializer(page, many=True)
+            return self.get_paginated_response(serializer.data)
+        serializer = self.get_serializer(queryset, many=True)
+        return ok(serializer.data, request=request)
+
+    def destroy(self, request, *args, **kwargs):
+        movement = self.get_object()
+        movement.delete()
+        return ok({}, message="记录已删除", request=request)
