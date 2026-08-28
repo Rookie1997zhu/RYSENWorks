@@ -29,6 +29,7 @@ INSTALLED_APPS = [
     "apps.orders",
     "apps.inventory",
     "apps.notifications",
+    "apps.calendar_events",
 ]
 
 MIDDLEWARE = [
@@ -138,6 +139,25 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
 
+# Aliyun OSS（配置齐全时启用；否则沿用本地 MEDIA_ROOT）
+OSS_ACCESS_KEY_ID = os.getenv("OSS_ACCESS_KEY_ID", "")
+OSS_ACCESS_KEY_SECRET = os.getenv("OSS_ACCESS_KEY_SECRET", "")
+OSS_BUCKET = os.getenv("OSS_BUCKET", "")
+OSS_ENDPOINT = os.getenv("OSS_ENDPOINT", "")
+OSS_REGION = os.getenv("OSS_REGION", "")
+OSS_SIGNED_URL_EXPIRES = int(os.getenv("OSS_SIGNED_URL_EXPIRES", "3600"))
+OSS_USE_ACCELERATE = os.getenv("OSS_USE_ACCELERATE", "0") == "1"
+
+if OSS_ACCESS_KEY_ID and OSS_ACCESS_KEY_SECRET and OSS_BUCKET and OSS_ENDPOINT:
+    STORAGES = {
+        "default": {
+            "BACKEND": "apps.common.oss_storage.AliyunOSSStorage",
+        },
+        "staticfiles": {
+            "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+        },
+    }
+
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # Caddy terminates HTTPS and forwards requests to Django over the internal HTTP network.
@@ -185,6 +205,9 @@ GEMINI_TRANSLATE_MAX_CHARS = int(os.getenv("GEMINI_TRANSLATE_MAX_CHARS", "8000")
 GEMINI_TRANSLATE_RATE_LIMIT = int(os.getenv("GEMINI_TRANSLATE_RATE_LIMIT", "10"))
 GEMINI_TRANSLATE_RATE_WINDOW = int(os.getenv("GEMINI_TRANSLATE_RATE_WINDOW", "60"))
 GEMINI_TRANSLATE_CACHE_TTL = int(os.getenv("GEMINI_TRANSLATE_CACHE_TTL", "3600"))
+
+STAGE_MEDIA_SIGNED_MAX_AGE = int(os.getenv("STAGE_MEDIA_SIGNED_MAX_AGE", "600"))
+LARGE_PDF_PREVIEW_BYTES = int(os.getenv("LARGE_PDF_PREVIEW_BYTES", str(5 * 1024 * 1024)))
 
 
 LOGGING = {

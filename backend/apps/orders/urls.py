@@ -12,6 +12,11 @@ from apps.orders.views import (
     StageFolderDetailView,
     StageFolderListCreateView,
 )
+from apps.orders.stage_media import (
+    StageAttachmentContentView,
+    StageFolderArchiveIssueView,
+    StageFolderArchiveView,
+)
 
 router = DefaultRouter()
 router.register("orders", OrderViewSet, basename="order")
@@ -52,6 +57,21 @@ urlpatterns = [
         "orders/<int:order_id>/stages/<str:stage>/attachments/<int:attachment_id>/review/",
         StageAttachmentReviewView.as_view(),
         name="stage_attachment_review",
+    ),
+    path(
+        "orders/<int:order_id>/stages/<str:stage>/attachments/<int:attachment_id>/content/",
+        StageAttachmentContentView.as_view(),
+        name="stage_attachment_content",
+    ),
+    path(
+        "orders/<int:order_id>/stages/<str:stage>/folders/<str:folder_id>/archive/",
+        StageFolderArchiveView.as_view(),
+        name="stage_folder_archive",
+    ),
+    path(
+        "orders/<int:order_id>/stages/<str:stage>/folders/<str:folder_id>/archive-issue/",
+        StageFolderArchiveIssueView.as_view(),
+        name="stage_folder_archive_issue",
     ),
     path(
         "orders/<int:order_id>/stages/<str:stage>/comments/",

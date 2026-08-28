@@ -62,18 +62,20 @@ class StageAttachmentSerializer(serializers.ModelSerializer):
 
     def get_file_url(self, obj):
         request = self.context.get("request")
-        if obj.file and request:
-            return request.build_absolute_uri(obj.file.url)
-        if obj.file:
-            return obj.file.url
-        return ""
+        if not obj.file or not request or not request.user.is_authenticated:
+            return ""
+        from apps.orders.stage_media_urls import buildAttachmentSignedUrl
+
+        return buildAttachmentSignedUrl(request, obj, "download")
 
     def get_preview_pdf_url(self, obj):
         request = self.context.get("request")
-        if obj.preview_pdf and request:
-            return request.build_absolute_uri(obj.preview_pdf.url)
-        if obj.preview_pdf:
-            return obj.preview_pdf.url
+        if not request or not request.user.is_authenticated:
+            return ""
+        from apps.orders.stage_media_urls import buildAttachmentSignedUrl
+
+        if obj.preview_pdf or (obj.original_name or "").lower().endswith(".pdf") or obj.is_image:
+            return buildAttachmentSignedUrl(request, obj, "preview")
         return ""
 
 
