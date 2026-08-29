@@ -22,6 +22,14 @@ ALL_WORK_STAGES = {
     STAGE_SHIPPING,
 }
 
+CONFIGURABLE_FILE_ROLES = {"purchase", "warehouse", "production", "customer"}
+
+REQUIRED_FILE_VIEW_STAGES = {
+    "purchase": {STAGE_PURCHASE},
+    "warehouse": {STAGE_WAREHOUSE, STAGE_SHIPPING},
+    "production": {STAGE_PRODUCTION},
+}
+
 STAGE_FLOW = [
     STAGE_ORDER,
     STAGE_PURCHASE,
@@ -55,7 +63,6 @@ class CanOperateInventory(BasePermission):
         )
 
 
-# Backward-compatible alias
 IsWarehouseOrAdmin = CanOperateInventory
 
 
@@ -69,7 +76,6 @@ def canUploadOrAdvance(user, stage: str) -> bool:
 
 
 def canRollback(user, current_stage: str) -> bool:
-    """回档权限：对「上一阶段」有推进权限的人，可撤销自己刚推进的误触。"""
     if not user or not user.is_authenticated:
         return False
     if current_stage not in STAGE_FLOW or current_stage == STAGE_ORDER:
@@ -84,3 +90,43 @@ def canDeleteAttachment(user, attachment) -> bool:
     if user.role == "admin":
         return True
     return attachment.uploaded_by_id == user.id
+
+
+def _defaultCanViewStage(role: str, stage: str) -> bool:
+    if role == "admin":
+        return True
+    if role == ROLE_CUSTOMER:
+        return False
+    return True
+
+
+def getRoleStageFilePermissionMap(role: str) -> dict[str, bool]:
+    if role == "admin":
+        return {stage: True for stage in ALL_WORK_STAGES}
+    from apps.accounts.models import RoleStageFilePermission
+
+    stored = {
+        row.stage: row.can_view
+        for row in RoleStageFilePermission.objects.filter(role=role)
+    }
+    result = {}
+    for stage in ALL_WORK_STAGES:
+        result[stage] = stored.get(stage, _defaultCanViewStage(role, stage))
+    required = REQUIRED_FILE_VIEW_STAGES.get(role, set())
+    for stage in required:
+        result[stage] = True
+    return result
+
+
+def canViewStageFiles(user, stage: str) -> bool:
+    if not user or not user.is_authenticated:
+        return False
+    if stage not in ALL_WORK_STAGES:
+        return False
+    if user.role == "admin":
+        return True
+    return getRoleStageFilePermissionMap(user.role).get(stage, False)
+
+
+def getRequiredFileViewStages(role: str) -> set[str]:
+    return set(REQUIRED_FILE_VIEW_STAGES.get(role, set()))

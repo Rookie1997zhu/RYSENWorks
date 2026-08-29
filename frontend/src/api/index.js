@@ -241,3 +241,36 @@ export function notificationReadAllApi() {
 export function notificationReadOrderApi(orderId) {
   return http.post(`/notifications/read-order/${orderId}/`)
 }
+
+export function holidayListApi(params) {
+  return http.get('/holidays/', { params })
+}
+
+export function holidayCreateApi(payload) {
+  return http.post('/holidays/create/', payload)
+}
+
+export function holidayUpdateApi(id, payload) {
+  return http.patch(`/holidays/${id}/`, payload)
+}
+
+export function holidayHideApi(id) {
+  return http.delete(`/holidays/${id}/`)
+}
+
+export function holidaySyncApi(year) {
+  return http.post('/holidays/sync/', { year })
+}
+
+export function stageFilePermissionListApi() {
+  return http.get('/stage-file-permissions/')
+}
+
+export function stageFilePermissionUpdateApi(items) {
+  return http.put('/stage-file-permissions/', { items })
+}
+
+export function stageFolderArchiveIssueApi(orderId, stage, folderId) {
+  const folderPart = folderId == null ? 'root' : String(folderId)
+  return http.post(`/orders/${orderId}/stages/${stage}/folders/${folderPart}/archive-issue/`)
+}

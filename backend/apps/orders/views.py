@@ -29,11 +29,13 @@ from apps.common.permissions import (
     canDeleteAttachment,
     canRollback,
     canUploadOrAdvance,
+    canViewStageFiles,
     isCustomerRole,
 )
 from apps.common.response import fail, ok
 from apps.notifications.models import Notification
 from apps.notifications.services import create_notification
+from apps.orders.access import getOrderForUser
 from apps.orders.models import Order, StageAttachment, StageComment, StageFolder
 from apps.orders.serializers import (
     AttachmentReviewSerializer,
@@ -50,7 +52,7 @@ from apps.orders.serializers import (
     StageFolderSerializer,
     StageFolderWriteSerializer,
 )
-from apps.orders.tasks import enqueue_attachment_pdf_conversion
+from apps.orders.tasks import enqueue_attachment_pdf_conversion, enqueue_pdf_preview_copy
 
 logger = logging.getLogger(__name__)
 
@@ -104,13 +106,6 @@ REVIEW_REQUIRED_STAGES = {
     Order.Stage.PRODUCTION,
     Order.Stage.SHIPPING,
 }
-
-
-def getOrderForUser(user, order_id):
-    order = get_object_or_404(Order, pk=order_id)
-    if isCustomerRole(user) and order.customer_id != user.customer_id:
-        raise Http404
-    return order
 
 
 class OrderViewSet(viewsets.ModelViewSet):
@@ -399,18 +394,22 @@ class OrderCommentListCreateView(APIView):
 
 
 class StageAttachmentListCreateView(APIView):
-    permission_classes = [IsAuthenticated, IsNotCustomerRole]
+    permission_classes = [IsAuthenticated]
     parser_classes = [MultiPartParser, FormParser]
 
     def get(self, request, order_id, stage):
         if stage not in VALID_STAGES:
             return fail("VALIDATION_ERROR", "无效阶段", request=request)
-        order = get_object_or_404(Order, pk=order_id)
+        if not canViewStageFiles(request.user, stage):
+            return fail("AUTH_FORBIDDEN", "无权查看该阶段文件", request=request, status=403)
+        order = getOrderForUser(request.user, order_id)
         qs = order.attachments.filter(stage=stage).select_related("uploaded_by", "reviewed_by")
         data = StageAttachmentSerializer(qs, many=True, context={"request": request}).data
         return ok(data, request=request)
 
     def post(self, request, order_id, stage):
+        if isCustomerRole(request.user):
+            return fail("AUTH_FORBIDDEN", "无权上传文件", request=request, status=403)
         if stage not in VALID_STAGES:
             return fail("VALIDATION_ERROR", "无效阶段", request=request)
         if not canUploadOrAdvance(request.user, stage):
@@ -438,10 +437,15 @@ class StageAttachmentListCreateView(APIView):
             return fail(code, message, request=request)
 
         needs_conversion = (not is_image) and is_convertible_filename(upload.name)
+        is_native_pdf = (not is_image) and (upload.name or "").lower().endswith(".pdf")
         conversion_status = (
             StageAttachment.ConversionStatus.PENDING
             if needs_conversion
-            else StageAttachment.ConversionStatus.NOT_REQUIRED
+            else (
+                StageAttachment.ConversionStatus.PENDING
+                if is_native_pdf
+                else StageAttachment.ConversionStatus.NOT_REQUIRED
+            )
         )
         with transaction.atomic():
             attachment = StageAttachment.objects.create(
@@ -464,10 +468,11 @@ class StageAttachmentListCreateView(APIView):
                 summary=upload.name,
                 attachment=attachment,
             )
-            if needs_conversion:
-                attachment_id = attachment.pk
+            attachment_id = attachment.pk
 
-                def _enqueue():
+            if needs_conversion:
+
+                def _enqueue_conversion():
                     try:
                         enqueue_attachment_pdf_conversion(attachment_id)
                     except Exception:
@@ -480,7 +485,23 @@ class StageAttachmentListCreateView(APIView):
                             conversion_error="预览任务入队失败",
                         )
 
-                transaction.on_commit(_enqueue)
+                transaction.on_commit(_enqueue_conversion)
+            elif is_native_pdf:
+
+                def _enqueue_preview():
+                    try:
+                        enqueue_pdf_preview_copy(attachment_id)
+                    except Exception:
+                        logger.exception(
+                            "Failed to enqueue PDF preview copy attachment=%s",
+                            attachment_id,
+                        )
+                        StageAttachment.objects.filter(pk=attachment_id).update(
+                            conversion_status=StageAttachment.ConversionStatus.FAILED,
+                            conversion_error="预览任务入队失败",
+                        )
+
+                transaction.on_commit(_enqueue_preview)
 
         attachment = StageAttachment.objects.select_related("uploaded_by", "reviewed_by").get(
             pk=attachment.pk
@@ -558,18 +579,22 @@ def cascadeDeleteStageFolder(folder):
 
 
 class StageFolderListCreateView(APIView):
-    permission_classes = [IsAuthenticated, IsNotCustomerRole]
+    permission_classes = [IsAuthenticated]
 
     def get(self, request, order_id, stage):
         if stage not in VALID_STAGES:
             return fail("VALIDATION_ERROR", "无效阶段", request=request)
-        order = get_object_or_404(Order, pk=order_id)
+        if not canViewStageFiles(request.user, stage):
+            return fail("AUTH_FORBIDDEN", "无权查看该阶段文件", request=request, status=403)
+        order = getOrderForUser(request.user, order_id)
         qs = order.folders.filter(stage=stage).select_related("created_by", "parent")
         data = StageFolderSerializer(qs, many=True).data
         return ok(data, request=request)
 
     @transaction.atomic
     def post(self, request, order_id, stage):
+        if isCustomerRole(request.user):
+            return fail("AUTH_FORBIDDEN", "无权管理文件夹", request=request, status=403)
         if stage not in VALID_STAGES:
             return fail("VALIDATION_ERROR", "无效阶段", request=request)
         if not canUploadOrAdvance(request.user, stage):

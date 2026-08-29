@@ -17,7 +17,7 @@ class Customer(models.Model):
 
 
 class Product(models.Model):
-    code = models.CharField(max_length=64, unique=True)
+    code = models.CharField(max_length=64, db_index=True)
     name = models.CharField(max_length=200)
     unit = models.CharField(max_length=20, default="件")
     created_at = models.DateTimeField(auto_now_add=True)

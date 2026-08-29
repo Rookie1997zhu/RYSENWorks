@@ -33,7 +33,30 @@
     >
       <div v-loading="previewLoading" class="preview-body">
         <img v-if="previewType === 'image'" :src="fileUrl" class="preview-image" alt="" />
-        <iframe v-else-if="previewType === 'pdf'" :src="pdfPreviewUrl" class="preview-iframe" title="preview" />
+        <template v-else-if="previewType === 'pdf'">
+          <PdfViewer
+            v-if="!previewFailed && !useIframeFallback"
+            :url="pdfPreviewUrl"
+            @ready="onPdfReady"
+            @error="onPdfError"
+          />
+          <iframe
+            v-else-if="useIframeFallback && !previewFailed"
+            :src="pdfPreviewUrl"
+            class="preview-iframe"
+            title="preview"
+            @load="onPdfIframeLoad"
+          />
+          <div v-if="previewFailed || previewSlow" class="preview-fallback">
+            <p class="muted">{{ previewFailed ? t('order.previewFailed') : t('order.previewSlow') }}</p>
+            <div class="preview-fallback-actions">
+              <el-button size="small" @click="openPdfInNewTab">{{ t('order.openInNewTab') }}</el-button>
+              <el-button size="small" type="primary" :loading="downloading" @click="onDownload">
+                {{ t('order.download') }}
+              </el-button>
+            </div>
+          </div>
+        </template>
         <div v-else-if="previewType === 'document'" class="preview-document" v-html="previewHtml" />
       </div>
     </el-dialog>
@@ -41,7 +64,7 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, defineAsyncComponent, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import {
@@ -51,6 +74,8 @@ import {
   isPdfFile,
 } from '@/utils/filePreview'
 import { downloadFile } from '@/utils/fileDownload'
+
+const PdfViewer = defineAsyncComponent(() => import('@/components/PdfViewer.vue'))
 
 const props = defineProps({
   fileUrl: { type: String, required: true },
@@ -70,11 +95,15 @@ const previewLoading = ref(false)
 const downloading = ref(false)
 const previewType = ref(null)
 const previewHtml = ref('')
+const previewFailed = ref(false)
+const previewSlow = ref(false)
+const useIframeFallback = ref(false)
+let previewSlowTimer = null
 
 const isPdf = computed(() => isPdfFile(props.filename))
 const pdfPreviewUrl = computed(() => {
-  if (isPdf.value) return props.fileUrl
   if (props.previewPdfUrl) return props.previewPdfUrl
+  if (isPdf.value) return props.fileUrl
   return ''
 })
 const statusLabel = computed(() => (props.reviewStatus ? t(`order.${props.reviewStatus}`) : ''))
@@ -95,10 +124,49 @@ function statusType(s) {
   return { pending: 'warning', approved: 'success', rejected: 'danger', none: 'info' }[s] || 'info'
 }
 
+function clearPreviewSlowTimer() {
+  if (previewSlowTimer) {
+    clearTimeout(previewSlowTimer)
+    previewSlowTimer = null
+  }
+}
+
 function resetPreview() {
   previewType.value = null
   previewHtml.value = ''
   previewLoading.value = false
+  previewFailed.value = false
+  previewSlow.value = false
+  useIframeFallback.value = false
+  clearPreviewSlowTimer()
+}
+
+function onPdfReady() {
+  clearPreviewSlowTimer()
+  previewSlow.value = false
+}
+
+function onPdfError() {
+  clearPreviewSlowTimer()
+  useIframeFallback.value = true
+  startPdfSlowWatch()
+}
+
+function onPdfIframeLoad() {
+  clearPreviewSlowTimer()
+  previewSlow.value = false
+}
+
+function startPdfSlowWatch() {
+  clearPreviewSlowTimer()
+  previewSlowTimer = setTimeout(() => {
+    previewSlow.value = true
+  }, 8000)
+}
+
+function openPdfInNewTab() {
+  const url = pdfPreviewUrl.value || props.fileUrl
+  if (url) window.open(url, '_blank', 'noopener')
 }
 
 async function openPreview() {
@@ -120,10 +188,7 @@ async function openPreview() {
   }
   if (pdfPreviewUrl.value) {
     previewType.value = 'pdf'
-    return
-  }
-  if (isPdf.value) {
-    previewType.value = 'pdf'
+    startPdfSlowWatch()
     return
   }
 
@@ -214,6 +279,19 @@ async function onDownload() {
   border: none;
   border-radius: 8px;
   background: #f8fafc;
+}
+.preview-fallback {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px dashed var(--erp-border);
+  border-radius: 8px;
+  background: #fafafa;
+}
+.preview-fallback-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
 }
 .preview-document {
   max-height: 70vh;

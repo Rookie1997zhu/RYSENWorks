@@ -381,6 +381,8 @@ watch(
   height: auto;
   border-radius: 8px;
   margin: 8px 0;
+  display: inline-block;
+  vertical-align: middle;
 }
 .rich-readonly :deep(a) {
   color: var(--erp-accent);

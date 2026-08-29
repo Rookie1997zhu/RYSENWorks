@@ -16,6 +16,14 @@
         @confirm="onSearchConfirm"
       />
       <button class="search-btn" size="mini" @click="onSearchConfirm">{{ t('common.search') }}</button>
+      <button
+        v-if="canOperate"
+        class="search-btn create-btn"
+        size="mini"
+        @click="openCreate"
+      >
+        {{ t('common.create') }}
+      </button>
     </view>
 
     <SkeletonList v-if="loading && !items.length" />
@@ -86,6 +94,10 @@ function openDetail(item) {
   uni.navigateTo({
     url: `/pages/inventory-detail/index?id=${item.id}&productId=${productId || ''}`,
   })
+}
+
+function openCreate() {
+  uni.navigateTo({ url: '/pages/inventory-form/index?mode=create' })
 }
 
 function onSearchConfirm() {
@@ -209,6 +221,9 @@ onReachBottom(() => {
 .search-btn {
   background: #1a3a4a !important;
   color: #fff !important;
+}
+.create-btn {
+  background: #2a6f7a !important;
 }
 .card {
   display: flex;

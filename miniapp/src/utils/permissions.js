@@ -37,8 +37,24 @@ export function isCustomer(user) {
   return user?.role === 'customer'
 }
 
-export function canViewAttachments(role) {
-  return role !== 'customer'
+export function canViewStageFiles(user, stage) {
+  if (!user || !stage) return false
+  if (user.role === 'admin') return true
+  const map = user.file_view_stages || {}
+  return Boolean(map[stage])
+}
+
+export function viewableStages(user) {
+  if (!user) return []
+  if (user.role === 'admin') return [...WORK_STAGES]
+  const map = user.file_view_stages || {}
+  return WORK_STAGES.filter((stage) => map[stage])
+}
+
+export function canViewAttachments(user) {
+  if (!user) return false
+  if (user.role === 'admin') return true
+  return viewableStages(user).length > 0
 }
 
 export function canUploadOrAdvance(role, stage) {
@@ -68,6 +84,14 @@ export function canOperateInventory(user) {
   const role = user?.role
   if (role === 'customer') return false
   return role === 'warehouse' || role === 'admin'
+}
+
+export function isAdmin(user) {
+  return user?.role === 'admin'
+}
+
+export function canManageOrders(user) {
+  return Boolean(user?.role) && user.role !== 'customer'
 }
 
 export function defaultAttachmentStage(currentStage) {

@@ -24,6 +24,28 @@ class User(AbstractUser):
         return f"{self.username}({self.role})"
 
 
+class RoleStageFilePermission(models.Model):
+    class Stage(models.TextChoices):
+        ORDER = "order", "订单"
+        PURCHASE = "purchase", "采购"
+        WAREHOUSE = "warehouse", "仓库"
+        PRODUCTION = "production", "生产"
+        SHIPPING = "shipping", "出货"
+
+    role = models.CharField(max_length=20, choices=User.Role.choices)
+    stage = models.CharField(max_length=20, choices=Stage.choices)
+    can_view = models.BooleanField(default=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["role", "stage"], name="uniq_role_stage_file_perm"),
+        ]
+        ordering = ["role", "stage"]
+
+    def __str__(self):
+        return f"{self.role}:{self.stage}={self.can_view}"
+
+
 class WechatBinding(models.Model):
     """微信小程序 openid 与员工账号的一对一绑定。"""
 

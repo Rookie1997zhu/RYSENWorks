@@ -15,6 +15,17 @@
         {{ t('orderDetail.startDate') }} {{ order.start_date || '-' }}
         · {{ t('orderDetail.delivery') }} {{ order.delivery_date || '-' }}
       </text>
+      <view v-if="isAdminUser" class="admin-actions">
+        <button class="stage-btn ghost" size="mini" @click="onEditOrder">{{ t('common.edit') }}</button>
+        <button
+          class="stage-btn danger"
+          size="mini"
+          :loading="deleting"
+          @click="onDeleteOrder"
+        >
+          {{ t('common.delete') }}
+        </button>
+      </view>
     </view>
 
     <view v-if="order" class="progress">
@@ -78,7 +89,7 @@
 
       <view class="stage-tabs">
         <view
-          v-for="stage in workStages"
+          v-for="stage in viewableWorkStages"
           :key="stage"
           class="stage-tab"
           :class="{ active: selectedStage === stage }"
@@ -168,13 +179,14 @@
 
 <script setup>
 import { computed, ref } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
+import { onLoad, onShow } from '@dcloudio/uni-app'
 import { useI18n } from 'vue-i18n'
 import {
   commentTranslateApi,
   notificationReadOrderApi,
   orderCommentCreateApi,
   orderCommentsApi,
+  orderDeleteApi,
   orderDetailApi,
   orderRichMediaUploadApi,
   orderStageAdvanceApi,
@@ -195,8 +207,9 @@ import {
   canUploadOrAdvance,
   canViewAttachments,
   defaultAttachmentStage,
+  isAdmin,
   REVIEW_REQUIRED_STAGES,
-  WORK_STAGES,
+  viewableStages,
 } from '../../utils/permissions.js'
 import { normalizeRichHtml, STAGE_PROGRESS_KEYS, stripHtml } from '../../utils/richHtml.js'
 
@@ -212,7 +225,8 @@ const commentSearch = ref('')
 const commentSearchQuery = ref('')
 const translationMap = ref({})
 const stageKeys = STAGE_PROGRESS_KEYS
-const workStages = WORK_STAGES
+const currentUser = computed(() => getUser())
+const viewableWorkStages = computed(() => viewableStages(currentUser.value))
 
 const attachmentMap = ref({})
 const folderNameMap = ref({})
@@ -222,10 +236,12 @@ const uploadingFile = ref(false)
 const uploadingImage = ref(false)
 const advancing = ref(false)
 const rollingBack = ref(false)
+const deleting = ref(false)
 
-const userRole = computed(() => getUser()?.role || '')
+const userRole = computed(() => currentUser.value?.role || '')
+const isAdminUser = computed(() => isAdmin(currentUser.value))
 
-const canViewAttachmentsSection = computed(() => canViewAttachments(userRole.value))
+const canViewAttachmentsSection = computed(() => canViewAttachments(currentUser.value))
 
 const showAdvanceBtn = computed(() => {
   const cur = order.value?.current_stage
@@ -335,15 +351,19 @@ function handleStageActionError(err) {
 async function loadOrder() {
   const res = await orderDetailApi(orderId.value)
   order.value = res.data
-  selectedStage.value = defaultAttachmentStage(order.value?.current_stage)
+  const preferred = defaultAttachmentStage(order.value?.current_stage)
+  const allowed = viewableStages(currentUser.value)
+  selectedStage.value = allowed.includes(preferred) ? preferred : (allowed[0] || preferred)
 }
 
 async function loadAttachments() {
   if (!canViewAttachmentsSection.value) return
+  const stages = viewableStages(currentUser.value)
+  if (!stages.length) return
   loadingAttachments.value = true
   try {
     const results = await Promise.allSettled(
-      workStages.map(async (stage) => {
+      stages.map(async (stage) => {
         const [attRes, folderRes] = await Promise.all([
           stageAttachmentListApi(orderId.value, stage),
           stageFolderListApi(orderId.value, stage),
@@ -590,6 +610,51 @@ async function onRollback() {
   }
 }
 
+function onEditOrder() {
+  uni.navigateTo({ url: `/pages/order-form/index?mode=edit&id=${orderId.value}` })
+}
+
+function clearOrdersCache() {
+  try {
+    uni.removeStorageSync('cache:orders:page1')
+  } catch {
+    /* ignore */
+  }
+}
+
+async function onDeleteOrder() {
+  const no = order.value?.order_no || '-'
+  const name = order.value?.name || t('orders.unnamed')
+  const content = t('orderForm.deleteConfirmContent', { orderNo: no, name })
+  const okConfirm = await new Promise((resolve) => {
+    uni.showModal({
+      title: t('orderForm.deleteConfirmTitle'),
+      content,
+      success(res) {
+        resolve(Boolean(res.confirm))
+      },
+      fail() {
+        resolve(false)
+      },
+    })
+  })
+  if (!okConfirm) return
+  deleting.value = true
+  try {
+    await orderDeleteApi(orderId.value)
+    clearOrdersCache()
+    uni.showToast({ title: t('orderForm.deleteSuccess'), icon: 'none' })
+    setTimeout(() => uni.navigateBack(), 400)
+  } catch (err) {
+    uni.showToast({
+      title: err?.code === 'AUTH_FORBIDDEN' ? t('common.noPermission') : (err?.message || t('common.requestFailed')),
+      icon: 'none',
+    })
+  } finally {
+    deleting.value = false
+  }
+}
+
 async function toggleTranslation(item) {
   const id = item.id
   const existing = translationMap.value[id]
@@ -668,6 +733,15 @@ onLoad(async (query) => {
     await Promise.all([loadComments(), loadAttachments()])
   } catch (err) {
     uni.showToast({ title: (err && err.message) || t('common.loadFailed'), icon: 'none' })
+  }
+})
+
+onShow(async () => {
+  if (!orderId.value || !order.value) return
+  try {
+    await loadOrder()
+  } catch {
+    /* ignore refresh errors */
   }
 })
 </script>
@@ -760,6 +834,15 @@ onLoad(async (query) => {
 .stage-btn.ghost {
   background: #eef3f6 !important;
   color: #1a3a4a !important;
+}
+.stage-btn.danger {
+  background: #fceceb !important;
+  color: #c45c4a !important;
+}
+.admin-actions {
+  display: flex;
+  gap: 12rpx;
+  margin-top: 16rpx;
 }
 .attachments {
   margin: 16rpx 24rpx 0;

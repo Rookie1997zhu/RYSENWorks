@@ -3,6 +3,11 @@
     <view class="toolbar">
       <text class="user">{{ userLabel }}</text>
       <view class="toolbar-actions">
+        <text
+          v-if="canCreateOrder"
+          class="create-link"
+          @click="openCreate"
+        >{{ t('common.create') }}</text>
         <text class="lang" @click="onToggleLang">{{ locale === 'ko-KR' ? t('common.langZh') : t('common.langKo') }}</text>
       </view>
     </view>
@@ -73,6 +78,7 @@ import { setNavTitle, syncTabBarLocale, toggleLocale } from '../../i18n/index.js
 import { getUser, isLoggedIn } from '../../stores/auth.js'
 import { syncNotifyTabBadge } from '../../utils/tabBar.js'
 import { maybeAutoSubscribeOnOrders } from '../../utils/subscribe.js'
+import { canManageOrders } from '../../utils/permissions.js'
 
 const CACHE_KEY = 'cache:orders:page1'
 const CACHE_TTL_MS = 5 * 60 * 1000
@@ -98,6 +104,7 @@ const userLabel = computed(() => {
 })
 
 const hasMore = computed(() => page.value < totalPages.value)
+const canCreateOrder = computed(() => canManageOrders(getUser()))
 
 function stageLabel(stage) {
   if (!stage) return '-'
@@ -116,6 +123,10 @@ function unreadLabel(count) {
 
 function openDetail(item) {
   uni.navigateTo({ url: `/pages/order-detail/index?id=${item.id}` })
+}
+
+function openCreate() {
+  uni.navigateTo({ url: '/pages/order-form/index?mode=create' })
 }
 
 function canUseCache() {
@@ -277,6 +288,11 @@ onReachBottom(() => {
 .lang {
   font-size: 26rpx;
   color: #1a3a4a;
+}
+.create-link {
+  font-size: 26rpx;
+  color: #1a6f8a;
+  font-weight: 600;
 }
 .tabs-row {
   display: flex;

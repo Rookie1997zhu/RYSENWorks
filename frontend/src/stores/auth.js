@@ -11,6 +11,8 @@ const ROLE_STAGES = {
   production: ['production'],
 }
 
+const ALL_STAGES = ['order', 'purchase', 'warehouse', 'production', 'shipping']
+
 export const useAuthStore = defineStore('auth', {
   state: () => ({
     accessToken: localStorage.getItem(ACCESS_KEY) || '',
@@ -27,6 +29,11 @@ export const useAuthStore = defineStore('auth', {
     canOperateInventory: (s) => ['warehouse', 'admin'].includes(s.user?.role),
     canViewInventory: (s) => Boolean(s.user?.role) && s.user?.role !== 'customer',
     canManageOrders: (s) => Boolean(s.user?.role) && s.user?.role !== 'customer',
+    fileViewStages: (s) => s.user?.file_view_stages || {},
+    hasAnyFileView: (s) => {
+      const map = s.user?.file_view_stages || {}
+      return ALL_STAGES.some((stage) => map[stage])
+    },
   },
   actions: {
     async login(username, password) {
@@ -46,6 +53,12 @@ export const useAuthStore = defineStore('auth', {
     setUser(user) {
       this.user = user
       localStorage.setItem(USER_KEY, JSON.stringify(this.user))
+    },
+    canViewStageFiles(stage) {
+      if (!this.user) return false
+      if (this.user.role === 'admin') return true
+      const map = this.user.file_view_stages || {}
+      return Boolean(map[stage])
     },
     canUploadOrAdvance(stage) {
       if (!this.user) return false

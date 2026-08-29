@@ -7,7 +7,10 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
+      // 强制所有 import 'quill' 指向同一物理路径，避免双 Registry
+      quill: fileURLToPath(new URL('./node_modules/quill', import.meta.url)),
     },
+    dedupe: ['quill'],
   },
   build: {
     rollupOptions: {
@@ -17,6 +20,7 @@ export default defineConfig({
           if (id.includes('element-plus')) return 'element-plus'
           if (id.includes('@fullcalendar')) return 'fullcalendar'
           if (id.includes('quill')) return 'quill'
+          if (id.includes('pdfjs-dist')) return 'pdfjs'
           if (id.includes('mammoth') || id.includes('xlsx')) return 'doc-preview'
         },
       },

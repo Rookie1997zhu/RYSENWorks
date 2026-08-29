@@ -14,6 +14,14 @@
           <view class="legend-swatch" :style="{ backgroundColor: STAGE_COLORS[key] }" />
           <text>{{ stageLabel(key) }}</text>
         </view>
+        <view class="legend-item">
+          <view class="legend-swatch holiday-off-swatch" />
+          <text>{{ t('schedule.holidayOff') }}</text>
+        </view>
+        <view class="legend-item">
+          <view class="legend-swatch holiday-workday-swatch" />
+          <text>{{ t('schedule.holidayWorkday') }}</text>
+        </view>
       </view>
     </view>
 
@@ -27,10 +35,17 @@
         v-for="cell in calendarCells"
         :key="cell.key"
         class="cell"
-        :class="{ outside: !cell.inMonth, today: cell.isToday, selected: cell.date === selectedDate }"
+        :class="{
+          outside: !cell.inMonth,
+          today: cell.isToday,
+          selected: cell.date === selectedDate,
+          'holiday-off': cell.holiday?.day_type === 'off',
+          'holiday-workday': cell.holiday?.day_type === 'workday',
+        }"
         @click="selectDate(cell.date)"
       >
         <text class="day-num">{{ cell.day }}</text>
+        <text v-if="cell.holiday" class="holiday-label">{{ cell.holiday.name }}</text>
         <view v-if="cell.dots.length" class="dots">
           <view
             v-for="(dot, idx) in cell.dots.slice(0, 3)"
@@ -45,6 +60,12 @@
 
     <view class="day-panel">
       <text class="day-title">{{ t('schedule.dayOrders') }} · {{ selectedDate }}</text>
+      <view v-if="selectedHoliday" class="holiday-banner" :class="selectedHoliday.day_type">
+        <text class="holiday-banner-type">
+          {{ selectedHoliday.day_type === 'workday' ? t('schedule.holidayWorkday') : t('schedule.holidayOff') }}
+        </text>
+        <text class="holiday-banner-name">{{ selectedHoliday.name }}</text>
+      </view>
       <view v-if="!selectedOrders.length" class="empty">{{ t('schedule.dayEmpty') }}</view>
       <view
         v-for="order in selectedOrders"
@@ -69,7 +90,7 @@
 import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { useI18n } from 'vue-i18n'
-import { orderScheduleApi } from '../../api/index.js'
+import { orderScheduleApi, holidayListApi } from '../../api/index.js'
 import { setNavTitle, syncTabBarLocale } from '../../i18n/index.js'
 import { isLoggedIn } from '../../stores/auth.js'
 
@@ -91,7 +112,9 @@ const viewMonth = ref(new Date().getMonth())
 const selectedDate = ref(formatDate(new Date()))
 const loading = ref(false)
 const orders = ref([])
+const holidays = ref([])
 const monthCache = {}
+const holidayCache = {}
 
 const weekdays = computed(() => t('schedule.weekdays').split(','))
 
@@ -100,6 +123,16 @@ const monthLabel = computed(() => {
 })
 
 const dayBuckets = computed(() => buildDayBuckets(orders.value, monthRange.value))
+
+const holidayMap = computed(() => {
+  const map = {}
+  holidays.value.forEach((item) => {
+    map[item.date] = item
+  })
+  return map
+})
+
+const selectedHoliday = computed(() => holidayMap.value[selectedDate.value] || null)
 
 const calendarCells = computed(() => {
   const today = formatDate(new Date())
@@ -113,6 +146,7 @@ const calendarCells = computed(() => {
       isToday: cell.date === today,
       dots: stages,
       extraCount: Math.max(stages.length - 3, 0),
+      holiday: holidayMap.value[cell.date] || null,
     }
   })
 })
@@ -241,19 +275,29 @@ async function loadMonth() {
     return
   }
   const key = `${viewYear.value}-${String(viewMonth.value + 1).padStart(2, '0')}`
-  if (monthCache[key]) {
+  if (monthCache[key] && holidayCache[key]) {
     orders.value = monthCache[key]
+    holidays.value = holidayCache[key]
     return
   }
   loading.value = true
   try {
-    const res = await orderScheduleApi({
-      from: monthRange.value.from,
-      to: monthRange.value.to,
-    })
-    const rows = res.data || []
+    const [orderRes, holidayRes] = await Promise.all([
+      orderScheduleApi({
+        from: monthRange.value.from,
+        to: monthRange.value.to,
+      }),
+      holidayListApi({
+        from_date: monthRange.value.from,
+        to_date: monthRange.value.to,
+      }),
+    ])
+    const rows = orderRes.data || []
+    const holidayRows = holidayRes.data || []
     monthCache[key] = rows
+    holidayCache[key] = holidayRows
     orders.value = rows
+    holidays.value = holidayRows
   } catch (err) {
     uni.showToast({ title: (err && err.message) || t('common.loadFailed'), icon: 'none' })
   } finally {
@@ -324,6 +368,13 @@ onShow(() => {
   border-radius: 4rpx;
   flex-shrink: 0;
 }
+.holiday-off-swatch {
+  background: #fde68a;
+}
+.holiday-workday-swatch {
+  background: #fff;
+  border: 2rpx solid #dc2626;
+}
 .weekdays {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
@@ -357,6 +408,22 @@ onShow(() => {
 }
 .cell.selected {
   outline: 2rpx solid #1a3a4a;
+}
+.cell.holiday-off {
+  background: rgba(253, 230, 138, 0.45);
+}
+.cell.holiday-workday {
+  box-shadow: inset 0 0 0 2rpx #dc2626;
+}
+.holiday-label {
+  display: block;
+  margin-top: 4rpx;
+  text-align: center;
+  font-size: 18rpx;
+  color: #92400e;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .day-num {
   display: block;
@@ -393,6 +460,31 @@ onShow(() => {
   font-weight: 600;
   color: #1a3a4a;
   margin-bottom: 16rpx;
+}
+.holiday-banner {
+  margin-bottom: 16rpx;
+  padding: 16rpx 20rpx;
+  border-radius: 12rpx;
+  background: #fef3c7;
+}
+.holiday-banner.workday {
+  background: #fff;
+  border: 2rpx solid #dc2626;
+}
+.holiday-banner-type {
+  display: block;
+  font-size: 22rpx;
+  color: #92400e;
+}
+.holiday-banner.workday .holiday-banner-type {
+  color: #dc2626;
+}
+.holiday-banner-name {
+  display: block;
+  margin-top: 6rpx;
+  font-size: 26rpx;
+  font-weight: 600;
+  color: #1a3a4a;
 }
 .order-row {
   padding: 20rpx 0;

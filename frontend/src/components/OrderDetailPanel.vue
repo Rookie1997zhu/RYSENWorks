@@ -69,11 +69,12 @@
 
       <StageWorkbench
         v-if="activeStage !== 'done'"
+        :key="`${order.id}-${activeStage}`"
         :order-id="order.id"
         :stage="activeStage"
         :image-html="order.image_html || ''"
         :can-review="auth.isAdmin && needsReview"
-        :can-view-files="!auth.isCustomer"
+        :can-view-files="auth.canViewStageFiles(activeStage)"
         :can-edit-image="!auth.isCustomer"
         @changed="emit('changed')"
         @image-updated="onImageUpdated"
@@ -95,6 +96,7 @@ const StageWorkbench = defineAsyncComponent(() => import('@/components/StageWork
 const props = defineProps({
   orderId: { type: [Number, String], required: true },
   initialStage: { type: String, default: '' },
+  focusStage: { type: Boolean, default: false },
   showClose: { type: Boolean, default: true },
 })
 
@@ -133,6 +135,13 @@ function chipClass(s) {
   }
 }
 
+function resolveLandingStage() {
+  if (props.focusStage && props.initialStage && stageKeys.includes(props.initialStage)) {
+    return props.initialStage
+  }
+  return 'order'
+}
+
 function onImageUpdated(html) {
   if (order.value) order.value.image_html = html
 }
@@ -158,13 +167,7 @@ async function load() {
   try {
     const res = await orderDetailApi(props.orderId)
     order.value = res.data
-    if (props.initialStage && stageKeys.includes(props.initialStage)) {
-      activeStage.value = props.initialStage
-    } else if (order.value.current_stage === 'done') {
-      activeStage.value = 'shipping'
-    } else {
-      activeStage.value = order.value.current_stage
-    }
+    activeStage.value = resolveLandingStage()
     emit('loaded', order.value)
   } catch (e) {
     ElMessage.error(e?.message || '加载失败')
@@ -220,7 +223,7 @@ async function rollback() {
 }
 
 watch(
-  () => [props.orderId, props.initialStage],
+  () => [props.orderId, props.initialStage, props.focusStage],
   () => {
     load()
   },

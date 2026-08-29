@@ -101,6 +101,25 @@ class AliyunOSSStorage(Storage):
         buffer.mode = mode
         return File(buffer, name)
 
+    def openRange(self, name: str, start: int, end: int):
+        """Fetch a byte range from OSS without loading the whole object into memory."""
+        name = self._normalize_name(name)
+        return self.bucket.get_object(name, byte_range=(start, end))
+
+    def statObject(self, name: str) -> tuple[bool, int]:
+        """Return (exists, size) with a single HEAD request."""
+        name = self._normalize_name(name)
+        try:
+            meta = self.bucket.head_object(name)
+        except oss2.exceptions.NoSuchKey:
+            return False, 0
+        except oss2.exceptions.OssError as exc:
+            if getattr(exc, "status", None) == 404:
+                return False, 0
+            raise
+        size = int(meta.headers.get("Content-Length", 0))
+        return True, size
+
     def delete(self, name):
         name = self._normalize_name(name)
         try:
@@ -120,6 +139,19 @@ class AliyunOSSStorage(Storage):
     def url(self, name):
         return self.generateSignedUrl(name)
 
+    @cached_property
+    def signBucket(self) -> oss2.Bucket:
+        """Bucket used only for signed URLs; may use custom CNAME domain."""
+        auth = oss2.Auth(self.access_key_id, self.access_key_secret)
+        custom = (getattr(settings, "OSS_CUSTOM_DOMAIN", "") or "").strip()
+        if custom:
+            custom = custom.replace("https://", "").replace("http://", "").rstrip("/")
+            return oss2.Bucket(auth, f"https://{custom}", self.bucket_name, is_cname=True)
+        endpoint = self.endpoint
+        if self.use_accelerate and "accelerate" not in endpoint:
+            endpoint = "oss-accelerate.aliyuncs.com"
+        return oss2.Bucket(auth, f"https://{endpoint}", self.bucket_name)
+
     def generateSignedUrl(self, name: str, expires: int | None = None, *, as_attachment: bool = False, filename: str = "") -> str:
         name = self._normalize_name(name)
         expires = int(expires if expires is not None else self.signed_url_expires)
@@ -132,7 +164,7 @@ class AliyunOSSStorage(Storage):
             content_type = mimetypes.guess_type(safe)[0] or mimetypes.guess_type(name)[0]
             if content_type:
                 params["response-content-type"] = content_type
-        return self.bucket.sign_url("GET", name, expires, params=params)
+        return self.signBucket.sign_url("GET", name, expires, params=params)
 
     def get_accessed_time(self, name):
         return self.get_modified_time(name)

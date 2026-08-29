@@ -5,7 +5,11 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
-from apps.accounts.models import WechatBinding
+from apps.accounts.models import RoleStageFilePermission, WechatBinding
+from apps.accounts.permission_serializers import (
+    RoleStageFilePermissionMatrixSerializer,
+    buildPermissionMatrixPayload,
+)
 from apps.accounts.serializers import (
     CustomTokenObtainPairSerializer,
     ResetPasswordSerializer,
@@ -180,3 +184,22 @@ class UserViewSet(viewsets.ModelViewSet):
         user.set_password(serializer.validated_data["password"])
         user.save(update_fields=["password"])
         return ok({}, message="密码已重置", request=request)
+
+
+class RoleStageFilePermissionView(APIView):
+    permission_classes = [IsAuthenticated, IsAdminRole]
+
+    def get(self, request):
+        return ok({"items": buildPermissionMatrixPayload()}, request=request)
+
+    def put(self, request):
+        serializer = RoleStageFilePermissionMatrixSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        items = serializer.validated_data["items"]
+        for item in items:
+            RoleStageFilePermission.objects.update_or_create(
+                role=item["role"],
+                stage=item["stage"],
+                defaults={"can_view": item["can_view"]},
+            )
+        return ok({"items": buildPermissionMatrixPayload()}, message="权限已更新", request=request)

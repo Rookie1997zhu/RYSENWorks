@@ -147,6 +147,16 @@ OSS_ENDPOINT = os.getenv("OSS_ENDPOINT", "")
 OSS_REGION = os.getenv("OSS_REGION", "")
 OSS_SIGNED_URL_EXPIRES = int(os.getenv("OSS_SIGNED_URL_EXPIRES", "3600"))
 OSS_USE_ACCELERATE = os.getenv("OSS_USE_ACCELERATE", "0") == "1"
+# 自定义域名（如 oss.example.com）；配置后签名 URL 走 CNAME，预览可 302 直链
+OSS_CUSTOM_DOMAIN = os.getenv("OSS_CUSTOM_DOMAIN", "").strip()
+# 预览是否 302 到 OSS：未设置时跟随 OSS_CUSTOM_DOMAIN；显式 0/1 可强制开关
+_preview_redirect_raw = os.getenv("OSS_PREVIEW_REDIRECT", "").strip().lower()
+if _preview_redirect_raw in ("1", "true", "yes", "on"):
+    OSS_PREVIEW_REDIRECT = True
+elif _preview_redirect_raw in ("0", "false", "no", "off"):
+    OSS_PREVIEW_REDIRECT = False
+else:
+    OSS_PREVIEW_REDIRECT = bool(OSS_CUSTOM_DOMAIN)
 
 if OSS_ACCESS_KEY_ID and OSS_ACCESS_KEY_SECRET and OSS_BUCKET and OSS_ENDPOINT:
     STORAGES = {
@@ -206,7 +216,7 @@ GEMINI_TRANSLATE_RATE_LIMIT = int(os.getenv("GEMINI_TRANSLATE_RATE_LIMIT", "10")
 GEMINI_TRANSLATE_RATE_WINDOW = int(os.getenv("GEMINI_TRANSLATE_RATE_WINDOW", "60"))
 GEMINI_TRANSLATE_CACHE_TTL = int(os.getenv("GEMINI_TRANSLATE_CACHE_TTL", "3600"))
 
-STAGE_MEDIA_SIGNED_MAX_AGE = int(os.getenv("STAGE_MEDIA_SIGNED_MAX_AGE", "600"))
+STAGE_MEDIA_SIGNED_MAX_AGE = int(os.getenv("STAGE_MEDIA_SIGNED_MAX_AGE", "3600"))
 LARGE_PDF_PREVIEW_BYTES = int(os.getenv("LARGE_PDF_PREVIEW_BYTES", str(5 * 1024 * 1024)))
 
 

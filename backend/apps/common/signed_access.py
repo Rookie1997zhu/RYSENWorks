@@ -4,7 +4,7 @@ from typing import Any
 from django.core.signing import BadSignature, SignatureExpired, TimestampSigner
 
 SIGNER = TimestampSigner(salt="erp-stage-media-v1")
-DEFAULT_MAX_AGE = 600
+DEFAULT_MAX_AGE = 3600
 
 
 def signPayload(payload: dict[str, Any]) -> str:

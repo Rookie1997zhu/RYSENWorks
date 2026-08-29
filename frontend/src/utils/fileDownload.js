@@ -47,45 +47,62 @@ function canUseNativeSavePicker() {
   return typeof window !== 'undefined' && typeof window.showSaveFilePicker === 'function'
 }
 
-async function saveBlobWithNativePicker(blob, filename) {
+async function saveStreamWithNativePicker(response, filename) {
   const handle = await window.showSaveFilePicker(buildSavePickerOptions(filename))
   const writable = await handle.createWritable()
-  await writable.write(blob)
+  if (response.body) {
+    const reader = response.body.getReader()
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      await writable.write(value)
+    }
+  } else {
+    await writable.write(await response.blob())
+  }
   await writable.close()
 }
 
-function saveBlobWithLegacyDownload(blob, filename) {
-  const objectUrl = URL.createObjectURL(blob)
+function triggerNativeDownload(url, filename) {
   const link = document.createElement('a')
-  link.href = objectUrl
-  link.download = filename || 'download'
+  link.href = url
+  if (filename) link.download = filename
+  link.rel = 'noopener'
   link.style.display = 'none'
   document.body.appendChild(link)
   link.click()
   document.body.removeChild(link)
-  URL.revokeObjectURL(objectUrl)
 }
 
 export async function downloadFile(url, filename) {
   if (!url) return
   try {
-    const res = await fetch(url)
+    const sameOrigin = url.startsWith(window.location.origin) || url.startsWith('/')
+    if (sameOrigin && !canUseNativeSavePicker()) {
+      triggerNativeDownload(url, filename)
+      return
+    }
+
+    const res = await fetch(url, { credentials: 'include' })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
-    const blob = await res.blob()
 
     if (canUseNativeSavePicker()) {
       try {
-        await saveBlobWithNativePicker(blob, filename)
+        await saveStreamWithNativePicker(res, filename)
         return
       } catch (e) {
         if (e?.name === 'AbortError') return
-        console.warn('native save picker failed, falling back to download link', e)
+        console.warn('native save picker failed, falling back to direct download', e)
       }
     }
 
-    saveBlobWithLegacyDownload(blob, filename)
+    triggerNativeDownload(url, filename)
   } catch (e) {
     if (e?.name === 'AbortError') return
     ElMessage.error(e?.message || 'download failed')
   }
+}
+
+export async function downloadByUrl(url, filename) {
+  return downloadFile(url, filename)
 }

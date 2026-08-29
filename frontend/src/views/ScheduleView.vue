@@ -1,6 +1,16 @@
 <template>
   <div class="page schedule-page">
-    <h2 class="page-title">{{ t('schedule.title') }}</h2>
+    <div class="schedule-header">
+      <h2 class="page-title">{{ t('schedule.title') }}</h2>
+      <div v-if="auth.isAdmin" class="admin-actions">
+        <el-button size="small" :loading="syncing" @click="syncCurrentYear">
+          {{ t('schedule.syncHolidays') }}
+        </el-button>
+        <el-button size="small" type="primary" @click="openCreateHoliday">
+          {{ t('schedule.addHoliday') }}
+        </el-button>
+      </div>
+    </div>
     <div class="schedule-legend">
       <span class="legend-hint muted">{{ t('schedule.legendHint') }}</span>
       <div class="legend-items">
@@ -8,25 +18,80 @@
           <i class="legend-swatch" :style="{ backgroundColor: STAGE_COLORS[key] }" />
           {{ t(`order.stages.${key}`) }}
         </span>
+        <span class="legend-item">
+          <i class="legend-swatch holiday-off-swatch" />
+          {{ t('schedule.holidayOff') }}
+        </span>
+        <span class="legend-item">
+          <i class="legend-swatch holiday-workday-swatch" />
+          {{ t('schedule.holidayWorkday') }}
+        </span>
       </div>
     </div>
     <div class="panel schedule-panel">
       <FullCalendar class="schedule-calendar" :options="calendarOptions" />
     </div>
+
+    <el-dialog
+      v-model="holidayDialogVisible"
+      :title="holidayForm.id ? t('schedule.editHoliday') : t('schedule.addHoliday')"
+      width="440px"
+      append-to-body
+      @closed="resetHolidayForm"
+    >
+      <el-form label-width="90px">
+        <el-form-item :label="t('schedule.holidayDate')">
+          <el-date-picker
+            v-model="holidayForm.date"
+            type="date"
+            value-format="YYYY-MM-DD"
+            style="width: 100%"
+            :disabled="Boolean(holidayForm.id)"
+          />
+        </el-form-item>
+        <el-form-item :label="t('schedule.holidayName')">
+          <el-input v-model="holidayForm.name" maxlength="100" />
+        </el-form-item>
+        <el-form-item :label="t('schedule.holidayType')">
+          <el-radio-group v-model="holidayForm.day_type">
+            <el-radio value="off">{{ t('schedule.holidayOff') }}</el-radio>
+            <el-radio value="workday">{{ t('schedule.holidayWorkday') }}</el-radio>
+          </el-radio-group>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button v-if="holidayForm.id" type="danger" plain :loading="holidaySaving" @click="hideHoliday">
+          {{ t('schedule.hideHoliday') }}
+        </el-button>
+        <el-button @click="holidayDialogVisible = false">{{ t('common.cancel') }}</el-button>
+        <el-button type="primary" :loading="holidaySaving" @click="saveHoliday">
+          {{ t('common.save') }}
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup>
-import { computed, reactive, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import FullCalendar from '@fullcalendar/vue3'
 import dayGridPlugin from '@fullcalendar/daygrid'
 import timeGridPlugin from '@fullcalendar/timegrid'
 import interactionPlugin from '@fullcalendar/interaction'
 import zhCnLocale from '@fullcalendar/core/locales/zh-cn'
 import koLocale from '@fullcalendar/core/locales/ko'
-import { orderScheduleApi } from '@/api'
+import {
+  holidayCreateApi,
+  holidayHideApi,
+  holidayListApi,
+  holidaySyncApi,
+  holidayUpdateApi,
+  orderScheduleApi,
+} from '@/api'
+import { useAuthStore } from '@/stores/auth'
 
 const STAGE_COLORS = {
   order: '#0f766e',
@@ -37,12 +102,29 @@ const STAGE_COLORS = {
   done: '#6b7280',
 }
 
+const HOLIDAY_OFF_BG = '#fde68a'
+const HOLIDAY_WORKDAY_BORDER = '#dc2626'
+const HOLIDAY_LABEL_ATTR = 'data-holiday-label'
+
 const LEGEND_STAGE_KEYS = ['order', 'purchase', 'warehouse', 'production', 'shipping', 'done']
 
 const { t, locale } = useI18n()
 const router = useRouter()
+const auth = useAuthStore()
 
 const fcLocale = computed(() => (locale.value === 'ko-KR' ? koLocale : zhCnLocale))
+const syncing = ref(false)
+const holidayDialogVisible = ref(false)
+const holidaySaving = ref(false)
+const holidayForm = reactive({
+  id: null,
+  date: '',
+  name: '',
+  day_type: 'off',
+})
+/** @type {Record<string, { id: number, date: string, name: string, day_type: string }>} */
+const holidayByDate = reactive({})
+let calendarRefetch = null
 
 function formatDate(d) {
   if (!d) return ''
@@ -52,37 +134,274 @@ function formatDate(d) {
   return `${year}-${month}-${day}`
 }
 
+/** 统一为 YYYY-MM-DD，兼容带时间的日期字符串 */
+function toDateKey(value) {
+  if (!value) return ''
+  if (value instanceof Date) return formatDate(value)
+  const raw = String(value).trim()
+  const m = raw.match(/^(\d{4}-\d{2}-\d{2})/)
+  return m ? m[1] : ''
+}
+
 function addOneDay(dateStr) {
-  const d = new Date(`${dateStr}T00:00:00`)
+  const key = toDateKey(dateStr)
+  if (!key) return ''
+  const d = new Date(`${key}T00:00:00`)
   d.setDate(d.getDate() + 1)
   return formatDate(d)
 }
 
-function mapOrdersToEvents(items) {
-  return (items || [])
+function replaceHolidayIndex(items) {
+  Object.keys(holidayByDate).forEach((key) => {
+    delete holidayByDate[key]
+  })
+  ;(items || []).forEach((h) => {
+    const key = toDateKey(h?.date)
+    if (!key) return
+    holidayByDate[key] = { ...h, date: key }
+  })
+}
+
+function eachDateInclusive(startStr, endStr) {
+  const dates = []
+  let cur = toDateKey(startStr)
+  const end = toDateKey(endStr)
+  if (!cur || !end) return dates
+  while (cur <= end) {
+    dates.push(cur)
+    cur = addOneDay(cur)
+  }
+  return dates
+}
+
+/** 按节假日断开连续工期，返回 [startInclusive, endInclusive] 段 */
+function splitRangeByHolidays(startStr, endStr, holidayDates) {
+  const segments = []
+  let segStart = null
+  let prev = null
+  for (const day of eachDateInclusive(startStr, endStr)) {
+    if (holidayDates.has(day)) {
+      if (segStart != null) {
+        segments.push([segStart, prev])
+        segStart = null
+      }
+    } else if (segStart == null) {
+      segStart = day
+    }
+    prev = day
+  }
+  if (segStart != null) {
+    segments.push([segStart, prev])
+  }
+  return segments
+}
+
+function mapOrdersToEvents(items, holidayDates) {
+  const events = []
+  ;(items || [])
     .filter((o) => o.start_date && o.delivery_date)
-    .map((o) => ({
-      id: String(o.id),
-      title: o.name ? `${o.order_no} ${o.name}` : o.order_no,
-      start: o.start_date,
-      end: addOneDay(o.delivery_date),
+    .forEach((o) => {
+      const title = o.name ? `${o.order_no} ${o.name}` : o.order_no
+      const color = STAGE_COLORS[o.current_stage] || STAGE_COLORS.order
+      const startKey = toDateKey(o.start_date)
+      const endKey = toDateKey(o.delivery_date)
+      const segments = splitRangeByHolidays(startKey, endKey, holidayDates)
+      segments.forEach(([segStart, segEnd], index) => {
+        events.push({
+          id: `order-${o.id}-${index}`,
+          title,
+          start: segStart,
+          end: addOneDay(segEnd),
+          allDay: true,
+          backgroundColor: color,
+          borderColor: color,
+          extendedProps: { orderId: o.id, isHoliday: false },
+        })
+      })
+    })
+  return events
+}
+
+/** 休息日保留黄底；两类节假日均输出单日事件条填入订单断开的空档 */
+function mapHolidaysToEvents(items) {
+  const events = []
+  ;(items || []).forEach((h) => {
+    const dateKey = toDateKey(h.date)
+    if (!dateKey) return
+    if (h.day_type === 'off') {
+      events.push({
+        id: `holiday-bg-${h.id}`,
+        start: dateKey,
+        allDay: true,
+        display: 'background',
+        backgroundColor: HOLIDAY_OFF_BG,
+        borderColor: HOLIDAY_OFF_BG,
+        classNames: ['fc-holiday-off'],
+        extendedProps: { holidayId: h.id, dayType: h.day_type, isHoliday: true },
+      })
+    }
+    const isWorkday = h.day_type === 'workday'
+    events.push({
+      id: `holiday-${h.id}`,
+      title: h.name,
+      start: dateKey,
+      end: addOneDay(dateKey),
       allDay: true,
-      backgroundColor: STAGE_COLORS[o.current_stage] || STAGE_COLORS.order,
-      borderColor: STAGE_COLORS[o.current_stage] || STAGE_COLORS.order,
-      extendedProps: { orderId: o.id },
-    }))
+      backgroundColor: isWorkday ? '#fff' : '#fbbf24',
+      borderColor: isWorkday ? HOLIDAY_WORKDAY_BORDER : '#d97706',
+      textColor: isWorkday ? HOLIDAY_WORKDAY_BORDER : '#78350f',
+      classNames: [isWorkday ? 'fc-holiday-workday' : 'fc-holiday-off-event'],
+      extendedProps: {
+        holidayId: h.id,
+        dayType: h.day_type,
+        isHoliday: true,
+        holiday: { ...h, date: dateKey },
+      },
+    })
+  })
+  return events
+}
+
+function clearHolidayLabel(dayEl) {
+  dayEl.querySelectorAll(`[${HOLIDAY_LABEL_ATTR}]`).forEach((node) => node.remove())
+  dayEl.classList.remove('fc-day-holiday-off', 'fc-day-holiday-workday')
+}
+
+function mountHolidayLabel(dayEl, dateStr) {
+  const top = dayEl.querySelector('.fc-daygrid-day-top')
+  if (!top) return
+
+  clearHolidayLabel(dayEl)
+  const holiday = holidayByDate[dateStr]
+  if (!holiday) return
+
+  const isWorkday = holiday.day_type === 'workday'
+  dayEl.classList.add(isWorkday ? 'fc-day-holiday-workday' : 'fc-day-holiday-off')
+
+  const label = document.createElement('span')
+  label.setAttribute(HOLIDAY_LABEL_ATTR, '1')
+  label.className = `holiday-cell-label ${isWorkday ? 'is-workday' : 'is-off'}`
+  label.textContent = holiday.name
+  const typeLabel = isWorkday ? t('schedule.holidayWorkday') : t('schedule.holidayOff')
+  label.title = `${typeLabel} · ${holiday.name}`
+  if (auth.isAdmin) {
+    label.classList.add('is-clickable')
+    label.addEventListener('click', (event) => {
+      event.preventDefault()
+      event.stopPropagation()
+      const current = holidayByDate[dateStr]
+      if (current) openEditHoliday(current)
+    })
+  }
+  top.appendChild(label)
+}
+
+function refreshAllHolidayLabels() {
+  document.querySelectorAll('.schedule-calendar .fc-daygrid-day[data-date]').forEach((dayEl) => {
+    mountHolidayLabel(dayEl, dayEl.getAttribute('data-date'))
+  })
 }
 
 function fetchEvents(info, successCallback, failureCallback) {
   const from = formatDate(info.start)
   const to = formatDate(new Date(info.end.getTime() - 1))
-  orderScheduleApi({ from, to })
-    .then((res) => {
-      successCallback(mapOrdersToEvents(res.data || []))
+  calendarRefetch = () => fetchEvents(info, successCallback, failureCallback)
+  Promise.all([orderScheduleApi({ from, to }), holidayListApi({ from_date: from, to_date: to })])
+    .then(([orderRes, holidayRes]) => {
+      const holidays = holidayRes.data || []
+      replaceHolidayIndex(holidays)
+      const holidayDates = new Set(
+        holidays.map((h) => toDateKey(h.date)).filter(Boolean),
+      )
+      const orderEvents = mapOrdersToEvents(orderRes.data || [], holidayDates)
+      const holidayEvents = mapHolidaysToEvents(holidays)
+      successCallback([...holidayEvents, ...orderEvents])
+      // 事件刷新后单元格未必 remount，主动刷新表头标签
+      requestAnimationFrame(() => refreshAllHolidayLabels())
     })
     .catch((err) => {
       failureCallback(err)
     })
+}
+
+function refetchCalendar() {
+  if (calendarRefetch) calendarRefetch()
+}
+
+function resetHolidayForm() {
+  holidayForm.id = null
+  holidayForm.date = ''
+  holidayForm.name = ''
+  holidayForm.day_type = 'off'
+}
+
+function openCreateHoliday() {
+  resetHolidayForm()
+  holidayDialogVisible.value = true
+}
+
+function openEditHoliday(holiday) {
+  holidayForm.id = holiday.id
+  holidayForm.date = holiday.date
+  holidayForm.name = holiday.name
+  holidayForm.day_type = holiday.day_type
+  holidayDialogVisible.value = true
+}
+
+async function saveHoliday() {
+  if (!holidayForm.date || !holidayForm.name.trim()) {
+    ElMessage.warning(t('schedule.holidayRequired'))
+    return
+  }
+  holidaySaving.value = true
+  try {
+    const payload = {
+      date: holidayForm.date,
+      name: holidayForm.name.trim(),
+      day_type: holidayForm.day_type,
+    }
+    if (holidayForm.id) {
+      await holidayUpdateApi(holidayForm.id, payload)
+    } else {
+      await holidayCreateApi(payload)
+    }
+    ElMessage.success(t('common.save'))
+    holidayDialogVisible.value = false
+    refetchCalendar()
+  } catch (e) {
+    ElMessage.error(e?.message || 'error')
+  } finally {
+    holidaySaving.value = false
+  }
+}
+
+async function hideHoliday() {
+  if (!holidayForm.id) return
+  holidaySaving.value = true
+  try {
+    await holidayHideApi(holidayForm.id)
+    ElMessage.success(t('schedule.hideHolidayDone'))
+    holidayDialogVisible.value = false
+    refetchCalendar()
+  } catch (e) {
+    ElMessage.error(e?.message || 'error')
+  } finally {
+    holidaySaving.value = false
+  }
+}
+
+async function syncCurrentYear() {
+  syncing.value = true
+  try {
+    const year = new Date().getFullYear()
+    await holidaySyncApi(year)
+    ElMessage.success(t('schedule.syncDone'))
+    refetchCalendar()
+  } catch (e) {
+    ElMessage.error(e?.message || 'error')
+  } finally {
+    syncing.value = false
+  }
 }
 
 const calendarOptions = reactive({
@@ -104,8 +423,25 @@ const calendarOptions = reactive({
     day: t('schedule.day'),
   },
   events: fetchEvents,
+  dayCellDidMount: (arg) => {
+    const dateStr = formatDate(arg.date)
+    mountHolidayLabel(arg.el, dateStr)
+  },
+  dayCellClassNames: (arg) => {
+    const holiday = holidayByDate[formatDate(arg.date)]
+    if (!holiday) return []
+    return holiday.day_type === 'workday' ? ['fc-day-holiday-workday'] : ['fc-day-holiday-off']
+  },
   eventClick: (info) => {
-    const orderId = info.event.extendedProps.orderId || info.event.id
+    const props = info.event.extendedProps || {}
+    if (props.isHoliday) {
+      if (auth.isAdmin && props.holiday) {
+        openEditHoliday(props.holiday)
+      }
+      return
+    }
+    const orderId = props.orderId
+    if (!orderId) return
     router.push({ name: 'orders', query: { order: String(orderId) } })
   },
 })
@@ -118,10 +454,26 @@ watch(locale, () => {
     week: t('schedule.week'),
     day: t('schedule.day'),
   }
+  requestAnimationFrame(() => refreshAllHolidayLabels())
 })
 </script>
 
 <style scoped>
+.schedule-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.admin-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .schedule-legend {
   margin-bottom: 12px;
   padding: 12px 16px;
@@ -152,49 +504,120 @@ watch(locale, () => {
 
 .legend-swatch {
   display: inline-block;
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
   border-radius: 3px;
   flex-shrink: 0;
 }
 
+.holiday-off-swatch {
+  background: #fde68a;
+}
+
+.holiday-workday-swatch {
+  background: #fff;
+  border: 2px solid #dc2626;
+}
+
 .schedule-panel {
-  overflow-x: auto;
+  padding: 8px;
 }
 
-.schedule-calendar {
-  min-width: 280px;
-  min-height: 520px;
+/* 日期区高于事件色条，避免遮挡 */
+:deep(.fc-daygrid-day-frame) {
+  position: relative;
 }
 
-.schedule-calendar :deep(.fc) {
-  --fc-border-color: var(--erp-border);
-  --fc-button-bg-color: var(--erp-accent);
-  --fc-button-border-color: var(--erp-accent);
-  --fc-button-hover-bg-color: #0d9488;
-  --fc-button-hover-border-color: #0d9488;
-  --fc-button-active-bg-color: #115e59;
-  --fc-button-active-border-color: #115e59;
-  --fc-today-bg-color: var(--erp-accent-soft);
+:deep(.fc-daygrid-day-top) {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  padding: 2px 4px 0;
+  min-height: 1.6em;
+  background: linear-gradient(to bottom, rgba(255, 255, 255, 0.92) 60%, rgba(255, 255, 255, 0));
+  pointer-events: none;
 }
 
-.schedule-calendar :deep(.fc-event) {
+:deep(.fc-daygrid-day-top .fc-daygrid-day-number) {
+  pointer-events: auto;
+}
+
+:deep(.fc-daygrid-day-events) {
+  margin-top: 2px;
+  position: relative;
+  z-index: 1;
+}
+
+:deep(.holiday-cell-label) {
+  display: inline-block;
+  max-width: calc(100% - 28px);
+  padding: 0 5px;
+  border-radius: 3px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: auto;
+  order: -1;
+  margin-right: auto;
+}
+
+:deep(.holiday-cell-label.is-off) {
+  background: #fde68a;
+  color: #92400e;
+}
+
+:deep(.holiday-cell-label.is-workday) {
+  background: #fff;
+  color: #dc2626;
+  border: 1px solid #dc2626;
+}
+
+:deep(.holiday-cell-label.is-clickable) {
   cursor: pointer;
-  border-radius: 4px;
-  font-size: 12px;
 }
 
-@media (max-width: 768px) {
-  .schedule-calendar :deep(.fc-header-toolbar) {
-    flex-direction: column;
-    gap: 8px;
-  }
+:deep(.fc-day-holiday-workday) {
+  box-shadow: inset 0 0 0 1px #dc2626;
+}
 
-  .schedule-calendar :deep(.fc-toolbar-chunk) {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 4px;
-  }
+/* 真正的休息日格子底色（与「今天」区分开） */
+:deep(.fc-daygrid-day.fc-day-holiday-off) {
+  background-color: rgba(253, 230, 138, 0.55) !important;
+}
+
+/* 今天改用蓝边，避免被误当成节假日黄底 */
+:deep(.fc-daygrid-day.fc-day-today) {
+  background-color: transparent !important;
+}
+:deep(.fc-daygrid-day.fc-day-today .fc-daygrid-day-number) {
+  background: #0f766e;
+  color: #fff;
+  border-radius: 999px;
+  padding: 0 6px;
+}
+:deep(.fc-daygrid-day.fc-day-today.fc-day-holiday-off) {
+  background-color: rgba(253, 230, 138, 0.55) !important;
+}
+
+:deep(.fc-holiday-off.fc-bg-event) {
+  opacity: 0.55;
+  z-index: 0 !important;
+}
+
+:deep(.fc-holiday-off-event .fc-event-title),
+:deep(.fc-holiday-workday .fc-event-title) {
+  font-size: 11px;
+  font-weight: 600;
+}
+
+:deep(.fc-holiday-workday) {
+  border-width: 1px !important;
 }
 </style>

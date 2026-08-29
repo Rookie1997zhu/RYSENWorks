@@ -5,6 +5,7 @@ from apps.accounts.views import (
     LoginView,
     MeView,
     RefreshView,
+    RoleStageFilePermissionView,
     UserViewSet,
     WechatBindView,
     WechatLoginView,
@@ -21,4 +22,7 @@ auth_urlpatterns = [
 router = DefaultRouter()
 router.register("users", UserViewSet, basename="user")
 
-user_urlpatterns = router.urls
+user_urlpatterns = [
+    path("stage-file-permissions/", RoleStageFilePermissionView.as_view(), name="stage_file_permissions"),
+    *router.urls,
+]

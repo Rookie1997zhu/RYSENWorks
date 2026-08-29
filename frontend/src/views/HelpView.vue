@@ -81,7 +81,7 @@ const sections = [
   { key: 'roles', groups: true, tip: true },
   { key: 'customers', bullets: true, tip: true },
   { key: 'orders', steps: true, tip: true },
-  { key: 'schedule', steps: true },
+  { key: 'schedule', steps: true, tip: true },
   { key: 'inventory', bullets: true },
   { key: 'notifications', steps: true },
   { key: 'users', bullets: true, tip: true },

@@ -4,6 +4,41 @@
       <h2 class="page-title">{{ t('users.title') }}</h2>
       <el-button type="primary" @click="openCreate">{{ t('users.create') }}</el-button>
     </div>
+
+    <div v-if="auth.isAdmin" class="panel permission-panel">
+      <div class="permission-head">
+        <h3>{{ t('users.fileViewMatrixTitle') }}</h3>
+        <p class="muted">{{ t('users.fileViewMatrixHint') }}</p>
+      </div>
+      <div class="table-scroll">
+        <el-table :data="matrixRows" v-loading="matrixLoading" border size="small">
+          <el-table-column :label="t('users.role')" width="120" fixed>
+            <template #default="{ row }">{{ t(`roles.${row.role}`) }}</template>
+          </el-table-column>
+          <el-table-column
+            v-for="stage in fileStages"
+            :key="stage"
+            :label="t(`order.stages.${stage}`)"
+            align="center"
+            min-width="88"
+          >
+            <template #default="{ row }">
+              <el-checkbox
+                :model-value="cellValue(row.role, stage)"
+                :disabled="isCellLocked(row.role, stage)"
+                @change="(val) => setCellValue(row.role, stage, val)"
+              />
+            </template>
+          </el-table-column>
+        </el-table>
+      </div>
+      <div class="permission-actions">
+        <el-button type="primary" :loading="matrixSaving" @click="saveMatrix">
+          {{ t('users.saveFileViewMatrix') }}
+        </el-button>
+      </div>
+    </div>
+
     <div class="panel">
       <div class="table-scroll">
         <el-table :data="users" v-loading="loading">
@@ -94,13 +129,25 @@
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
-import { customerListApi, userCreateApi, userListApi, userResetPasswordApi, userUpdateApi } from '@/api'
+import {
+  customerListApi,
+  stageFilePermissionListApi,
+  stageFilePermissionUpdateApi,
+  userCreateApi,
+  userListApi,
+  userResetPasswordApi,
+  userUpdateApi,
+} from '@/api'
+import { useAuthStore } from '@/stores/auth'
 
 const { t } = useI18n()
+const auth = useAuthStore()
 const roles = ['admin', 'purchase', 'warehouse', 'production', 'customer']
+const fileStages = ['order', 'purchase', 'warehouse', 'production', 'shipping']
+const matrixRoles = ['purchase', 'warehouse', 'production', 'customer']
 const users = ref([])
 const customers = ref([])
 const loading = ref(false)
@@ -109,6 +156,10 @@ const createVisible = ref(false)
 const resetVisible = ref(false)
 const resetTarget = ref(null)
 const resetPassword = ref('')
+const matrixLoading = ref(false)
+const matrixSaving = ref(false)
+const matrixItems = ref([])
+const matrixDraft = ref({})
 const form = reactive({
   username: '',
   password: '',
@@ -117,6 +168,71 @@ const form = reactive({
   customer: null,
   is_active: true,
 })
+
+const REQUIRED_STAGES = {
+  purchase: ['purchase'],
+  warehouse: ['warehouse', 'shipping'],
+  production: ['production'],
+}
+
+const matrixRows = computed(() => matrixRoles.map((role) => ({ role })))
+
+function matrixKey(role, stage) {
+  return `${role}:${stage}`
+}
+
+function cellValue(role, stage) {
+  const key = matrixKey(role, stage)
+  if (matrixDraft.value[key] !== undefined) return matrixDraft.value[key]
+  const item = matrixItems.value.find((row) => row.role === role && row.stage === stage)
+  return item?.can_view ?? false
+}
+
+function isCellLocked(role, stage) {
+  return (REQUIRED_STAGES[role] || []).includes(stage)
+}
+
+function setCellValue(role, stage, val) {
+  matrixDraft.value[matrixKey(role, stage)] = val
+}
+
+async function loadMatrix() {
+  if (!auth.isAdmin) return
+  matrixLoading.value = true
+  try {
+    const res = await stageFilePermissionListApi()
+    matrixItems.value = res.data?.items || []
+    matrixDraft.value = {}
+  } catch (e) {
+    ElMessage.error(e?.message || 'error')
+  } finally {
+    matrixLoading.value = false
+  }
+}
+
+async function saveMatrix() {
+  matrixSaving.value = true
+  try {
+    const items = []
+    for (const role of matrixRoles) {
+      for (const stage of fileStages) {
+        items.push({
+          role,
+          stage,
+          can_view: cellValue(role, stage),
+        })
+      }
+    }
+    const res = await stageFilePermissionUpdateApi(items)
+    matrixItems.value = res.data?.items || []
+    matrixDraft.value = {}
+    ElMessage.success(t('users.fileViewMatrixSaved'))
+  } catch (e) {
+    ElMessage.error(e?.message || 'error')
+  } finally {
+    matrixSaving.value = false
+  }
+}
 
 async function loadCustomers() {
   try {
@@ -216,7 +332,7 @@ async function confirmReset() {
 }
 
 onMounted(async () => {
-  await Promise.all([load(), loadCustomers()])
+  await Promise.all([load(), loadCustomers(), loadMatrix()])
 })
 </script>
 
@@ -227,5 +343,26 @@ onMounted(async () => {
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.permission-panel {
+  margin-bottom: 16px;
+}
+
+.permission-head h3 {
+  margin: 0 0 6px;
+  font-size: 16px;
+}
+
+.permission-head p {
+  margin: 0 0 12px;
+  font-size: 13px;
+}
+
+.permission-actions {
+  margin-top: 12px;
+  display: flex;
+  justify-content: flex-end;
 }
 </style>

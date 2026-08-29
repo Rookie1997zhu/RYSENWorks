@@ -20,8 +20,32 @@ export function orderScheduleApi(params = {}) {
   return request({ url: '/orders/schedule/', method: 'GET', data: params })
 }
 
+export function holidayListApi(params = {}) {
+  return request({ url: '/holidays/', method: 'GET', data: params })
+}
+
 export function orderDetailApi(id) {
   return request({ url: `/orders/${id}/`, method: 'GET' })
+}
+
+export function orderCreateApi(payload) {
+  return request({ url: '/orders/', method: 'POST', data: payload })
+}
+
+export function orderUpdateApi(id, payload) {
+  return request({ url: `/orders/${id}/`, method: 'PATCH', data: payload })
+}
+
+export function orderDeleteApi(id) {
+  return request({ url: `/orders/${id}/`, method: 'DELETE' })
+}
+
+export function customerListApi(params = {}) {
+  return request({ url: '/customers/', method: 'GET', data: params })
+}
+
+export function customerCreateApi(payload) {
+  return request({ url: '/customers/', method: 'POST', data: payload })
 }
 
 export function orderCommentsApi(orderId) {
@@ -129,4 +153,47 @@ export function inventoryAdjustApi(payload) {
 
 export function inventoryMovementsApi(params = {}) {
   return request({ url: '/inventory/movements/', method: 'GET', data: params })
+}
+
+function toFormDataFields(fields = {}) {
+  const formData = {}
+  Object.keys(fields).forEach((key) => {
+    const value = fields[key]
+    if (value == null) return
+    formData[key] = String(value)
+  })
+  return formData
+}
+
+export function inventoryCreateApi({ filePath, fields = {} }) {
+  return uploadFile({
+    url: '/inventory/items/create/',
+    filePath,
+    name: 'image',
+    formData: toFormDataFields(fields),
+  })
+}
+
+export function inventoryUpdateApi(id, { filePath, fields = {} } = {}) {
+  if (filePath) {
+    return uploadFile({
+      url: `/inventory/items/${id}/update/`,
+      filePath,
+      name: 'image',
+      formData: toFormDataFields(fields),
+    })
+  }
+  return request({
+    url: `/inventory/items/${id}/update/`,
+    method: 'PATCH',
+    data: fields,
+  })
+}
+
+export function inventoryDeleteApi(id, reason) {
+  return request({
+    url: `/inventory/items/${id}/delete/`,
+    method: 'POST',
+    data: { reason },
+  })
 }

@@ -5,7 +5,7 @@
       <el-button v-if="auth.canManageOrders" type="primary" @click="openCreate">{{ t('order.create') }}</el-button>
     </div>
 
-    <div ref="splitRef" class="split" :class="{ open: !!selectedOrderId, resizing: isResizing }">
+    <div ref="splitRef" class="split" :class="{ open: !!selectedOrderId, resizing: isResizing }" :style="splitStyle">
       <div class="list-pane panel" :style="listPaneStyle">
         <div class="tabs-row">
           <el-tabs v-model="listTab" class="order-tabs">
@@ -80,6 +80,7 @@
           ref="detailPanelRef"
           :order-id="selectedOrderId"
           :initial-stage="selectedStage"
+          :focus-stage="route.query.focusStage === '1'"
           @close="closeDetail"
           @changed="onDetailChanged"
           @loaded="onDetailLoaded"
@@ -138,7 +139,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -180,6 +181,7 @@ const editingCustomerName = ref('')
 const selectedOrderId = ref(null)
 const selectedStage = ref('')
 const splitRef = ref(null)
+const splitHeight = ref(null)
 const isResizing = ref(false)
 const splitRatio = ref(loadSplitRatio())
 const detailPanelRef = ref(null)
@@ -284,6 +286,20 @@ const listPaneStyle = computed(() => {
   }
 })
 
+const splitStyle = computed(() => {
+  if (!selectedOrderId.value || !splitHeight.value) return undefined
+  return { height: `${splitHeight.value}px` }
+})
+
+function updateSplitHeight() {
+  if (!splitRef.value || !selectedOrderId.value || window.innerWidth <= 1024) {
+    splitHeight.value = null
+    return
+  }
+  const top = splitRef.value.getBoundingClientRect().top
+  splitHeight.value = Math.max(320, window.innerHeight - top - 16)
+}
+
 function loadSplitRatio() {
   const raw = Number(localStorage.getItem(SPLIT_RATIO_KEY))
   if (Number.isFinite(raw) && raw >= SPLIT_MIN && raw <= SPLIT_MAX) return raw
@@ -319,6 +335,12 @@ function onResizeEnd() {
 onBeforeUnmount(() => {
   window.removeEventListener('mousemove', onResizeMove)
   window.removeEventListener('mouseup', onResizeEnd)
+  window.removeEventListener('resize', updateSplitHeight)
+})
+
+watch(selectedOrderId, async () => {
+  await nextTick()
+  updateSplitHeight()
 })
 
 async function load() {
@@ -374,12 +396,11 @@ function rowClassName({ row }) {
 }
 
 async function selectOrder(row) {
-  const stage = row.current_stage === 'done' ? 'shipping' : row.current_stage
   selectedOrderId.value = row.id
-  selectedStage.value = stage
+  selectedStage.value = 'order'
   await router.replace({
     name: 'orders',
-    query: { order: String(row.id), stage },
+    query: { order: String(row.id), stage: 'order' },
   })
   try {
     await notificationReadOrderApi(row.id)
@@ -412,7 +433,14 @@ async function onDetailChanged(payload) {
 }
 
 function onDetailLoaded() {
-  /* reserved */
+  if (!selectedOrderId.value) return
+  const pinning = route.query.focusStage === '1'
+  if (pinning && selectedStage.value) {
+    return
+  }
+  selectedStage.value = 'order'
+  const query = { order: String(selectedOrderId.value), stage: 'order' }
+  router.replace({ name: 'orders', query })
 }
 
 async function submitForm() {
@@ -492,8 +520,11 @@ watch(
 )
 
 onMounted(async () => {
+  window.addEventListener('resize', updateSplitHeight)
   await load()
   applyQuerySelection()
+  await nextTick()
+  updateSplitHeight()
   if (selectedOrderId.value) {
     try {
       await notificationReadOrderApi(selectedOrderId.value)
@@ -523,6 +554,10 @@ onMounted(async () => {
   gap: 0;
   align-items: flex-start;
 }
+.split.open {
+  align-items: stretch;
+  overflow: hidden;
+}
 .split.resizing {
   user-select: none;
   cursor: col-resize;
@@ -535,6 +570,9 @@ onMounted(async () => {
 .split.open .list-pane {
   flex: 0 0 40%;
   max-width: 40%;
+  min-height: 0;
+  height: 100%;
+  overflow-y: auto;
 }
 .split-resizer {
   flex: 0 0 6px;
@@ -565,8 +603,11 @@ onMounted(async () => {
 .detail-pane {
   flex: 1;
   min-width: 0;
-  max-height: calc(100vh - 140px);
-  overflow: auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+.split.open .detail-pane {
+  height: 100%;
 }
 .order-no-cell {
   display: inline-flex;
@@ -624,6 +665,7 @@ onMounted(async () => {
   .split {
     flex-direction: column;
     gap: 16px;
+    height: auto !important;
   }
   .split.open .list-pane {
     flex: none !important;
@@ -645,6 +687,26 @@ onMounted(async () => {
   }
   .detail-pane {
     max-height: none;
+  }
+}
+
+@media print {
+  .split,
+  .split.open {
+    height: auto !important;
+    overflow: visible !important;
+  }
+  .split.open .list-pane,
+  .detail-pane {
+    height: auto !important;
+    overflow: visible !important;
+    max-height: none !important;
+    flex: none !important;
+    max-width: none !important;
+    width: auto !important;
+  }
+  .split-resizer {
+    display: none;
   }
 }
 </style>

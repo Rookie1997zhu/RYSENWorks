@@ -1,6 +1,7 @@
 import mimetypes
 import os
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.http import Http404, HttpResponseRedirect
 from django.shortcuts import get_object_or_404
@@ -11,11 +12,19 @@ from apps.common.oss_storage import isOssStorage
 from apps.common.permissions import canViewStageFiles
 from apps.common.response import fail, ok
 from apps.common.signed_access import unsignPayload
-from apps.common.streaming import openFieldFile, streamFileResponse
+from apps.common.streaming import resolveFieldSource, streamFileResponse
 from apps.orders.access import getOrderForUser
 from apps.orders.archive_service import buildFolderArchiveEntries, streamFolderZipResponse
 from apps.orders.models import StageAttachment, StageFolder
 from apps.orders.stage_media_urls import buildFolderArchiveSignedUrl
+
+
+def _signedMaxAge() -> int:
+    return int(getattr(settings, "STAGE_MEDIA_SIGNED_MAX_AGE", 3600))
+
+
+def _previewRedirectEnabled() -> bool:
+    return bool(getattr(settings, "OSS_PREVIEW_REDIRECT", False))
 
 
 def _resolveUserFromRequest(request, payload_user_id: int | None):
@@ -37,7 +46,7 @@ class StageAttachmentContentView(APIView):
 
         if token:
             try:
-                payload = unsignPayload(token)
+                payload = unsignPayload(token, max_age=_signedMaxAge())
             except ValueError as exc:
                 return fail(str(exc), "链接无效或已过期", request=request, status=403)
             if payload.get("kind") != "attachment":
@@ -75,25 +84,31 @@ class StageAttachmentContentView(APIView):
             inline = purpose == "preview" and (filename.lower().endswith(".pdf") or attachment.is_image)
 
         storage = file_field.storage
-        # OSS 默认域名对部分文件强制返回 Content-Disposition: attachment，
-        # 内联预览无法用签名 URL 实现，只能由本服务同域流式输出。
-        if not inline and isOssStorage(storage):
+        # 下载始终可 302；预览仅在自定义域名就绪且开关开启时 302，否则同域流式（避免默认域名强制 attachment 白屏）
+        if isOssStorage(storage) and (not inline or _previewRedirectEnabled()):
             signed = storage.generateSignedUrl(
                 file_field.name,
-                as_attachment=True,
+                as_attachment=not inline,
                 filename=filename,
             )
             return HttpResponseRedirect(signed)
 
-        file_obj, file_size = openFieldFile(file_field)
+        file_size, open_full, open_range, last_modified = resolveFieldSource(file_field)
         content_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+        if purpose == "preview" and attachment.preview_pdf:
+            etag_key = f"att-{attachment.id}-preview-{file_size}"
+        else:
+            etag_key = f"att-{attachment.id}-file-{file_size}"
         return streamFileResponse(
             request,
-            file_obj,
             file_size=file_size,
+            open_full=open_full,
+            open_range=open_range,
             content_type=content_type,
             filename=filename,
             inline=inline,
+            etag_key=etag_key,
+            last_modified=last_modified,
         )
 
 
@@ -106,7 +121,7 @@ class StageFolderArchiveView(APIView):
 
         if token:
             try:
-                payload = unsignPayload(token)
+                payload = unsignPayload(token, max_age=_signedMaxAge())
             except ValueError as exc:
                 return fail(str(exc), "链接无效或已过期", request=request, status=403)
             if payload.get("kind") != "folder_archive":

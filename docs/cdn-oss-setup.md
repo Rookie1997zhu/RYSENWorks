@@ -68,10 +68,10 @@ Endpoint 示例：`oss-cn-hongkong.aliyuncs.com`。
 
 桶 → 权限管理 → 跨域设置，至少允许站点 Origin，例如：
 
-- 来源：`https://www.rysenworks.com`、`http://localhost`（仅开发需要时）
+- 来源：`https://www.rysenworks.com`、`http://localhost`（仅开发需要时）；若启用自定义域名预览，来源仍填**网站域名**（浏览器从站点页面向 OSS 发 Range 请求）
 - 方法：`GET`、`HEAD`、`PUT`、`POST`（按实际上传是否直传调整；当前上传走 API 时重点保证 GET/HEAD）
-- 允许 Headers：`*`
-- 暴露 Headers：`ETag`、`Content-Disposition`
+- 允许 Headers：`*`（必须包含 `Range`，pdf.js 分片依赖）
+- 暴露 Headers：`ETag`、`Content-Disposition`、`Content-Range`、`Accept-Ranges`、`Content-Length`
 - 勾选 **Vary: Origin**（若控制台有该项）
 
 ### 4. 服务器环境变量
@@ -86,6 +86,10 @@ OSS_ENDPOINT=oss-cn-hongkong.aliyuncs.com
 OSS_REGION=cn-hongkong
 OSS_SIGNED_URL_EXPIRES=3600
 OSS_USE_ACCELERATE=0
+# 自定义域名就绪后再填；留空则预览仍走 API 同域流式
+# OSS_CUSTOM_DOMAIN=oss.rysenworks.com
+# OSS_PREVIEW_REDIRECT=   # 留空跟随 CUSTOM_DOMAIN；显式 0 可强制关闭
+# STAGE_MEDIA_SIGNED_MAX_AGE=3600
 ```
 
 本地 `.env` 保持 `OSS_ACCESS_KEY_ID` / `OSS_ACCESS_KEY_SECRET` / `OSS_BUCKET` **为空**，继续用磁盘。
@@ -101,12 +105,11 @@ docker compose exec backend python manage.py migrate_media_to_oss --dry-run
 docker compose exec backend python manage.py migrate_media_to_oss
 ```
 
-### 6. 预览 vs 下载（默认域名限制）
+### 6. 预览 vs 下载
 
-OSS **默认域名**（`*.aliyuncs.com`）常强制 `Content-Disposition: attachment`，iframe PDF 会白屏。当前代码策略：
-
-- **下载**：302 → OSS 签名 URL（`attachment`）
-- **预览**：ERP 同域流式（`inline`），不 302
+- **下载**：始终 302 → OSS 签名 URL（`attachment`）
+- **预览（未配自定义域名）**：ERP 同域流式（`inline`），支持真 Range，避免默认域名强制 `attachment` 导致 iframe 白屏
+- **预览（已配 `OSS_CUSTOM_DOMAIN`）**：302 → OSS 签名 URL（`inline`），浏览器/pdf.js 直连分片
 
 ---
 
@@ -142,9 +145,35 @@ OSS **默认域名**（`*.aliyuncs.com`）常强制 `Content-Disposition: attach
 
 在 OSS 控制台为自定义域名配置证书（或按阿里云指引托管），浏览器预览需 HTTPS。
 
-### 5. 代码侧
+### 5. 代码侧（已接入）
 
-绑定并解析生效后，需在 ERP 配置签名 URL 使用自定义域名（当前未接 `OSS_CUSTOM_DOMAIN`；接好前仍按「预览走 API」）。接好后可再改 content 视图，让 `inline` 也 302。
+绑定并解析生效后，在服务器 `.env` 增加：
+
+```env
+OSS_CUSTOM_DOMAIN=oss.rysenworks.com
+# 可选；留空则自动开启预览 302。出问题可设 OSS_PREVIEW_REDIRECT=0 回退同域流式
+# OSS_PREVIEW_REDIRECT=1
+```
+
+然后：
+
+```bash
+docker compose up -d backend worker
+```
+
+签名 URL 会走自定义域名；预览与下载均可 302 直链。
+
+### 6. 小程序合法域名（必做）
+
+启用预览 302 后，小程序 `uni.downloadFile` 会跟随到自定义域名。须在微信公众平台 → 开发管理 → 开发设置 → **downloadFile 合法域名** 中增加：
+
+- `https://oss.rysenworks.com`（或你实际绑定的子域）
+
+未登记会导致小程序预览/下载失败。网站 request 合法域名仍是 `https://www.rysenworks.com`，不必改成 OSS 子域。
+
+### 7. CORS 复查
+
+自定义域名直链 + pdf.js 分片时，务必按第二节「暴露 Headers」包含 `Content-Range`、`Accept-Ranges`、`Content-Length`，否则浏览器会拦分段响应。
 
 ---
 
@@ -154,6 +183,7 @@ OSS **默认域名**（`*.aliyuncs.com`）常强制 `Content-Disposition: attach
 - 本地填满 `OSS_*` 连生产桶（污染线上数据；本仓库约定本地留空）。
 - 桶设为公共读（签名与权限校验失去意义）。
 - 把 AccessKey 提交到 Git / 贴到公开聊天。
+- 未配自定义域名却强制 `OSS_PREVIEW_REDIRECT=1`（默认域名常导致预览白屏）。
 
 ---
 
@@ -167,14 +197,16 @@ OSS **默认域名**（`*.aliyuncs.com`）常强制 `Content-Disposition: attach
 
 **OSS**
 
-- [ ] 香港私有桶 + RAM Key + CORS
+- [ ] 香港私有桶 + RAM Key + CORS（含 Range 相关暴露头）
 - [ ] 服务器 `.env` 四项齐全并重建 backend/worker
-- [ ] 新上传进桶；下载 302 到 `*.aliyuncs.com`
-- [ ] 预览 PDF 同源 iframe 正常（不依赖自定义域名）
+- [ ] 新上传进桶；下载 302 到 `*.aliyuncs.com`（或自定义域名）
+- [ ] 未配自定义域名时：预览 PDF 同源流式正常
 
 **可选自定义域名**
 
 - [ ] TXT `_dnsauth.<子域>` 验证通过
 - [ ] CNAME 子域 → 桶外网域名
 - [ ] HTTPS 证书生效
-- [ ]（后续）ERP 签名改用自定义域名并打开预览 302
+- [ ] `.env` 填写 `OSS_CUSTOM_DOMAIN` 并重启 backend/worker
+- [ ] 小程序 downloadFile 合法域名已加入该子域
+- [ ] 预览 PDF 直链正常；异常时可用 `OSS_PREVIEW_REDIRECT=0` 回滚

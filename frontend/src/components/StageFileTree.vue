@@ -3,6 +3,9 @@
     <div class="section-head">
       <h3 v-if="!inDialog">{{ t('order.filesOnly') }}</h3>
       <div class="folder-toolbar" :class="{ 'toolbar-only': inDialog }">
+        <el-button v-if="canDownloadFolder" size="small" :loading="currentFolderDownloading" @click="downloadCurrentFolder">
+          {{ currentFolderDownloadLabel }}
+        </el-button>
         <el-button v-if="currentFolderId != null" size="small" @click="goUp">
           {{ t('order.goUp') }}
         </el-button>
@@ -95,6 +98,15 @@
         <span class="col-type muted">{{ t('order.typeFolder') }}</span>
         <span class="col-time muted">{{ formatTime(folder.updated_at || folder.created_at) }}</span>
         <div class="col-actions">
+          <el-button
+            v-if="canDownloadFolder"
+            size="small"
+            text
+            :loading="folderDownloadingId === folder.id"
+            @click.stop="downloadFolder(folder)"
+          >
+            {{ folderDownloadLabel(folder.id) }}
+          </el-button>
           <template v-if="canManageFolders">
             <el-button size="small" text @click.stop="openCreateFolder(folder.id)">
               {{ t('order.newSubfolder') }}
@@ -203,6 +215,7 @@ import {
   stageAttachmentDeleteApi,
   stageAttachmentMoveApi,
   stageAttachmentsApi,
+  stageFolderArchiveIssueApi,
   stageFolderCreateApi,
   stageFolderDeleteApi,
   stageFoldersApi,
@@ -212,6 +225,7 @@ import {
 } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 import AttachmentFileRow from '@/components/AttachmentFileRow.vue'
+import { downloadFile } from '@/utils/fileDownload'
 import { collectDropFileEntries, segmentsFromRelativePath } from '@/utils/folderUpload'
 
 const props = defineProps({
@@ -254,6 +268,9 @@ const uploadProgress = ref(0)
 const uploadFileName = ref('')
 const folderUploadCurrent = ref(0)
 const folderUploadTotal = ref(0)
+const currentFolderDownloading = ref(false)
+const folderDownloadingId = ref(null)
+const folderDownloadState = ref({})
 
 const CONVERSION_POLL_INTERVAL_MS = 3000
 const CONVERSION_POLL_MAX_TIMES = 20
@@ -262,7 +279,64 @@ let conversionPollCount = 0
 
 const canUpload = computed(() => auth.canUploadOrAdvance(props.stage))
 const canManageFolders = computed(() => canUpload.value)
+const canDownloadFolder = computed(() => auth.canViewStageFiles(props.stage))
 const canReview = computed(() => props.canReview)
+
+const currentFolderDownloadLabel = computed(() => {
+  if (currentFolderDownloading.value) return t('order.folderDownloadPreparing')
+  return t('order.downloadCurrentFolder')
+})
+
+function folderDownloadLabel(folderId) {
+  const state = folderDownloadState.value[folderId]
+  if (state === 'preparing') return t('order.folderDownloadPreparing')
+  if (state === 'started') return t('order.folderDownloadStarted')
+  return t('order.downloadFolder')
+}
+
+async function issueFolderArchive(folderId) {
+  const res = await stageFolderArchiveIssueApi(props.orderId, props.stage, folderId)
+  return res.data?.url
+}
+
+async function downloadFolderArchive(folderId, filenameHint) {
+  const url = await issueFolderArchive(folderId)
+  if (!url) throw new Error('missing url')
+  await downloadFile(url, `${filenameHint || 'folder'}.zip`)
+}
+
+async function downloadCurrentFolder() {
+  currentFolderDownloading.value = true
+  try {
+    const label = currentFolderLabel.value.replace(/[\\/:*?"<>|]/g, '_')
+    await downloadFolderArchive(currentFolderId.value, label)
+    ElMessage.success(t('order.folderDownloadStarted'))
+  } catch (e) {
+    ElMessage.error(e?.message || t('order.folderDownloadFailed'))
+  } finally {
+    currentFolderDownloading.value = false
+  }
+}
+
+async function downloadFolder(folder) {
+  folderDownloadingId.value = folder.id
+  folderDownloadState.value = { ...folderDownloadState.value, [folder.id]: 'preparing' }
+  try {
+    await downloadFolderArchive(folder.id, folder.name)
+    folderDownloadState.value = { ...folderDownloadState.value, [folder.id]: 'started' }
+    ElMessage.success(t('order.folderDownloadStarted'))
+  } catch (e) {
+    folderDownloadState.value = { ...folderDownloadState.value, [folder.id]: 'failed' }
+    ElMessage.error(e?.message || t('order.folderDownloadFailed'))
+  } finally {
+    folderDownloadingId.value = null
+    setTimeout(() => {
+      const next = { ...folderDownloadState.value }
+      delete next[folder.id]
+      folderDownloadState.value = next
+    }, 3000)
+  }
+}
 
 const panelFiles = computed(() =>
   attachments.value.filter((f) => (f.display_zone || 'panel') === 'panel'),

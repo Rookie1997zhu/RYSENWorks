@@ -70,7 +70,11 @@ async function open(n) {
   await notificationReadApi(n.id)
   router.push({
     name: 'orders',
-    query: { order: String(n.order), stage: n.stage },
+    query: {
+      order: String(n.order),
+      stage: n.stage || 'order',
+      focusStage: '1',
+    },
   })
 }
 

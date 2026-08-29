@@ -40,6 +40,18 @@
       }
     },
     {
+      "path": "pages/order-form/index",
+      "style": {
+        "navigationBarTitleText": "订单表单"
+      }
+    },
+    {
+      "path": "pages/inventory-form/index",
+      "style": {
+        "navigationBarTitleText": "物料表单"
+      }
+    },
+    {
       "path": "pages/notifications/index",
       "style": {
         "navigationBarTitleText": "通知",

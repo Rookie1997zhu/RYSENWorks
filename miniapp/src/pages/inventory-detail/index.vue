@@ -18,6 +18,10 @@
           <text class="qty" :class="{ zero: (stock.quantity || 0) <= 0 }">
             {{ t('inventory.quantity') }}: {{ stock.quantity ?? 0 }}
           </text>
+          <view v-if="canOperate" class="hero-actions">
+            <button class="mini-btn" size="mini" @click="onEdit">{{ t('common.edit') }}</button>
+            <button class="mini-btn danger" size="mini" @click="openDelete">{{ t('common.delete') }}</button>
+          </view>
         </view>
       </view>
 
@@ -71,15 +75,39 @@
         <view v-else-if="!movementsHasMore && movements.length" class="empty-inline">{{ t('common.noMore') }}</view>
       </view>
     </template>
+
+    <view v-if="deleteOpen" class="mask" @click="deleteOpen = false">
+      <view class="dialog" @click.stop>
+        <text class="dialog-title">{{ t('inventoryForm.deleteTitle') }}</text>
+        <textarea
+          v-model="deleteReason"
+          class="dialog-textarea"
+          maxlength="500"
+          :placeholder="t('inventoryForm.deleteReason')"
+        />
+        <view class="dialog-actions">
+          <button size="mini" @click="deleteOpen = false">{{ t('common.cancel') }}</button>
+          <button
+            class="danger-btn"
+            size="mini"
+            :loading="deleting"
+            @click="submitDelete"
+          >
+            {{ t('common.delete') }}
+          </button>
+        </view>
+      </view>
+    </view>
   </view>
 </template>
 
 <script setup>
 import { computed, ref } from 'vue'
-import { onLoad, onReachBottom } from '@dcloudio/uni-app'
+import { onLoad, onReachBottom, onShow } from '@dcloudio/uni-app'
 import { useI18n } from 'vue-i18n'
 import {
   inventoryAdjustApi,
+  inventoryDeleteApi,
   inventoryDetailApi,
   inventoryMovementsApi,
 } from '../../api/index.js'
@@ -101,6 +129,9 @@ const movements = ref([])
 const movementsLoading = ref(false)
 const movementsPage = ref(1)
 const movementsTotalPages = ref(1)
+const deleteOpen = ref(false)
+const deleteReason = ref('')
+const deleting = ref(false)
 
 const canOperate = computed(() => canOperateInventory(getUser()))
 const movementsHasMore = computed(() => movementsPage.value < movementsTotalPages.value)
@@ -113,6 +144,37 @@ function formatTime(value) {
 function previewImage() {
   if (!stock.value?.image_url) return
   uni.previewImage({ urls: [stock.value.image_url] })
+}
+
+function onEdit() {
+  uni.navigateTo({ url: `/pages/inventory-form/index?mode=edit&id=${stockId.value}` })
+}
+
+function openDelete() {
+  deleteReason.value = ''
+  deleteOpen.value = true
+}
+
+async function submitDelete() {
+  const reason = (deleteReason.value || '').trim()
+  if (!reason) {
+    uni.showToast({ title: t('inventoryForm.deleteReasonRequired'), icon: 'none' })
+    return
+  }
+  deleting.value = true
+  try {
+    await inventoryDeleteApi(stockId.value, reason)
+    deleteOpen.value = false
+    uni.showToast({ title: t('inventoryForm.deleteSuccess'), icon: 'none' })
+    setTimeout(() => uni.navigateBack(), 400)
+  } catch (err) {
+    uni.showToast({
+      title: err?.code === 'AUTH_FORBIDDEN' ? t('common.noPermission') : (err?.message || t('common.requestFailed')),
+      icon: 'none',
+    })
+  } finally {
+    deleting.value = false
+  }
 }
 
 function mapAdjustError(err) {
@@ -207,6 +269,11 @@ onLoad((query) => {
   loadStock().then(() => loadMovements(true))
 })
 
+onShow(() => {
+  if (!stockId.value || !stock.value) return
+  loadStock().catch(() => {})
+})
+
 onReachBottom(() => {
   if (movementsLoading.value || !movementsHasMore.value) return
   loadMovements(false)
@@ -265,6 +332,62 @@ onReachBottom(() => {
 }
 .qty.zero {
   color: #c45c4a;
+}
+.hero-actions {
+  display: flex;
+  gap: 12rpx;
+  margin-top: 16rpx;
+}
+.mini-btn {
+  background: #eef3f6 !important;
+  color: #1a3a4a !important;
+}
+.mini-btn.danger {
+  background: #fceceb !important;
+  color: #c45c4a !important;
+}
+.mask {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 40rpx;
+  box-sizing: border-box;
+}
+.dialog {
+  width: 100%;
+  background: #fff;
+  border-radius: 14rpx;
+  padding: 28rpx;
+}
+.dialog-title {
+  display: block;
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #1a3a4a;
+  margin-bottom: 16rpx;
+}
+.dialog-textarea {
+  width: 100%;
+  min-height: 160rpx;
+  background: #f8fafb;
+  border-radius: 10rpx;
+  padding: 16rpx;
+  box-sizing: border-box;
+  font-size: 26rpx;
+}
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12rpx;
+  margin-top: 20rpx;
+}
+.danger-btn {
+  background: #c45c4a !important;
+  color: #fff !important;
 }
 .row {
   display: flex;

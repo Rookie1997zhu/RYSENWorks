@@ -3,6 +3,7 @@ from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
 from apps.accounts.models import WechatBinding
+from apps.common.permissions import getRoleStageFilePermissionMap
 
 User = get_user_model()
 
@@ -10,6 +11,7 @@ User = get_user_model()
 class UserSerializer(serializers.ModelSerializer):
     wechat_bound = serializers.SerializerMethodField()
     customer_name = serializers.CharField(source="customer.name", read_only=True, default="")
+    file_view_stages = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -24,11 +26,15 @@ class UserSerializer(serializers.ModelSerializer):
             "customer",
             "customer_name",
             "wechat_bound",
+            "file_view_stages",
         )
-        read_only_fields = ("id", "customer_name", "wechat_bound")
+        read_only_fields = ("id", "customer_name", "wechat_bound", "file_view_stages")
 
     def get_wechat_bound(self, obj):
         return WechatBinding.objects.filter(user_id=obj.pk).exists()
+
+    def get_file_view_stages(self, obj):
+        return getRoleStageFilePermissionMap(obj.role)
 
 
 def _validateCustomerBinding(role, customer):

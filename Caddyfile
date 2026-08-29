@@ -8,10 +8,25 @@
 #   并确保 docker-compose 映射了 80 与 443
 
 {$ERP_SITE_ADDRESS::80} {
-  encode gzip
+  # 仅压缩文本类；PDF/图片等已压缩内容不再二次 gzip
+  encode {
+    gzip 5
+    match {
+      header Content-Type text*
+      header Content-Type application/json*
+      header Content-Type application/javascript*
+      header Content-Type application/xml*
+      header Content-Type image/svg+xml*
+    }
+  }
 
   handle /api* {
     reverse_proxy backend:8000
+  }
+
+  @stage_media path /media/stage_files/* /media/stage_previews/*
+  handle @stage_media {
+    respond "Forbidden" 403
   }
 
   handle /media/* {

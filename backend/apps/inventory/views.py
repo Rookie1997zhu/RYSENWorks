@@ -236,15 +236,6 @@ class StockItemViewSet(viewsets.ReadOnlyModelViewSet):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
 
-        if Product.objects.filter(code=data["code"]).exists():
-            return fail(
-                "PRODUCT_CODE_EXISTS",
-                "物料编号已存在",
-                errors={"code": data["code"]},
-                request=request,
-                status=409,
-            )
-
         image = data.pop("image", None)
         product = Product.objects.create(code=data["code"], name=data["name"])
         stock = StockItem.objects.create(
@@ -272,22 +263,13 @@ class StockItemViewSet(viewsets.ReadOnlyModelViewSet):
             payload["movement"] = StockMovementSerializer(movement).data
         return ok(payload, message="物料已创建", request=request, status=201)
 
-    @action(detail=True, methods=["patch"], url_path="update")
+    @action(detail=True, methods=["patch", "post"], url_path="update")
     @transaction.atomic
     def update_material(self, request, pk=None):
         stock = self.get_object()
         serializer = StockUpdateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
-
-        if Product.objects.filter(code=data["code"]).exclude(pk=stock.product_id).exists():
-            return fail(
-                "PRODUCT_CODE_EXISTS",
-                "物料编号已存在",
-                errors={"code": data["code"]},
-                request=request,
-                status=409,
-            )
 
         product = stock.product
         product.code = data["code"]
