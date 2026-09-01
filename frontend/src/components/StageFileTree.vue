@@ -114,7 +114,14 @@
             <el-button size="small" text @click.stop="openRenameFolder(folder)">
               {{ t('order.renameFolder') }}
             </el-button>
-            <el-button size="small" text type="danger" @click.stop="removeFolder(folder)">
+            <el-button
+              size="small"
+              text
+              type="danger"
+              :loading="deletingFolderId === folder.id"
+              :disabled="deletingFolderId != null || deletingFileId != null"
+              @click.stop="removeFolder(folder)"
+            >
               {{ t('order.deleteFolder') }}
             </el-button>
           </template>
@@ -151,6 +158,8 @@
                 size="small"
                 type="danger"
                 plain
+                :loading="deletingFileId === f.id"
+                :disabled="deletingFileId != null || deletingFolderId != null"
                 @click="removeFile(f)"
               >
                 {{ t('order.deleteFile') }}
@@ -271,6 +280,8 @@ const folderUploadTotal = ref(0)
 const currentFolderDownloading = ref(false)
 const folderDownloadingId = ref(null)
 const folderDownloadState = ref({})
+const deletingFileId = ref(null)
+const deletingFolderId = ref(null)
 
 const CONVERSION_POLL_INTERVAL_MS = 3000
 const CONVERSION_POLL_MAX_TIMES = 20
@@ -663,6 +674,7 @@ async function confirmFolderDialog() {
 }
 
 async function removeFolder(folder) {
+  if (deletingFolderId.value != null || deletingFileId.value != null) return
   const { folderCount, fileCount } = countSubtree(folder.id)
   try {
     await ElMessageBox.confirm(
@@ -678,6 +690,7 @@ async function removeFolder(folder) {
         cancelButtonText: t('common.cancel'),
       },
     )
+    deletingFolderId.value = folder.id
     await stageFolderDeleteApi(props.orderId, props.stage, folder.id)
     if (
       currentFolderId.value === folder.id
@@ -689,6 +702,8 @@ async function removeFolder(folder) {
     ElMessage.success(t('order.deleteFolderSuccess'))
   } catch (e) {
     if (e !== 'cancel') ElMessage.error(e?.message || 'error')
+  } finally {
+    deletingFolderId.value = null
   }
 }
 
@@ -793,12 +808,16 @@ async function confirmReject() {
 }
 
 async function removeFile(f) {
+  if (deletingFileId.value != null || deletingFolderId.value != null) return
   try {
     await ElMessageBox.confirm(f.original_name, t('order.deleteFile'))
+    deletingFileId.value = f.id
     await stageAttachmentDeleteApi(props.orderId, props.stage, f.id)
     await load()
   } catch (e) {
     if (e !== 'cancel') ElMessage.error(e?.message || 'error')
+  } finally {
+    deletingFileId.value = null
   }
 }
 

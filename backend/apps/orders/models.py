@@ -25,6 +25,14 @@ class Order(models.Model):
     name = models.CharField(max_length=200, blank=True, default="")
     customer = models.ForeignKey("catalog.Customer", on_delete=models.PROTECT, related_name="orders")
     customer_seq = models.PositiveIntegerField(null=True, blank=True)
+    end_customer = models.ForeignKey(
+        "catalog.EndCustomer",
+        on_delete=models.PROTECT,
+        related_name="orders",
+        null=True,
+        blank=True,
+    )
+    requirement = models.TextField(blank=True, default="")
     product = models.ForeignKey(
         "catalog.Product",
         on_delete=models.PROTECT,

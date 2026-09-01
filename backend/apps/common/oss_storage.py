@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import mimetypes
 import os
 from datetime import datetime, timezone
@@ -10,8 +11,14 @@ from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured, SuspiciousFileOperation
 from django.core.files.base import File
 from django.core.files.storage import Storage
+from django.db import transaction
 from django.utils.deconstruct import deconstructible
 from django.utils.functional import cached_property
+
+logger = logging.getLogger(__name__)
+
+# Keep OSS HTTP calls from hanging gunicorn workers (seconds).
+OSS_CONNECT_TIMEOUT = float(os.getenv("OSS_CONNECT_TIMEOUT", "8"))
 
 
 def ossConfigured() -> bool:
@@ -28,6 +35,31 @@ def isOssStorage(storage: Storage | None = None) -> bool:
 
     target = storage or default_storage
     return isinstance(target, AliyunOSSStorage)
+
+
+def safeDeleteStorageNames(names: list[str] | tuple[str, ...]) -> None:
+    """Best-effort storage deletes; never raise to the request path."""
+    from django.core.files.storage import default_storage
+
+    for name in names:
+        if not name:
+            continue
+        try:
+            default_storage.delete(name)
+        except Exception:
+            logger.warning("storage delete failed name=%s", name, exc_info=True)
+
+
+def scheduleStorageDeletesAfterCommit(names: list[str] | tuple[str, ...]) -> None:
+    """Delete storage objects after the current DB transaction commits."""
+    cleaned = [n for n in names if n]
+    if not cleaned:
+        return
+
+    def _run():
+        safeDeleteStorageNames(cleaned)
+
+    transaction.on_commit(_run)
 
 
 @deconstructible
@@ -70,7 +102,12 @@ class AliyunOSSStorage(Storage):
         endpoint = self.endpoint
         if self.use_accelerate and "accelerate" not in endpoint:
             endpoint = "oss-accelerate.aliyuncs.com"
-        return oss2.Bucket(auth, f"https://{endpoint}", self.bucket_name)
+        return oss2.Bucket(
+            auth,
+            f"https://{endpoint}",
+            self.bucket_name,
+            connect_timeout=OSS_CONNECT_TIMEOUT,
+        )
 
     def _normalize_name(self, name: str) -> str:
         name = (name or "").replace("\\", "/").lstrip("/")
@@ -126,6 +163,12 @@ class AliyunOSSStorage(Storage):
             self.bucket.delete_object(name)
         except oss2.exceptions.NoSuchKey:
             pass
+        except oss2.exceptions.OssError as exc:
+            if getattr(exc, "status", None) == 404:
+                return
+            logger.warning("OSS delete OssError name=%s status=%s", name, getattr(exc, "status", None), exc_info=True)
+        except Exception:
+            logger.warning("OSS delete failed name=%s", name, exc_info=True)
 
     def exists(self, name):
         name = self._normalize_name(name)
@@ -146,11 +189,22 @@ class AliyunOSSStorage(Storage):
         custom = (getattr(settings, "OSS_CUSTOM_DOMAIN", "") or "").strip()
         if custom:
             custom = custom.replace("https://", "").replace("http://", "").rstrip("/")
-            return oss2.Bucket(auth, f"https://{custom}", self.bucket_name, is_cname=True)
+            return oss2.Bucket(
+                auth,
+                f"https://{custom}",
+                self.bucket_name,
+                is_cname=True,
+                connect_timeout=OSS_CONNECT_TIMEOUT,
+            )
         endpoint = self.endpoint
         if self.use_accelerate and "accelerate" not in endpoint:
             endpoint = "oss-accelerate.aliyuncs.com"
-        return oss2.Bucket(auth, f"https://{endpoint}", self.bucket_name)
+        return oss2.Bucket(
+            auth,
+            f"https://{endpoint}",
+            self.bucket_name,
+            connect_timeout=OSS_CONNECT_TIMEOUT,
+        )
 
     def generateSignedUrl(self, name: str, expires: int | None = None, *, as_attachment: bool = False, filename: str = "") -> str:
         name = self._normalize_name(name)
@@ -160,10 +214,10 @@ class AliyunOSSStorage(Storage):
         if as_attachment:
             params["response-content-disposition"] = f'attachment; filename="{safe}"'
         else:
+            # Do not set response-content-type: Aliyun OSS rejects overriding it
+            # ("Can not override response header on content-type") when the object
+            # already has Content-Type. Object metadata from upload is enough for img preview.
             params["response-content-disposition"] = f'inline; filename="{safe}"'
-            content_type = mimetypes.guess_type(safe)[0] or mimetypes.guess_type(name)[0]
-            if content_type:
-                params["response-content-type"] = content_type
         return self.signBucket.sign_url("GET", name, expires, params=params)
 
     def get_accessed_time(self, name):

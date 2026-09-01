@@ -143,7 +143,10 @@ function resolveLandingStage() {
 }
 
 function onImageUpdated(html) {
-  if (order.value) order.value.image_html = html
+  if (order.value) {
+    order.value.image_html = html
+    emit('changed', { order: { ...order.value, image_html: html } })
+  }
 }
 
 function formatTime(value) {

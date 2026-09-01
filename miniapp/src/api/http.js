@@ -7,6 +7,21 @@ function buildUrl(path) {
   return `${base}/api${p}`
 }
 
+/** 去掉 null/undefined，避免微信端序列化为字面量 "undefined"。 */
+function omitNil(data) {
+  if (data == null || typeof data !== 'object' || Array.isArray(data)) {
+    return data
+  }
+  const cleaned = {}
+  Object.keys(data).forEach((key) => {
+    const value = data[key]
+    if (value !== null && value !== undefined) {
+      cleaned[key] = value
+    }
+  })
+  return cleaned
+}
+
 /**
  * 统一请求：解包 { code, message, data }；非 OK 抛出完整 payload。
  */
@@ -22,11 +37,13 @@ export function request({ url, method = 'GET', data, header = {}, auth = true })
     }
   }
 
+  const payloadData = omitNil(data)
+
   return new Promise((resolve, reject) => {
     uni.request({
       url: buildUrl(url),
       method,
-      data,
+      data: payloadData,
       header: headers,
       timeout: 30000,
       success(res) {

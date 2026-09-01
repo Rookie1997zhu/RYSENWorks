@@ -1,9 +1,11 @@
 from django.utils import timezone
 from rest_framework import serializers
 
-from apps.catalog.serializers import CustomerSerializer, ProductSerializer
+from apps.catalog.serializers import CustomerSerializer, EndCustomerSerializer, ProductSerializer
 from apps.common.html_sanitize import html_has_content, sanitize_html
+from apps.orders.cover_image import extractFirstImageSrc
 from apps.orders.models import Order, StageAttachment, StageComment, StageFolder
+from apps.orders.rich_media_urls import normalizeRichMediaHtml, resignMediaSrc, resignRichMediaHtml
 
 
 def user_display_name(user):
@@ -11,6 +13,13 @@ def user_display_name(user):
         return ""
     name = (user.first_name or "").strip()
     return name or user.username
+
+
+def validate_end_customer_belongs(end_customer, customer_id):
+    if end_customer is None:
+        return
+    if end_customer.customer_id != customer_id:
+        raise serializers.ValidationError({"end_customer": "最终客户必须属于所选下单客户"})
 
 
 class StageAttachmentSerializer(serializers.ModelSerializer):
@@ -92,25 +101,36 @@ class StageCommentSerializer(serializers.ModelSerializer):
 
     def validate_content(self, value):
         value = sanitize_html(value or "")
+        value = normalizeRichMediaHtml(value)
         if not html_has_content(value):
             raise serializers.ValidationError("留言内容不能为空")
         return value
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data["content"] = resignRichMediaHtml(
+            data.get("content") or "",
+            self.context.get("request"),
+        )
+        return data
 
 
 class OrderImageContentSerializer(serializers.Serializer):
     image_html = serializers.CharField(required=False, allow_blank=True)
 
     def validate_image_html(self, value):
-        return sanitize_html(value or "")
+        return normalizeRichMediaHtml(sanitize_html(value or ""))
 
 
 class OrderListSerializer(serializers.ModelSerializer):
     customer_detail = CustomerSerializer(source="customer", read_only=True)
+    end_customer_detail = EndCustomerSerializer(source="end_customer", read_only=True)
     product_detail = ProductSerializer(source="product", read_only=True)
     created_by_name = serializers.SerializerMethodField()
     current_stage_label = serializers.CharField(source="get_current_stage_display", read_only=True)
     unread_count = serializers.SerializerMethodField()
     has_unread = serializers.SerializerMethodField()
+    cover_image_url = serializers.SerializerMethodField()
 
     class Meta:
         model = Order
@@ -121,6 +141,9 @@ class OrderListSerializer(serializers.ModelSerializer):
             "customer",
             "customer_seq",
             "customer_detail",
+            "end_customer",
+            "end_customer_detail",
+            "requirement",
             "product",
             "product_detail",
             "quantity",
@@ -135,6 +158,7 @@ class OrderListSerializer(serializers.ModelSerializer):
             "updated_at",
             "unread_count",
             "has_unread",
+            "cover_image_url",
         )
         read_only_fields = fields
 
@@ -148,6 +172,10 @@ class OrderListSerializer(serializers.ModelSerializer):
 
     def get_has_unread(self, obj):
         return self.get_unread_count(obj) > 0
+
+    def get_cover_image_url(self, obj):
+        src = extractFirstImageSrc(getattr(obj, "image_html", "") or "")
+        return resignMediaSrc(src, self.context.get("request"))
 
 
 class OrderSerializer(OrderListSerializer):
@@ -170,17 +198,32 @@ class OrderSerializer(OrderListSerializer):
             .count()
         )
 
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data["image_html"] = resignRichMediaHtml(
+            getattr(instance, "image_html", "") or "",
+            self.context.get("request"),
+        )
+        return data
+
 
 class OrderWriteSerializer(serializers.ModelSerializer):
     class Meta:
         model = Order
-        fields = ("name", "delivery_date")
+        fields = ("name", "delivery_date", "end_customer", "requirement")
+        extra_kwargs = {
+            "end_customer": {"required": False, "allow_null": True},
+            "requirement": {"required": False, "allow_blank": True},
+        }
 
     def validate_name(self, value):
         value = (value or "").strip()
         if not value:
             raise serializers.ValidationError("订单名必填")
         return value
+
+    def validate_requirement(self, value):
+        return (value or "").strip()
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
@@ -199,14 +242,22 @@ class OrderWriteSerializer(serializers.ModelSerializer):
 
         if delivery_date < start:
             raise serializers.ValidationError({"delivery_date": "交货日期不能早于起始日期"})
+
+        if "end_customer" in attrs and self.instance is not None:
+            customer_id = self.instance.customer_id
+            validate_end_customer_belongs(attrs.get("end_customer"), customer_id)
         return attrs
 
 
 class OrderCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = Order
-        fields = ("customer", "order_no", "name", "delivery_date")
-        extra_kwargs = {"customer": {"required": True}}
+        fields = ("customer", "order_no", "name", "delivery_date", "end_customer", "requirement")
+        extra_kwargs = {
+            "customer": {"required": True},
+            "end_customer": {"required": False, "allow_null": True},
+            "requirement": {"required": False, "allow_blank": True},
+        }
 
     def validate_order_no(self, value):
         value = (value or "").strip()
@@ -224,6 +275,9 @@ class OrderCreateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("订单名必填")
         return value
 
+    def validate_requirement(self, value):
+        return (value or "").strip()
+
     def validate_customer(self, value):
         if value is None:
             raise serializers.ValidationError("客户必选")
@@ -235,6 +289,9 @@ class OrderCreateSerializer(serializers.ModelSerializer):
             start = timezone.localdate()
             if delivery_date < start:
                 raise serializers.ValidationError({"delivery_date": "交货日期不能早于起始日期"})
+        customer = attrs.get("customer")
+        if customer is not None:
+            validate_end_customer_belongs(attrs.get("end_customer"), customer.pk)
         return attrs
 
     def create(self, validated_data):

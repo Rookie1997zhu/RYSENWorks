@@ -3,6 +3,7 @@ import mimetypes
 import os
 import uuid
 
+from django.conf import settings
 from django.core.files.storage import default_storage
 from django.db import transaction
 from django.db.models import Count, F, IntegerField, OuterRef, Q, Value
@@ -23,6 +24,7 @@ from apps.common.gemini_translate import (
     translate_html,
 )
 from apps.common.gotenberg_convert import is_convertible_filename
+from apps.common.oss_storage import scheduleStorageDeletesAfterCommit
 from apps.common.permissions import (
     IsAdminRole,
     IsNotCustomerRole,
@@ -37,6 +39,7 @@ from apps.notifications.models import Notification
 from apps.notifications.services import create_notification
 from apps.orders.access import getOrderForUser
 from apps.orders.models import Order, StageAttachment, StageComment, StageFolder
+from apps.orders.rich_media_urls import resignRichMediaHtml
 from apps.orders.serializers import (
     AttachmentReviewSerializer,
     OrderCreateSerializer,
@@ -109,7 +112,9 @@ REVIEW_REQUIRED_STAGES = {
 
 
 class OrderViewSet(viewsets.ModelViewSet):
-    queryset = Order.objects.select_related("customer", "product", "created_by").all()
+    queryset = Order.objects.select_related(
+        "customer", "end_customer", "product", "created_by"
+    ).prefetch_related("customer__end_customers").all()
     permission_classes = [IsAuthenticated]
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]
 
@@ -147,6 +152,8 @@ class OrderViewSet(viewsets.ModelViewSet):
                 Q(order_no__icontains=search)
                 | Q(name__icontains=search)
                 | Q(customer__name__icontains=search)
+                | Q(end_customer__name__icontains=search)
+                | Q(requirement__icontains=search)
             )
 
         stage = (self.request.query_params.get("stage") or "").strip()
@@ -359,7 +366,9 @@ def _save_rich_upload(request, order_id, upload):
     ext = os.path.splitext(upload.name)[1]
     name = f"rich_files/{order_id}/{uuid.uuid4().hex}{ext}"
     path = default_storage.save(name, upload)
-    relative = default_storage.url(path)
+    # Persist-friendly site path for HTML embedding — never bake OSS signed URLs.
+    media_prefix = (getattr(settings, "MEDIA_URL", "/media/") or "/media/").rstrip("/") + "/"
+    relative = f"{media_prefix}{path.lstrip('/')}"
     if request is not None:
         return request.build_absolute_uri(relative)
     return relative
@@ -371,7 +380,10 @@ class OrderCommentListCreateView(APIView):
     def get(self, request, order_id):
         order = getOrderForUser(request.user, order_id)
         qs = order.comments.select_related("author").all()
-        return ok(StageCommentSerializer(qs, many=True).data, request=request)
+        return ok(
+            StageCommentSerializer(qs, many=True, context={"request": request}).data,
+            request=request,
+        )
 
     @transaction.atomic
     def post(self, request, order_id):
@@ -379,7 +391,10 @@ class OrderCommentListCreateView(APIView):
         stage = (request.data.get("stage") or Order.Stage.ORDER).strip()
         if stage not in VALID_STAGES:
             return fail("VALIDATION_ERROR", "无效阶段", request=request)
-        serializer = StageCommentSerializer(data={**request.data, "stage": stage})
+        serializer = StageCommentSerializer(
+            data={**request.data, "stage": stage},
+            context={"request": request},
+        )
         serializer.is_valid(raise_exception=True)
         comment = serializer.save(order=order, author=request.user, stage=stage)
         create_notification(
@@ -390,7 +405,12 @@ class OrderCommentListCreateView(APIView):
             summary=(comment.content[:80] + ("…" if len(comment.content) > 80 else "")),
             comment=comment,
         )
-        return ok(StageCommentSerializer(comment).data, message="留言成功", request=request, status=201)
+        return ok(
+            StageCommentSerializer(comment, context={"request": request}).data,
+            message="留言成功",
+            request=request,
+            status=201,
+        )
 
 
 class StageAttachmentListCreateView(APIView):
@@ -542,11 +562,13 @@ class StageAttachmentDetailView(APIView):
         attachment = get_object_or_404(StageAttachment, pk=attachment_id, order=order, stage=stage)
         if not canDeleteAttachment(request.user, attachment):
             return fail("AUTH_FORBIDDEN", "无权删除该附件", request=request, status=403)
+        storage_names = []
         if attachment.file:
-            attachment.file.delete(save=False)
+            storage_names.append(attachment.file.name)
         if attachment.preview_pdf:
-            attachment.preview_pdf.delete(save=False)
+            storage_names.append(attachment.preview_pdf.name)
         attachment.delete()
+        scheduleStorageDeletesAfterCommit(storage_names)
         return ok({}, message="已删除", request=request)
 
 
@@ -566,16 +588,18 @@ def collectFolderSubtreeIds(root_folder):
 
 
 def cascadeDeleteStageFolder(folder):
-    """Delete folder subtree: attachments (and disk files) then folders."""
+    """Delete folder subtree: DB rows first, then best-effort storage deletes after commit."""
     folder_ids = collectFolderSubtreeIds(folder)
     attachments = list(StageAttachment.objects.filter(folder_id__in=folder_ids))
+    storage_names = []
     for attachment in attachments:
         if attachment.file:
-            attachment.file.delete(save=False)
+            storage_names.append(attachment.file.name)
         if attachment.preview_pdf:
-            attachment.preview_pdf.delete(save=False)
+            storage_names.append(attachment.preview_pdf.name)
     StageAttachment.objects.filter(folder_id__in=folder_ids).delete()
     folder.delete()
+    scheduleStorageDeletesAfterCommit(storage_names)
 
 
 class StageFolderListCreateView(APIView):
@@ -719,14 +743,20 @@ class StageCommentListCreateView(APIView):
             return fail("VALIDATION_ERROR", "无效阶段", request=request)
         order = getOrderForUser(request.user, order_id)
         qs = order.comments.filter(stage=stage).select_related("author")
-        return ok(StageCommentSerializer(qs, many=True).data, request=request)
+        return ok(
+            StageCommentSerializer(qs, many=True, context={"request": request}).data,
+            request=request,
+        )
 
     @transaction.atomic
     def post(self, request, order_id, stage):
         if stage not in VALID_STAGES:
             return fail("VALIDATION_ERROR", "无效阶段", request=request)
         order = getOrderForUser(request.user, order_id)
-        serializer = StageCommentSerializer(data={**request.data, "stage": stage})
+        serializer = StageCommentSerializer(
+            data={**request.data, "stage": stage},
+            context={"request": request},
+        )
         serializer.is_valid(raise_exception=True)
         comment = serializer.save(order=order, author=request.user, stage=stage)
         create_notification(
@@ -737,7 +767,12 @@ class StageCommentListCreateView(APIView):
             summary=(comment.content[:80] + ("…" if len(comment.content) > 80 else "")),
             comment=comment,
         )
-        return ok(StageCommentSerializer(comment).data, message="留言成功", request=request, status=201)
+        return ok(
+            StageCommentSerializer(comment, context={"request": request}).data,
+            message="留言成功",
+            request=request,
+            status=201,
+        )
 
 
 class CommentTranslateView(APIView):
@@ -759,4 +794,8 @@ class CommentTranslateView(APIView):
         except GeminiTranslateError:
             return fail("GEMINI_TRANSLATE_FAILED", "翻译失败，请稍后重试", request=request, status=502)
 
-        return ok({"translated_html": translated_html}, message="翻译成功", request=request)
+        return ok(
+            {"translated_html": resignRichMediaHtml(translated_html, request)},
+            message="翻译成功",
+            request=request,
+        )

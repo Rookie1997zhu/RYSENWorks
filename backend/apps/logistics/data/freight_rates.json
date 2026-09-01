@@ -1,0 +1,1586 @@
+[
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 0.0,
+    "weight_to": 1.0,
+    "amount": 21000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 0.0,
+    "weight_to": 1.0,
+    "amount": 95.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 1.1,
+    "weight_to": 1.5,
+    "amount": 26000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 1.1,
+    "weight_to": 1.5,
+    "amount": 117.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 1.6,
+    "weight_to": 2.0,
+    "amount": 30000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 1.6,
+    "weight_to": 2.0,
+    "amount": 140.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 2.1,
+    "weight_to": 2.5,
+    "amount": 35000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 2.1,
+    "weight_to": 2.5,
+    "amount": 162.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 2.6,
+    "weight_to": 3.0,
+    "amount": 39000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 2.6,
+    "weight_to": 3.0,
+    "amount": 185.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 3.1,
+    "weight_to": 3.5,
+    "amount": 44000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 3.1,
+    "weight_to": 3.5,
+    "amount": 207.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 3.6,
+    "weight_to": 4.0,
+    "amount": 48000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 3.6,
+    "weight_to": 4.0,
+    "amount": 230.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 4.1,
+    "weight_to": 4.5,
+    "amount": 53000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 4.1,
+    "weight_to": 4.5,
+    "amount": 252.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 4.6,
+    "weight_to": 5.0,
+    "amount": 57000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 4.6,
+    "weight_to": 5.0,
+    "amount": 275.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 5.1,
+    "weight_to": 5.5,
+    "amount": 62000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 5.1,
+    "weight_to": 5.5,
+    "amount": 297.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 5.6,
+    "weight_to": 6.0,
+    "amount": 66000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 5.6,
+    "weight_to": 6.0,
+    "amount": 320.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 6.1,
+    "weight_to": 6.5,
+    "amount": 71000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 6.1,
+    "weight_to": 6.5,
+    "amount": 342.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 6.6,
+    "weight_to": 7.0,
+    "amount": 75000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 6.6,
+    "weight_to": 7.0,
+    "amount": 365.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 7.1,
+    "weight_to": 7.5,
+    "amount": 79000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 7.1,
+    "weight_to": 7.5,
+    "amount": 387.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 7.6,
+    "weight_to": 8.0,
+    "amount": 84000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 7.6,
+    "weight_to": 8.0,
+    "amount": 410.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 8.1,
+    "weight_to": 8.5,
+    "amount": 89000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 8.1,
+    "weight_to": 8.5,
+    "amount": 432.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 8.6,
+    "weight_to": 9.0,
+    "amount": 93000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 8.6,
+    "weight_to": 9.0,
+    "amount": 455.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 9.1,
+    "weight_to": 9.5,
+    "amount": 98000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 9.1,
+    "weight_to": 9.5,
+    "amount": 477.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 9.6,
+    "weight_to": 10.0,
+    "amount": 102000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 9.6,
+    "weight_to": 10.0,
+    "amount": 500.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 10.1,
+    "weight_to": 10.5,
+    "amount": 107000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 10.1,
+    "weight_to": 10.5,
+    "amount": 522.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 10.6,
+    "weight_to": 11.0,
+    "amount": 111000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 10.6,
+    "weight_to": 11.0,
+    "amount": 545.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 11.1,
+    "weight_to": 11.5,
+    "amount": 116000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 11.1,
+    "weight_to": 11.5,
+    "amount": 567.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 11.6,
+    "weight_to": 12.0,
+    "amount": 120000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 11.6,
+    "weight_to": 12.0,
+    "amount": 590.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 12.1,
+    "weight_to": 12.5,
+    "amount": 125000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 12.1,
+    "weight_to": 12.5,
+    "amount": 612.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 12.6,
+    "weight_to": 13.0,
+    "amount": 129000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 12.6,
+    "weight_to": 13.0,
+    "amount": 635.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 13.1,
+    "weight_to": 13.5,
+    "amount": 134000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 13.1,
+    "weight_to": 13.5,
+    "amount": 657.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 13.6,
+    "weight_to": 14.0,
+    "amount": 138000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 13.6,
+    "weight_to": 14.0,
+    "amount": 680.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 14.1,
+    "weight_to": 14.5,
+    "amount": 143000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 14.1,
+    "weight_to": 14.5,
+    "amount": 702.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 14.6,
+    "weight_to": 15.0,
+    "amount": 147000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 14.6,
+    "weight_to": 15.0,
+    "amount": 725.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 15.1,
+    "weight_to": 15.5,
+    "amount": 152000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 15.1,
+    "weight_to": 15.5,
+    "amount": 747.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 15.6,
+    "weight_to": 16.0,
+    "amount": 156000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 15.6,
+    "weight_to": 16.0,
+    "amount": 770.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 16.1,
+    "weight_to": 16.5,
+    "amount": 161000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 16.1,
+    "weight_to": 16.5,
+    "amount": 792.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 16.6,
+    "weight_to": 17.0,
+    "amount": 165000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 16.6,
+    "weight_to": 17.0,
+    "amount": 815.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 17.1,
+    "weight_to": 17.5,
+    "amount": 170000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 17.1,
+    "weight_to": 17.5,
+    "amount": 837.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 17.6,
+    "weight_to": 18.0,
+    "amount": 174000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 17.6,
+    "weight_to": 18.0,
+    "amount": 860.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 18.1,
+    "weight_to": 18.5,
+    "amount": 178000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 18.1,
+    "weight_to": 18.5,
+    "amount": 882.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 18.6,
+    "weight_to": 19.0,
+    "amount": 183000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 18.6,
+    "weight_to": 19.0,
+    "amount": 905.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 19.1,
+    "weight_to": 19.5,
+    "amount": 187000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 19.1,
+    "weight_to": 19.5,
+    "amount": 927.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 19.6,
+    "weight_to": 20.0,
+    "amount": 191000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 19.6,
+    "weight_to": 20.0,
+    "amount": 950.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 20.1,
+    "weight_to": 20.5,
+    "amount": 196000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 20.1,
+    "weight_to": 20.5,
+    "amount": 972.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 20.6,
+    "weight_to": 21.0,
+    "amount": 200000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 20.6,
+    "weight_to": 21.0,
+    "amount": 995.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 21.1,
+    "weight_to": 21.5,
+    "amount": 205000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 21.1,
+    "weight_to": 21.5,
+    "amount": 1017.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 21.6,
+    "weight_to": 22.0,
+    "amount": 209000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 21.6,
+    "weight_to": 22.0,
+    "amount": 1040.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 22.1,
+    "weight_to": 22.5,
+    "amount": 214000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 22.1,
+    "weight_to": 22.5,
+    "amount": 1062.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 22.6,
+    "weight_to": 23.0,
+    "amount": 218000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 22.6,
+    "weight_to": 23.0,
+    "amount": 1085.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 23.1,
+    "weight_to": 23.5,
+    "amount": 223000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 23.1,
+    "weight_to": 23.5,
+    "amount": 1107.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 23.6,
+    "weight_to": 24.0,
+    "amount": 227000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 23.6,
+    "weight_to": 24.0,
+    "amount": 1130.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 24.1,
+    "weight_to": 24.5,
+    "amount": 232000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 24.1,
+    "weight_to": 24.5,
+    "amount": 1152.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 24.6,
+    "weight_to": 25.0,
+    "amount": 236000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 24.6,
+    "weight_to": 25.0,
+    "amount": 1175.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 25.1,
+    "weight_to": 25.5,
+    "amount": 241000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 25.1,
+    "weight_to": 25.5,
+    "amount": 1197.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 25.6,
+    "weight_to": 26.0,
+    "amount": 245000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 25.6,
+    "weight_to": 26.0,
+    "amount": 1220.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 26.1,
+    "weight_to": 26.5,
+    "amount": 250000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 26.1,
+    "weight_to": 26.5,
+    "amount": 1242.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 26.6,
+    "weight_to": 27.0,
+    "amount": 254000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 26.6,
+    "weight_to": 27.0,
+    "amount": 1265.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 27.1,
+    "weight_to": 27.5,
+    "amount": 259000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 27.1,
+    "weight_to": 27.5,
+    "amount": 1287.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 27.6,
+    "weight_to": 28.0,
+    "amount": 263000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 27.6,
+    "weight_to": 28.0,
+    "amount": 1310.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 28.1,
+    "weight_to": 28.5,
+    "amount": 268000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 28.1,
+    "weight_to": 28.5,
+    "amount": 1332.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 28.6,
+    "weight_to": 29.0,
+    "amount": 272000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 28.6,
+    "weight_to": 29.0,
+    "amount": 1355.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 29.1,
+    "weight_to": 29.5,
+    "amount": 277000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 29.1,
+    "weight_to": 29.5,
+    "amount": 1377.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 29.6,
+    "weight_to": 30.0,
+    "amount": 281000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 29.6,
+    "weight_to": 30.0,
+    "amount": 1400.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 30.1,
+    "weight_to": 30.5,
+    "amount": 286000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 30.1,
+    "weight_to": 30.5,
+    "amount": 1422.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 30.6,
+    "weight_to": 31.0,
+    "amount": 290000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 30.6,
+    "weight_to": 31.0,
+    "amount": 1445.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 31.1,
+    "weight_to": 31.5,
+    "amount": 295000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 31.1,
+    "weight_to": 31.5,
+    "amount": 1467.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 31.6,
+    "weight_to": 32.0,
+    "amount": 300000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 31.6,
+    "weight_to": 32.0,
+    "amount": 1490.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 32.1,
+    "weight_to": 32.5,
+    "amount": 305000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 32.1,
+    "weight_to": 32.5,
+    "amount": 1512.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 32.6,
+    "weight_to": 33.0,
+    "amount": 309000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 32.6,
+    "weight_to": 33.0,
+    "amount": 1535.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 33.1,
+    "weight_to": 33.5,
+    "amount": 314000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 33.1,
+    "weight_to": 33.5,
+    "amount": 1557.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 33.6,
+    "weight_to": 34.0,
+    "amount": 318000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 33.6,
+    "weight_to": 34.0,
+    "amount": 1580.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 34.1,
+    "weight_to": 34.5,
+    "amount": 323000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 34.1,
+    "weight_to": 34.5,
+    "amount": 1602.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 34.6,
+    "weight_to": 35.0,
+    "amount": 327000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 34.6,
+    "weight_to": 35.0,
+    "amount": 1625.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 35.1,
+    "weight_to": 35.5,
+    "amount": 332000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 35.1,
+    "weight_to": 35.5,
+    "amount": 1647.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 35.6,
+    "weight_to": 36.0,
+    "amount": 336000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 35.6,
+    "weight_to": 36.0,
+    "amount": 1670.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 36.1,
+    "weight_to": 36.5,
+    "amount": 341000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 36.1,
+    "weight_to": 36.5,
+    "amount": 1692.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 36.6,
+    "weight_to": 37.0,
+    "amount": 345000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 36.6,
+    "weight_to": 37.0,
+    "amount": 1715.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 37.1,
+    "weight_to": 37.5,
+    "amount": 350000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 37.1,
+    "weight_to": 37.5,
+    "amount": 1737.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 37.6,
+    "weight_to": 38.0,
+    "amount": 354000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 37.6,
+    "weight_to": 38.0,
+    "amount": 1760.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 38.1,
+    "weight_to": 38.5,
+    "amount": 359000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 38.1,
+    "weight_to": 38.5,
+    "amount": 1782.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 38.6,
+    "weight_to": 39.0,
+    "amount": 363000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 38.6,
+    "weight_to": 39.0,
+    "amount": 1805.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 39.1,
+    "weight_to": 39.5,
+    "amount": 368000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 39.1,
+    "weight_to": 39.5,
+    "amount": 1827.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 39.6,
+    "weight_to": 40.0,
+    "amount": 372000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 39.6,
+    "weight_to": 40.0,
+    "amount": 1850.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 40.1,
+    "weight_to": 40.5,
+    "amount": 377000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 40.1,
+    "weight_to": 40.5,
+    "amount": 1872.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 40.6,
+    "weight_to": 41.0,
+    "amount": 381000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 40.6,
+    "weight_to": 41.0,
+    "amount": 1895.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 41.1,
+    "weight_to": 41.5,
+    "amount": 386000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 41.1,
+    "weight_to": 41.5,
+    "amount": 1917.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 41.6,
+    "weight_to": 42.0,
+    "amount": 390000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 41.6,
+    "weight_to": 42.0,
+    "amount": 1940.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 42.1,
+    "weight_to": 42.5,
+    "amount": 395000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 42.1,
+    "weight_to": 42.5,
+    "amount": 1962.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 42.6,
+    "weight_to": 43.0,
+    "amount": 399000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 42.6,
+    "weight_to": 43.0,
+    "amount": 1985.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 43.1,
+    "weight_to": 43.5,
+    "amount": 404000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 43.1,
+    "weight_to": 43.5,
+    "amount": 2007.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 43.6,
+    "weight_to": 44.0,
+    "amount": 408000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 43.6,
+    "weight_to": 44.0,
+    "amount": 2030.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 44.1,
+    "weight_to": 44.5,
+    "amount": 413000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 44.1,
+    "weight_to": 44.5,
+    "amount": 2052.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 44.6,
+    "weight_to": 45.0,
+    "amount": 417000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 44.6,
+    "weight_to": 45.0,
+    "amount": 2075.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 45.1,
+    "weight_to": 45.5,
+    "amount": 422000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 45.1,
+    "weight_to": 45.5,
+    "amount": 2097.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 45.6,
+    "weight_to": 46.0,
+    "amount": 426000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 45.6,
+    "weight_to": 46.0,
+    "amount": 2120.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 46.1,
+    "weight_to": 46.5,
+    "amount": 431000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 46.1,
+    "weight_to": 46.5,
+    "amount": 2142.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 46.6,
+    "weight_to": 47.0,
+    "amount": 435000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 46.6,
+    "weight_to": 47.0,
+    "amount": 2165.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 47.1,
+    "weight_to": 47.5,
+    "amount": 440000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 47.1,
+    "weight_to": 47.5,
+    "amount": 2187.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 47.6,
+    "weight_to": 48.0,
+    "amount": 444000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 47.6,
+    "weight_to": 48.0,
+    "amount": 2210.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 48.1,
+    "weight_to": 48.5,
+    "amount": 449000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 48.1,
+    "weight_to": 48.5,
+    "amount": 2232.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 48.6,
+    "weight_to": 49.0,
+    "amount": 453000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 48.6,
+    "weight_to": 49.0,
+    "amount": 2255.0,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 49.1,
+    "weight_to": 49.5,
+    "amount": 458000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 49.1,
+    "weight_to": 49.5,
+    "amount": 2277.5,
+    "currency": "CNY"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "collect",
+    "weight_from": 49.6,
+    "weight_to": 50.0,
+    "amount": 462000.0,
+    "currency": "KRW"
+  },
+  {
+    "transport_mode": "air",
+    "payment_type": "prepaid",
+    "weight_from": 49.6,
+    "weight_to": 50.0,
+    "amount": 2300.0,
+    "currency": "CNY"
+  }
+]

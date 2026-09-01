@@ -116,11 +116,14 @@ watch(searchInput, () => {
 })
 
 async function fetchPage(pageNum, append) {
-  const res = await inventoryListApi({
+  const params = {
     page: pageNum,
     page_size: 20,
-    search: searchQuery.value || undefined,
-  })
+  }
+  const search = searchQuery.value.trim()
+  if (search) params.search = search
+
+  const res = await inventoryListApi(params)
   const data = res.data || {}
   const rows = data.items || []
   const pagination = data.pagination || {}

@@ -5,25 +5,37 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 
 from apps.catalog.models import Customer, Product
-from apps.catalog.serializers import CustomerSerializer, ProductSerializer
+from apps.catalog.serializers import (
+    CustomerEndCustomersUpdateSerializer,
+    CustomerSerializer,
+    ProductSerializer,
+)
 from apps.common.pagination import StandardPagination
-from apps.common.permissions import IsAdminRole, IsNotCustomerRole
+from apps.common.permissions import IsAdminRole, IsNotCustomerRole, isCustomerRole
 from apps.common.response import fail, ok
 
 
 class CustomerViewSet(viewsets.ModelViewSet):
-    queryset = Customer.objects.all()
+    queryset = Customer.objects.prefetch_related("end_customers").all()
     serializer_class = CustomerSerializer
-    permission_classes = [IsAuthenticated, IsNotCustomerRole]
+    permission_classes = [IsAuthenticated]
     pagination_class = StandardPagination
 
     def get_permissions(self):
-        if self.action in ("create", "update", "partial_update", "destroy"):
+        if self.action in ("create", "destroy"):
             return [IsAuthenticated(), IsAdminRole()]
-        return super().get_permissions()
+        if self.action in ("update", "partial_update"):
+            return [IsAuthenticated()]
+        return [IsAuthenticated()]
 
     def get_queryset(self):
         qs = super().get_queryset()
+        user = self.request.user
+        if isCustomerRole(user):
+            if not user.customer_id:
+                return qs.none()
+            qs = qs.filter(pk=user.customer_id)
+
         search = (self.request.query_params.get("search") or "").strip()
         if search:
             qs = qs.filter(
@@ -55,6 +67,38 @@ class CustomerViewSet(viewsets.ModelViewSet):
     def update(self, request, *args, **kwargs):
         partial = kwargs.pop("partial", False)
         instance = self.get_object()
+        user = request.user
+
+        if isCustomerRole(user):
+            if not user.customer_id:
+                return fail(
+                    "CUSTOMER_NOT_BOUND",
+                    "当前账号未绑定客户，无法维护最终客户",
+                    request=request,
+                    status=403,
+                )
+            # Only end_customers; ignore other profile fields from payload
+            payload = {"end_customers": request.data.get("end_customers", [])}
+            serializer = CustomerEndCustomersUpdateSerializer(
+                instance, data=payload, partial=partial
+            )
+            serializer.is_valid(raise_exception=True)
+            serializer.save()
+            instance.refresh_from_db()
+            return ok(
+                CustomerSerializer(instance).data,
+                message="更新成功",
+                request=request,
+            )
+
+        if getattr(user, "role", None) != "admin":
+            return fail(
+                "PERMISSION_DENIED",
+                "无权限修改客户",
+                request=request,
+                status=403,
+            )
+
         serializer = self.get_serializer(instance, data=request.data, partial=partial)
         serializer.is_valid(raise_exception=True)
         serializer.save()

@@ -24,14 +24,50 @@ const i18n = createI18n({
   },
 })
 
+const TAB_BAR_ITEMS = [
+  {
+    index: 0,
+    textKey: 'tabBar.orders',
+    iconPath: 'static/tab/orders.png',
+    selectedIconPath: 'static/tab/orders-active.png',
+  },
+  {
+    index: 1,
+    textKey: 'tabBar.schedule',
+    iconPath: 'static/tab/schedule.png',
+    selectedIconPath: 'static/tab/schedule-active.png',
+  },
+  {
+    index: 2,
+    textKey: 'tabBar.inventory',
+    iconPath: 'static/tab/inventory.png',
+    selectedIconPath: 'static/tab/inventory-active.png',
+  },
+  {
+    index: 3,
+    textKey: 'tabBar.notifications',
+    iconPath: 'static/tab/notify.png',
+    selectedIconPath: 'static/tab/notify-active.png',
+  },
+  {
+    index: 4,
+    textKey: 'tabBar.profile',
+    iconPath: 'static/tab/profile.png',
+    selectedIconPath: 'static/tab/profile-active.png',
+  },
+]
+
 export function syncTabBarLocale() {
   try {
     const t = i18n.global.t
-    uni.setTabBarItem({ index: 0, text: t('tabBar.orders') })
-    uni.setTabBarItem({ index: 1, text: t('tabBar.schedule') })
-    uni.setTabBarItem({ index: 2, text: t('tabBar.inventory') })
-    uni.setTabBarItem({ index: 3, text: t('tabBar.notifications') })
-    uni.setTabBarItem({ index: 4, text: t('tabBar.profile') })
+    TAB_BAR_ITEMS.forEach((item) => {
+      uni.setTabBarItem({
+        index: item.index,
+        text: t(item.textKey),
+        iconPath: item.iconPath,
+        selectedIconPath: item.selectedIconPath,
+      })
+    })
   } catch (_) {
     /* ignore */
   }

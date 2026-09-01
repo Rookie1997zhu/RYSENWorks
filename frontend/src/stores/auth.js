@@ -26,6 +26,7 @@ export const useAuthStore = defineStore('auth', {
     isWarehouseRole: (s) => s.user?.role === 'warehouse',
     isProduction: (s) => s.user?.role === 'production',
     isCustomer: (s) => s.user?.role === 'customer',
+    canAccessCustomers: (s) => s.user?.role === 'admin' || s.user?.role === 'customer',
     canOperateInventory: (s) => ['warehouse', 'admin'].includes(s.user?.role),
     canViewInventory: (s) => Boolean(s.user?.role) && s.user?.role !== 'customer',
     canManageOrders: (s) => Boolean(s.user?.role) && s.user?.role !== 'customer',

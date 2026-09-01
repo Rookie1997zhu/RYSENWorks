@@ -31,6 +31,20 @@
 
     
 
+    <!-- 一键BOM：仅采购阶段 -->
+    <BomPanel
+      v-if="stage === 'purchase' && !auth.isCustomer"
+      :order-id="orderId"
+      @changed="emit('changed')"
+    />
+
+    <!-- 出货单：仅出货阶段 -->
+    <ShipmentPanel
+      v-if="stage === 'shipping' && !auth.isCustomer"
+      :order-id="orderId"
+      @changed="emit('changed')"
+    />
+
     <!-- 文件区：点击打开弹窗 -->
     <section v-if="canViewFiles" class="panel-inner files-entry-section">
       <button type="button" class="files-entry-btn" @click="filesDialogVisible = true">
@@ -135,6 +149,9 @@ import {
 } from '@/api'
 import SearchCapsule from '@/components/SearchCapsule.vue'
 import StageFileTree from '@/components/StageFileTree.vue'
+import ShipmentPanel from '@/components/ShipmentPanel.vue'
+import BomPanel from '@/components/BomPanel.vue'
+import { useAuthStore } from '@/stores/auth'
 
 const RichTextEditor = defineAsyncComponent(() => import('@/components/RichTextEditor.vue'))
 
@@ -150,6 +167,7 @@ const props = defineProps({
 const emit = defineEmits(['changed', 'image-updated'])
 
 const { t, locale } = useI18n()
+const auth = useAuthStore()
 const comments = ref([])
 const commentSearch = ref('')
 const commentSearchQuery = ref('')

@@ -1,21 +1,119 @@
 <template>
   <div class="page">
     <div class="header-row">
-      <h2 class="page-title">{{ t('customers.title') }}</h2>
-      <el-button type="primary" @click="openCreate">{{ t('customers.create') }}</el-button>
+      <div class="header-titles">
+        <h2 class="page-title">
+          {{ auth.isCustomer ? t('customers.myEndCustomers') : t('customers.title') }}
+        </h2>
+        <p v-if="auth.isCustomer && boundCompanyName" class="muted company-hint">
+          {{ t('customers.boundCompany', { name: boundCompanyName }) }}
+        </p>
+        <p v-else-if="auth.isCustomer && !loading && !boundCustomerId" class="muted company-hint">
+          {{ t('customers.notBound') }}
+        </p>
+      </div>
+      <div class="header-tools">
+        <SearchCapsule
+          v-model="listSearch"
+          :placeholder="auth.isCustomer ? t('customers.endCustomerSearchPlaceholder') : t('customers.searchPlaceholder')"
+          :button-label="t('common.search')"
+          @search="listSearchQuery = $event"
+        />
+        <el-button
+          v-if="auth.isAdmin"
+          type="primary"
+          @click="openCreate"
+        >
+          {{ t('customers.create') }}
+        </el-button>
+        <el-button
+          v-else-if="auth.isCustomer && boundCustomerId"
+          type="primary"
+          @click="openEndCustomerCreate"
+        >
+          {{ t('customers.addEndCustomer') }}
+        </el-button>
+      </div>
     </div>
+
     <div class="panel">
       <div class="table-scroll">
-        <el-table :data="customers" v-loading="loading">
+        <!-- 客户角色：最终客户表 -->
+        <el-table
+          v-if="auth.isCustomer"
+          :data="filteredEndCustomers"
+          v-loading="loading || saving"
+          row-key="_key"
+        >
+          <el-table-column prop="name" :label="t('customers.endCustomerName')" min-width="140" />
+          <el-table-column prop="address" :label="t('customers.endCustomerAddress')" min-width="160">
+            <template #default="{ row }">{{ row.address || '—' }}</template>
+          </el-table-column>
+          <el-table-column prop="postal_code" :label="t('customers.endCustomerPostalCode')" width="120">
+            <template #default="{ row }">{{ row.postal_code || '—' }}</template>
+          </el-table-column>
+          <el-table-column prop="phone" :label="t('customers.endCustomerPhone')" width="140">
+            <template #default="{ row }">{{ row.phone || '—' }}</template>
+          </el-table-column>
+          <el-table-column
+            v-if="boundCustomerId"
+            :label="t('common.actions')"
+            min-width="160"
+            fixed="right"
+          >
+            <template #default="{ row }">
+              <el-button size="small" @click="openEndCustomerEdit(row)">{{ t('common.edit') }}</el-button>
+              <el-button size="small" type="danger" @click="removePortalEndCustomer(row._key)">
+                {{ t('customers.removeEndCustomer') }}
+              </el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+
+        <!-- 管理员：客户表 + 展开最终客户 -->
+        <el-table
+          v-else
+          :data="filteredCustomers"
+          v-loading="loading"
+          row-key="id"
+        >
+          <el-table-column type="expand">
+            <template #default="{ row }">
+              <div class="expand-panel">
+                <p class="expand-title">{{ t('customers.endCustomers') }}</p>
+                <el-table
+                  v-if="row.end_customers?.length"
+                  :data="row.end_customers"
+                  size="small"
+                  class="expand-table"
+                >
+                  <el-table-column prop="name" :label="t('customers.endCustomerName')" min-width="140" />
+                  <el-table-column prop="address" :label="t('customers.endCustomerAddress')" min-width="160">
+                    <template #default="{ row: ec }">{{ ec.address || '—' }}</template>
+                  </el-table-column>
+                  <el-table-column prop="postal_code" :label="t('customers.endCustomerPostalCode')" width="110">
+                    <template #default="{ row: ec }">{{ ec.postal_code || '—' }}</template>
+                  </el-table-column>
+                  <el-table-column prop="phone" :label="t('customers.endCustomerPhone')" width="130">
+                    <template #default="{ row: ec }">{{ ec.phone || '—' }}</template>
+                  </el-table-column>
+                </el-table>
+                <p v-else class="muted expand-empty">{{ t('customers.endCustomerEmpty') }}</p>
+              </div>
+            </template>
+          </el-table-column>
           <el-table-column prop="name" :label="t('customers.name')" min-width="160" />
+          <el-table-column :label="t('customers.endCustomerCount')" width="110">
+            <template #default="{ row }">{{ row.end_customers?.length || 0 }}</template>
+          </el-table-column>
           <el-table-column prop="address" :label="t('customers.address')" min-width="180" />
           <el-table-column prop="postal_code" :label="t('customers.postalCode')" width="120" />
           <el-table-column prop="phone" :label="t('customers.phone')" width="140" />
           <el-table-column prop="contact" :label="t('customers.contact')" width="120" />
           <el-table-column :label="t('common.actions')" min-width="160" fixed="right">
             <template #default="{ row }">
-              <el-button size="small" @click="openEdit(row)">{{ t('customers.edit') }}</el-button>
-              <el-button size="small" type="danger" @click="removeCustomer(row)">{{ t('customers.delete') }}</el-button>
+              <el-button size="small" @click.stop="openEdit(row)">{{ t('customers.edit') }}</el-button>
+              <el-button size="small" type="danger" @click.stop="removeCustomer(row)">{{ t('customers.delete') }}</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -23,14 +121,53 @@
     </div>
 
     <el-dialog
+      v-if="auth.isAdmin"
       v-model="dialogVisible"
       :title="editingId ? t('customers.edit') : t('customers.create')"
       class="responsive-dialog"
-      width="520px"
+      width="560px"
     >
       <el-form class="responsive-form" label-width="100px">
         <el-form-item :label="t('customers.name')" required>
           <el-input v-model="form.name" />
+        </el-form-item>
+        <el-form-item :label="t('customers.endCustomers')">
+          <div class="end-customer-row">
+            <el-select
+              v-model="selectedEndCustomerKey"
+              clearable
+              filterable
+              style="flex: 1"
+              :placeholder="t('customers.endCustomerSelectHint')"
+              @change="onSelectEndCustomer"
+            >
+              <el-option
+                v-for="item in endCustomers"
+                :key="item._key"
+                :label="item.name"
+                :value="item._key"
+              />
+            </el-select>
+            <el-button type="primary" plain @click="openEndCustomerCreate">
+              {{ t('customers.addEndCustomer') }}
+            </el-button>
+          </div>
+          <ul v-if="endCustomers.length" class="end-customer-list">
+            <li v-for="item in endCustomers" :key="item._key">
+              <button type="button" class="end-customer-name" @click="openEndCustomerEdit(item)">
+                {{ item.name }}
+              </button>
+              <span class="muted end-customer-meta">{{ item.phone || item.address || '—' }}</span>
+              <el-button
+                size="small"
+                type="danger"
+                link
+                @click="removeEndCustomer(item._key)"
+              >
+                {{ t('customers.removeEndCustomer') }}
+              </el-button>
+            </li>
+          </ul>
         </el-form-item>
         <el-form-item :label="t('customers.address')">
           <el-input v-model="form.address" />
@@ -50,11 +187,38 @@
         <el-button type="primary" :loading="saving" @click="submitForm">{{ t('common.confirm') }}</el-button>
       </template>
     </el-dialog>
+
+    <el-dialog
+      v-model="endDialogVisible"
+      :title="editingEndKey ? t('customers.editEndCustomer') : t('customers.addEndCustomer')"
+      class="responsive-dialog"
+      width="480px"
+      append-to-body
+    >
+      <el-form class="responsive-form" label-width="100px">
+        <el-form-item :label="t('customers.endCustomerName')" required>
+          <el-input v-model="endForm.name" />
+        </el-form-item>
+        <el-form-item :label="t('customers.endCustomerAddress')">
+          <el-input v-model="endForm.address" />
+        </el-form-item>
+        <el-form-item :label="t('customers.endCustomerPostalCode')">
+          <el-input v-model="endForm.postal_code" />
+        </el-form-item>
+        <el-form-item :label="t('customers.endCustomerPhone')">
+          <el-input v-model="endForm.phone" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="endDialogVisible = false">{{ t('common.cancel') }}</el-button>
+        <el-button type="primary" :loading="saving" @click="submitEndCustomer">{{ t('common.confirm') }}</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
@@ -63,9 +227,14 @@ import {
   customerListApi,
   customerUpdateApi,
 } from '@/api'
+import SearchCapsule from '@/components/SearchCapsule.vue'
+import { useAuthStore } from '@/stores/auth'
 
 const { t } = useI18n()
+const auth = useAuthStore()
 const customers = ref([])
+const listSearch = ref('')
+const listSearchQuery = ref('')
 const loading = ref(false)
 const saving = ref(false)
 const dialogVisible = ref(false)
@@ -77,6 +246,21 @@ const form = reactive({
   phone: '',
   contact: '',
 })
+const endCustomers = ref([])
+const selectedEndCustomerKey = ref(null)
+let tempKeySeq = 0
+
+const endDialogVisible = ref(false)
+const editingEndKey = ref(null)
+const endForm = reactive({
+  name: '',
+  address: '',
+  postal_code: '',
+  phone: '',
+})
+
+const boundCustomerId = computed(() => customers.value[0]?.id || null)
+const boundCompanyName = computed(() => customers.value[0]?.name || '')
 
 function formatApiError(e) {
   if (!e) return 'error'
@@ -92,11 +276,76 @@ function formatApiError(e) {
   return e.message || 'error'
 }
 
+function nextTempKey() {
+  tempKeySeq += 1
+  return `tmp-${tempKeySeq}`
+}
+
+function mapEndCustomers(list) {
+  return (list || []).map((item) => ({
+    _key: item.id != null ? `id-${item.id}` : nextTempKey(),
+    id: item.id ?? null,
+    name: item.name || '',
+    address: item.address || '',
+    postal_code: item.postal_code || '',
+    phone: item.phone || '',
+  }))
+}
+
+function toEndCustomerPayload(list) {
+  return list.map((ec) => {
+    const item = {
+      name: ec.name.trim(),
+      address: (ec.address || '').trim(),
+      postal_code: (ec.postal_code || '').trim(),
+      phone: (ec.phone || '').trim(),
+    }
+    if (ec.id != null) item.id = ec.id
+    return item
+  })
+}
+
+const filteredCustomers = computed(() => {
+  const q = listSearchQuery.value.trim().toLowerCase()
+  if (!q) return customers.value
+  return customers.value.filter((c) => {
+    const name = (c.name || '').toLowerCase()
+    const contact = (c.contact || '').toLowerCase()
+    const phone = (c.phone || '').toLowerCase()
+    const address = (c.address || '').toLowerCase()
+    const endNames = (c.end_customers || [])
+      .map((ec) => (ec.name || '').toLowerCase())
+      .join(' ')
+    return (
+      name.includes(q)
+      || contact.includes(q)
+      || phone.includes(q)
+      || address.includes(q)
+      || endNames.includes(q)
+    )
+  })
+})
+
+const filteredEndCustomers = computed(() => {
+  const q = listSearchQuery.value.trim().toLowerCase()
+  if (!q) return endCustomers.value
+  return endCustomers.value.filter((ec) => {
+    const name = (ec.name || '').toLowerCase()
+    const phone = (ec.phone || '').toLowerCase()
+    const address = (ec.address || '').toLowerCase()
+    const postal = (ec.postal_code || '').toLowerCase()
+    return name.includes(q) || phone.includes(q) || address.includes(q) || postal.includes(q)
+  })
+})
+
 async function load() {
   loading.value = true
   try {
     const res = await customerListApi({ page_size: 100 })
     customers.value = res.data.items || res.data
+    if (auth.isCustomer) {
+      endCustomers.value = mapEndCustomers(customers.value[0]?.end_customers)
+    }
   } catch (e) {
     ElMessage.error(formatApiError(e))
   } finally {
@@ -110,6 +359,8 @@ function resetForm() {
   form.postal_code = ''
   form.phone = ''
   form.contact = ''
+  endCustomers.value = []
+  selectedEndCustomerKey.value = null
 }
 
 function openCreate() {
@@ -125,7 +376,135 @@ function openEdit(row) {
   form.postal_code = row.postal_code || ''
   form.phone = row.phone || ''
   form.contact = row.contact || ''
+  endCustomers.value = mapEndCustomers(row.end_customers)
+  selectedEndCustomerKey.value = null
   dialogVisible.value = true
+}
+
+function resetEndForm() {
+  endForm.name = ''
+  endForm.address = ''
+  endForm.postal_code = ''
+  endForm.phone = ''
+}
+
+function openEndCustomerCreate() {
+  editingEndKey.value = null
+  resetEndForm()
+  endDialogVisible.value = true
+}
+
+function openEndCustomerEdit(item) {
+  editingEndKey.value = item._key
+  endForm.name = item.name || ''
+  endForm.address = item.address || ''
+  endForm.postal_code = item.postal_code || ''
+  endForm.phone = item.phone || ''
+  selectedEndCustomerKey.value = item._key
+  endDialogVisible.value = true
+}
+
+function onSelectEndCustomer(key) {
+  if (!key) return
+  const item = endCustomers.value.find((ec) => ec._key === key)
+  if (item) openEndCustomerEdit(item)
+}
+
+async function savePortalEndCustomers(nextList) {
+  if (!boundCustomerId.value) {
+    ElMessage.warning(t('customers.notBound'))
+    return false
+  }
+  saving.value = true
+  try {
+    const res = await customerUpdateApi(boundCustomerId.value, {
+      end_customers: toEndCustomerPayload(nextList),
+    })
+    const updated = res.data
+    customers.value = [updated]
+    endCustomers.value = mapEndCustomers(updated.end_customers)
+    ElMessage.success('OK')
+    return true
+  } catch (e) {
+    ElMessage.error(formatApiError(e))
+    return false
+  } finally {
+    saving.value = false
+  }
+}
+
+async function submitEndCustomer() {
+  const name = endForm.name.trim()
+  if (!name) {
+    ElMessage.warning(t('customers.endCustomerNameRequired'))
+    return
+  }
+  const duplicate = endCustomers.value.some(
+    (ec) => ec.name.trim().toLowerCase() === name.toLowerCase() && ec._key !== editingEndKey.value,
+  )
+  if (duplicate) {
+    ElMessage.warning(t('customers.endCustomerDuplicate'))
+    return
+  }
+  const payload = {
+    name,
+    address: endForm.address.trim(),
+    postal_code: endForm.postal_code.trim(),
+    phone: endForm.phone.trim(),
+  }
+
+  if (auth.isCustomer) {
+    const next = [...endCustomers.value]
+    if (editingEndKey.value) {
+      const idx = next.findIndex((ec) => ec._key === editingEndKey.value)
+      if (idx >= 0) {
+        next[idx] = { ...next[idx], ...payload }
+      }
+    } else {
+      next.push({
+        _key: nextTempKey(),
+        id: null,
+        ...payload,
+      })
+    }
+    const ok = await savePortalEndCustomers(next)
+    if (ok) endDialogVisible.value = false
+    return
+  }
+
+  if (editingEndKey.value) {
+    const idx = endCustomers.value.findIndex((ec) => ec._key === editingEndKey.value)
+    if (idx >= 0) {
+      endCustomers.value[idx] = {
+        ...endCustomers.value[idx],
+        ...payload,
+      }
+    }
+  } else {
+    endCustomers.value.push({
+      _key: nextTempKey(),
+      id: null,
+      ...payload,
+    })
+  }
+  endDialogVisible.value = false
+}
+
+function removeEndCustomer(key) {
+  endCustomers.value = endCustomers.value.filter((ec) => ec._key !== key)
+  if (selectedEndCustomerKey.value === key) selectedEndCustomerKey.value = null
+}
+
+async function removePortalEndCustomer(key) {
+  const target = endCustomers.value.find((ec) => ec._key === key)
+  if (!target) return
+  try {
+    await ElMessageBox.confirm(target.name, t('customers.removeEndCustomer'))
+  } catch {
+    return
+  }
+  const next = endCustomers.value.filter((ec) => ec._key !== key)
+  await savePortalEndCustomers(next)
 }
 
 async function submitForm() {
@@ -139,6 +518,7 @@ async function submitForm() {
     postal_code: form.postal_code.trim(),
     phone: form.phone.trim(),
     contact: form.contact.trim(),
+    end_customers: toEndCustomerPayload(endCustomers.value),
   }
   saving.value = true
   try {
@@ -177,5 +557,93 @@ onMounted(load)
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.header-titles {
+  min-width: 0;
+}
+
+.company-hint {
+  margin: 4px 0 0;
+  font-size: 13px;
+}
+
+.header-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.header-tools :deep(.search-capsule) {
+  flex-shrink: 0;
+}
+
+.expand-panel {
+  padding: 8px 12px 12px 48px;
+  background: #f8fafc;
+}
+
+.expand-title {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--erp-ink, #111827);
+}
+
+.expand-table {
+  background: #fff;
+  border-radius: 8px;
+}
+
+.expand-empty {
+  margin: 0;
+  font-size: 13px;
+}
+
+.end-customer-row {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  align-items: center;
+}
+
+.end-customer-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  width: 100%;
+}
+
+.end-customer-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+
+.end-customer-name {
+  border: 0;
+  background: transparent;
+  color: var(--el-color-primary);
+  cursor: pointer;
+  padding: 0;
+  font: inherit;
+}
+
+.end-customer-meta {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.muted {
+  color: var(--el-text-color-secondary);
 }
 </style>

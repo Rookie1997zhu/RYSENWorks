@@ -16,6 +16,27 @@ class Customer(models.Model):
         return self.name
 
 
+class EndCustomer(models.Model):
+    customer = models.ForeignKey(Customer, on_delete=models.CASCADE, related_name="end_customers")
+    name = models.CharField(max_length=200)
+    address = models.CharField(max_length=500, blank=True, default="")
+    postal_code = models.CharField(max_length=20, blank=True, default="")
+    phone = models.CharField(max_length=50, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["customer", "name"],
+                name="uniq_end_customer_per_customer",
+            ),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
 class Product(models.Model):
     code = models.CharField(max_length=64, db_index=True)
     name = models.CharField(max_length=200)

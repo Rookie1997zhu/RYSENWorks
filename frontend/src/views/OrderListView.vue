@@ -2,7 +2,26 @@
   <div class="page">
     <div class="header-row">
       <h2 class="page-title">{{ t('order.list') }}</h2>
-      <el-button v-if="auth.canManageOrders" type="primary" @click="openCreate">{{ t('order.create') }}</el-button>
+      <div class="header-tools">
+        <el-select
+          v-model="listSortField"
+          clearable
+          class="sort-select"
+          :placeholder="t('order.sortBy')"
+          @change="onToolbarSortChange"
+        >
+          <el-option :label="t('order.sortOrderNo')" value="order_no" />
+          <el-option :label="t('order.sortCustomer')" value="customer" />
+          <el-option :label="t('order.sortDeliveryDate')" value="delivery_date" />
+        </el-select>
+        <SearchCapsule
+          v-model="listSearch"
+          :placeholder="t('common.search')"
+          :button-label="t('common.search')"
+          @search="listSearchQuery = $event"
+        />
+        <el-button v-if="auth.canManageOrders" type="primary" @click="openCreate">{{ t('order.create') }}</el-button>
+      </div>
     </div>
 
     <div ref="splitRef" class="split" :class="{ open: !!selectedOrderId, resizing: isResizing }" :style="splitStyle">
@@ -12,17 +31,32 @@
             <el-tab-pane :label="t('order.tabActive')" name="active" />
             <el-tab-pane :label="t('order.tabDone')" name="done" />
           </el-tabs>
-          <SearchCapsule
-            v-model="listSearch"
-            :placeholder="t('common.search')"
-            :button-label="t('common.search')"
-            @search="listSearchQuery = $event"
-          />
+          <div class="tabs-tools">
+            <el-button-group class="view-toggle">
+              <el-tooltip :content="t('order.viewList')" placement="top">
+                <el-button
+                  :type="listViewMode === 'table' ? 'primary' : 'default'"
+                  @click="setListViewMode('table')"
+                >
+                  <el-icon><List /></el-icon>
+                </el-button>
+              </el-tooltip>
+              <el-tooltip :content="t('order.viewCover')" placement="top">
+                <el-button
+                  :type="listViewMode === 'cover' ? 'primary' : 'default'"
+                  @click="setListViewMode('cover')"
+                >
+                  <el-icon><Grid /></el-icon>
+                </el-button>
+              </el-tooltip>
+            </el-button-group>
+          </div>
         </div>
-        <div class="table-scroll">
+        <div class="table-scroll" v-loading="loading">
           <el-table
+            v-if="listViewMode === 'table'"
+            ref="orderTableRef"
             :data="filteredOrders"
-            v-loading="loading"
             highlight-current-row
             :row-class-name="rowClassName"
             @row-click="selectOrder"
@@ -44,6 +78,21 @@
                 </span>
               </template>
             </el-table-column>
+            <el-table-column
+              prop="requirement"
+              sortable="custom"
+              :label="t('order.condition')"
+              min-width="120"
+              show-overflow-tooltip
+            >
+              <template #default="{ row }">{{ row.requirement || '—' }}</template>
+            </el-table-column>
+            <el-table-column prop="customer" sortable="custom" :label="t('order.orderingCustomer')" min-width="120">
+              <template #default="{ row }">{{ row.customer_detail?.name || '—' }}</template>
+            </el-table-column>
+            <el-table-column prop="end_customer" sortable="custom" :label="t('order.endCustomer')" min-width="120">
+              <template #default="{ row }">{{ row.end_customer_detail?.name || '—' }}</template>
+            </el-table-column>
             <el-table-column prop="name" sortable="custom" :label="t('order.name')" min-width="140">
               <template #default="{ row }">{{ row.name || row.order_no }}</template>
             </el-table-column>
@@ -53,9 +102,6 @@
               :label="t('order.deliveryDate')"
               width="120"
             />
-            <el-table-column prop="customer" sortable="custom" :label="t('order.customer')" min-width="120">
-              <template #default="{ row }">{{ row.customer_detail?.name }}</template>
-            </el-table-column>
             <el-table-column prop="current_stage" sortable="custom" :label="t('order.stage')" width="100">
               <template #default="{ row }">{{ t(`order.stages.${row.current_stage}`) }}</template>
             </el-table-column>
@@ -66,6 +112,49 @@
               </template>
             </el-table-column>
           </el-table>
+
+          <div v-else class="cover-grid">
+            <article
+              v-for="row in filteredOrders"
+              :key="row.id"
+              class="cover-card"
+              :class="{ selected: row.id === selectedOrderId }"
+              @click="selectOrder(row)"
+            >
+              <div class="cover-media">
+                <el-image
+                  v-if="row.cover_image_url"
+                  :src="row.cover_image_url"
+                  fit="cover"
+                  class="cover-img"
+                  lazy
+                />
+                <div v-else class="cover-placeholder">{{ t('order.noCover') }}</div>
+                <span v-if="(row.unread_count || 0) > 0" class="cover-unread">
+                  {{ row.unread_count > 99 ? '99+' : row.unread_count }}
+                </span>
+              </div>
+              <div class="cover-body">
+                <p class="cover-title" :title="`${row.order_no} ${row.name || ''}`">
+                  <strong>{{ row.order_no }}</strong>
+                  <span v-if="row.name"> · {{ row.name }}</span>
+                </p>
+                <p class="cover-meta muted">
+                  <span>{{ row.customer_detail?.name || '—' }}</span>
+                  <span v-if="row.end_customer_detail?.name">·</span>
+                  <span v-if="row.end_customer_detail?.name">{{ row.end_customer_detail.name }}</span>
+                  <span>·</span>
+                  <span>{{ row.delivery_date || '—' }}</span>
+                  <span>·</span>
+                  <span>{{ t(`order.stages.${row.current_stage}`) }}</span>
+                </p>
+                <div v-if="auth.isAdmin" class="cover-actions">
+                  <el-button size="small" @click.stop="openEdit(row)">{{ t('order.edit') }}</el-button>
+                  <el-button size="small" type="danger" @click.stop="removeOrder(row)">{{ t('order.delete') }}</el-button>
+                </div>
+              </div>
+            </article>
+          </div>
         </div>
       </div>
 
@@ -88,9 +177,9 @@
       </div>
     </div>
 
-    <el-dialog v-model="dialogVisible" :title="dialogTitle" class="responsive-dialog" width="480px">
+    <el-dialog v-model="dialogVisible" :title="dialogTitle" class="responsive-dialog" width="520px">
       <el-form class="responsive-form" label-width="100px">
-        <el-form-item :label="t('order.customer')">
+        <el-form-item :label="t('order.orderingCustomer')">
           <template v-if="editingId">
             <el-input :model-value="customerLabel" disabled />
           </template>
@@ -100,10 +189,37 @@
             filterable
             style="width: 100%"
             :placeholder="t('order.customerPlaceholder')"
+            @change="onOrderingCustomerChange"
           >
             <el-option v-for="c in customers" :key="c.id" :label="c.name" :value="c.id" />
           </el-select>
           <p v-if="!editingId && !customers.length" class="muted start-hint">{{ t('order.customerEmptyHint') }}</p>
+        </el-form-item>
+        <el-form-item :label="t('order.endCustomer')">
+          <el-select
+            v-model="form.end_customer"
+            filterable
+            clearable
+            style="width: 100%"
+            :placeholder="t('order.endCustomerPlaceholder')"
+            :disabled="!form.customer"
+          >
+            <el-option
+              v-for="ec in availableEndCustomers"
+              :key="ec.id"
+              :label="ec.name"
+              :value="ec.id"
+            />
+          </el-select>
+          <p
+            v-if="form.customer && !availableEndCustomers.length"
+            class="muted start-hint"
+          >
+            {{ t('order.endCustomerEmptyHint') }}
+          </p>
+        </el-form-item>
+        <el-form-item :label="t('order.requirement')">
+          <el-input v-model="form.requirement" type="textarea" :rows="2" />
         </el-form-item>
         <el-form-item v-if="editingId" :label="t('order.orderNo')">
           <el-input
@@ -143,6 +259,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch, nextTick } 
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { Grid, List } from '@element-plus/icons-vue'
 import {
   customerListApi,
   notificationReadOrderApi,
@@ -154,13 +271,62 @@ import {
 import { useAuthStore } from '@/stores/auth'
 import OrderDetailPanel from '@/components/OrderDetailPanel.vue'
 import SearchCapsule from '@/components/SearchCapsule.vue'
+import { extractFirstImageSrc } from '@/utils/orderCover'
 
 const SPLIT_RATIO_KEY = 'erp.orderSplitRatio'
+const VIEW_MODE_KEY = 'erp.orderListViewMode'
+const SORT_KEY = 'erp.orderListSort'
+const TOOLBAR_SORT_FIELDS = new Set(['order_no', 'customer', 'delivery_date'])
 const SPLIT_MIN = 0.28
 const SPLIT_MAX = 0.7
 const SPLIT_DEFAULT = 0.4
 const STAGE_SORT_ORDER = ['order', 'purchase', 'warehouse', 'production', 'shipping', 'done']
 const STAGE_SORT_INDEX = Object.fromEntries(STAGE_SORT_ORDER.map((stage, index) => [stage, index]))
+
+function loadViewMode() {
+  try {
+    const raw = localStorage.getItem(VIEW_MODE_KEY)
+    if (raw === 'cover' || raw === 'table') return raw
+  } catch {
+    /* ignore */
+  }
+  return 'table'
+}
+
+function defaultOrderForField(field) {
+  return field === 'delivery_date' ? 'descending' : 'ascending'
+}
+
+function loadSortPreference() {
+  try {
+    const raw = localStorage.getItem(SORT_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    const field = parsed?.field
+    const order = parsed?.order
+    if (!TOOLBAR_SORT_FIELDS.has(field)) return null
+    if (order !== 'ascending' && order !== 'descending') return null
+    return { field, order }
+  } catch {
+    return null
+  }
+}
+
+function saveSortPreference(field, order) {
+  if (!field || !order) {
+    try {
+      localStorage.removeItem(SORT_KEY)
+    } catch {
+      /* ignore */
+    }
+    return
+  }
+  try {
+    localStorage.setItem(SORT_KEY, JSON.stringify({ field, order }))
+  } catch {
+    /* ignore */
+  }
+}
 
 const { t, locale } = useI18n()
 const auth = useAuthStore()
@@ -171,8 +337,11 @@ const customers = ref([])
 const listTab = ref('active')
 const listSearch = ref('')
 const listSearchQuery = ref('')
+const listViewMode = ref(loadViewMode())
 const sortProp = ref('')
 const sortOrder = ref('')
+const listSortField = ref('')
+const orderTableRef = ref(null)
 const loading = ref(false)
 const saving = ref(false)
 const dialogVisible = ref(false)
@@ -187,10 +356,25 @@ const splitRatio = ref(loadSplitRatio())
 const detailPanelRef = ref(null)
 const form = reactive({
   customer: null,
+  end_customer: null,
+  requirement: '',
   order_no: '',
   name: '',
   delivery_date: '',
 })
+
+function setListViewMode(mode) {
+  if (mode !== 'table' && mode !== 'cover') return
+  listViewMode.value = mode
+  try {
+    localStorage.setItem(VIEW_MODE_KEY, mode)
+  } catch {
+    /* ignore */
+  }
+  if (mode === 'table') {
+    syncTableSortIndicator()
+  }
+}
 
 const dialogTitle = computed(() => (editingId.value ? t('order.edit') : t('order.create')))
 
@@ -200,6 +384,15 @@ const customerLabel = computed(() => {
   return found?.name || ''
 })
 
+const availableEndCustomers = computed(() => {
+  if (!form.customer) return []
+  const found = customers.value.find((c) => c.id === form.customer)
+  return found?.end_customers || []
+})
+
+function onOrderingCustomerChange() {
+  form.end_customer = null
+}
 function compareStrings(a, b) {
   const sa = (a ?? '').trim()
   const sb = (b ?? '').trim()
@@ -241,6 +434,12 @@ function sortOrders(rows) {
       case 'customer':
         cmp = compareCustomer(rowA, rowB)
         break
+      case 'requirement':
+        cmp = compareStrings(rowA.requirement, rowB.requirement)
+        break
+      case 'end_customer':
+        cmp = compareStrings(rowA.end_customer_detail?.name, rowB.end_customer_detail?.name)
+        break
       case 'current_stage':
         cmp = compareStage(rowA, rowB)
         break
@@ -251,9 +450,42 @@ function sortOrders(rows) {
   })
 }
 
+function syncTableSortIndicator() {
+  if (listViewMode.value !== 'table') return
+  nextTick(() => {
+    if (!sortProp.value || !sortOrder.value) {
+      orderTableRef.value?.clearSort()
+      return
+    }
+    orderTableRef.value?.sort(sortProp.value, sortOrder.value)
+  })
+}
+
+function applySort(prop, order, { persist = true, syncToolbar = true } = {}) {
+  sortProp.value = prop || ''
+  sortOrder.value = order || ''
+  if (syncToolbar) {
+    listSortField.value = prop && TOOLBAR_SORT_FIELDS.has(prop) ? prop : ''
+  }
+  if (persist) {
+    saveSortPreference(sortProp.value, sortOrder.value)
+  }
+  syncTableSortIndicator()
+}
+
+function onToolbarSortChange(field) {
+  if (!field) {
+    applySort('', '')
+    return
+  }
+  applySort(field, defaultOrderForField(field))
+}
+
 function onSortChange({ prop, order }) {
   sortProp.value = prop || ''
   sortOrder.value = order || ''
+  listSortField.value = prop && TOOLBAR_SORT_FIELDS.has(prop) && order ? prop : ''
+  saveSortPreference(sortProp.value, sortOrder.value)
 }
 
 const filteredOrders = computed(() => {
@@ -269,8 +501,17 @@ const filteredOrders = computed(() => {
       const orderNo = (o.order_no || '').toLowerCase()
       const name = (o.name || '').toLowerCase()
       const customer = (o.customer_detail?.name || '').toLowerCase()
+      const endCustomer = (o.end_customer_detail?.name || '').toLowerCase()
+      const requirement = (o.requirement || '').toLowerCase()
       const stage = t(`order.stages.${o.current_stage}`).toLowerCase()
-      return orderNo.includes(q) || name.includes(q) || customer.includes(q) || stage.includes(q)
+      return (
+        orderNo.includes(q)
+        || name.includes(q)
+        || customer.includes(q)
+        || endCustomer.includes(q)
+        || requirement.includes(q)
+        || stage.includes(q)
+      )
     })
   }
   return sortOrders(rows)
@@ -355,14 +596,17 @@ async function load() {
   }
 }
 
-async function ensureCustomersLoaded() {
-  if (auth.isCustomer || customers.value.length) return
+async function ensureCustomersLoaded(force = false) {
+  if (auth.isCustomer) return
+  if (!force && customers.value.length) return
   const res = await customerListApi({ page_size: 100 })
   customers.value = res.data.items || res.data
 }
 
 function resetForm() {
   form.customer = null
+  form.end_customer = null
+  form.requirement = ''
   form.order_no = ''
   form.name = ''
   form.delivery_date = ''
@@ -373,7 +617,7 @@ async function openCreate() {
   editingCustomerName.value = ''
   resetForm()
   try {
-    await ensureCustomersLoaded()
+    await ensureCustomersLoaded(true)
   } catch (e) {
     ElMessage.error(e?.message || 'error')
     return
@@ -381,13 +625,20 @@ async function openCreate() {
   dialogVisible.value = true
 }
 
-function openEdit(row) {
+async function openEdit(row) {
   editingId.value = row.id
   editingCustomerName.value = row.customer_detail?.name || ''
   form.customer = row.customer
+  form.end_customer = row.end_customer || null
+  form.requirement = row.requirement || ''
   form.order_no = row.order_no
   form.name = row.name || ''
   form.delivery_date = row.delivery_date
+  try {
+    await ensureCustomersLoaded(true)
+  } catch {
+    /* ignore: still allow edit with current end_customer id */
+  }
   dialogVisible.value = true
 }
 
@@ -424,7 +675,11 @@ async function onDetailChanged(payload) {
   if (payload?.order) {
     const idx = orders.value.findIndex((o) => o.id === payload.order.id)
     if (idx >= 0) {
-      orders.value[idx] = { ...orders.value[idx], ...payload.order }
+      const next = { ...orders.value[idx], ...payload.order }
+      if (Object.prototype.hasOwnProperty.call(payload.order, 'image_html')) {
+        next.cover_image_url = extractFirstImageSrc(payload.order.image_html || '')
+      }
+      orders.value[idx] = next
     }
   }
   if (payload?.refreshList) {
@@ -462,12 +717,16 @@ async function submitForm() {
         order_no: orderNo,
         name: form.name.trim(),
         delivery_date: form.delivery_date,
+        end_customer: form.end_customer || null,
+        requirement: (form.requirement || '').trim(),
       }
     : {
         customer: form.customer,
         order_no: orderNo,
         name: form.name.trim(),
         delivery_date: form.delivery_date,
+        end_customer: form.end_customer || null,
+        requirement: (form.requirement || '').trim(),
       }
   saving.value = true
   try {
@@ -521,9 +780,14 @@ watch(
 
 onMounted(async () => {
   window.addEventListener('resize', updateSplitHeight)
+  const savedSort = loadSortPreference()
+  if (savedSort) {
+    applySort(savedSort.field, savedSort.order, { persist: false })
+  }
   await load()
   applyQuerySelection()
   await nextTick()
+  syncTableSortIndicator()
   updateSplitHeight()
   if (selectedOrderId.value) {
     try {
@@ -548,6 +812,20 @@ onMounted(async () => {
   gap: 12px;
   margin-bottom: 8px;
   flex-wrap: wrap;
+}
+.header-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+.header-tools :deep(.search-capsule) {
+  flex-shrink: 0;
+}
+.sort-select {
+  width: 150px;
+  flex-shrink: 0;
 }
 .split {
   display: flex;
@@ -646,8 +924,112 @@ onMounted(async () => {
   margin-bottom: 8px;
   flex-wrap: wrap;
 }
+.tabs-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+.view-toggle :deep(.el-button) {
+  padding: 8px 10px;
+}
 .tabs-row .search-capsule {
   flex-shrink: 0;
+}
+.cover-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 14px;
+  padding: 4px 2px 12px;
+}
+.split.open .cover-grid {
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+}
+.cover-card {
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border: 1px solid var(--erp-border);
+  border-radius: 12px;
+  overflow: hidden;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+.cover-card:hover {
+  border-color: var(--erp-accent);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06);
+}
+.cover-card.selected {
+  border-color: var(--erp-accent);
+  background: #f0fdfa;
+}
+.cover-media {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  background: #f1f5f9;
+}
+.cover-img {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.cover-img :deep(img) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.cover-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  color: #94a3b8;
+  font-size: 13px;
+}
+.cover-unread {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #fff;
+  font-size: 11px;
+  line-height: 20px;
+  text-align: center;
+}
+.cover-body {
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cover-title {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--erp-ink);
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.cover-meta {
+  margin: 0;
+  font-size: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+.cover-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
 }
 .start-hint {
   margin: 6px 0 0;
@@ -660,7 +1042,6 @@ onMounted(async () => {
 .order-tabs :deep(.el-tabs__header) {
   margin-bottom: 0;
 }
-
 @media (max-width: 1024px) {
   .split {
     flex-direction: column;

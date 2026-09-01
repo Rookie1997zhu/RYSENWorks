@@ -67,7 +67,7 @@ const router = createRouter({
           path: 'customers',
           name: 'customers',
           component: () => import('@/views/CustomersView.vue'),
-          meta: { admin: true },
+          meta: { customersPage: true },
         },
       ],
     },
@@ -83,6 +83,9 @@ router.beforeEach((to) => {
     return { name: 'orders' }
   }
   if (to.meta.admin && !auth.isAdmin) {
+    return { name: 'orders' }
+  }
+  if (to.meta.customersPage && !auth.canAccessCustomers) {
     return { name: 'orders' }
   }
   if (to.meta.denyCustomer && auth.isCustomer) {

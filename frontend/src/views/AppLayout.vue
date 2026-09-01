@@ -12,7 +12,7 @@
           <span v-if="unread > 0" class="badge">{{ unread }}</span>
         </router-link>
         <router-link to="/help">{{ t('nav.help') }}</router-link>
-        <router-link v-if="auth.isAdmin" to="/customers">{{ t('nav.customers') }}</router-link>
+        <router-link v-if="auth.canAccessCustomers" to="/customers">{{ t('nav.customers') }}</router-link>
         <router-link v-if="auth.isAdmin" to="/users">{{ t('nav.users') }}</router-link>
       </nav>
 
@@ -41,7 +41,7 @@
           <span v-if="unread > 0" class="badge">{{ unread }}</span>
         </router-link>
         <router-link to="/help" @click="drawerOpen = false">{{ t('nav.help') }}</router-link>
-        <router-link v-if="auth.isAdmin" to="/customers" @click="drawerOpen = false">{{ t('nav.customers') }}</router-link>
+        <router-link v-if="auth.canAccessCustomers" to="/customers" @click="drawerOpen = false">{{ t('nav.customers') }}</router-link>
         <router-link v-if="auth.isAdmin" to="/users" @click="drawerOpen = false">{{ t('nav.users') }}</router-link>
       </nav>
       <div class="drawer-user">

@@ -274,3 +274,57 @@ export function stageFolderArchiveIssueApi(orderId, stage, folderId) {
   const folderPart = folderId == null ? 'root' : String(folderId)
   return http.post(`/orders/${orderId}/stages/${stage}/folders/${folderPart}/archive-issue/`)
 }
+
+export function shipmentListApi(orderId) {
+  return http.get(`/orders/${orderId}/shipments/`)
+}
+
+export function shipmentCreateApi(orderId, payload) {
+  return http.post(`/orders/${orderId}/shipments/`, payload)
+}
+
+export function shipmentUpdateApi(id, payload) {
+  return http.patch(`/logistics/shipments/${id}/`, payload)
+}
+
+export function shipmentDeleteApi(id) {
+  return http.delete(`/logistics/shipments/${id}/`)
+}
+
+export function shipmentCalculateFreightApi(id, payload) {
+  return http.post(`/logistics/shipments/${id}/calculate-freight/`, payload)
+}
+
+export function shipmentGenerateDocumentsApi(id) {
+  return http.post(`/logistics/shipments/${id}/generate-documents/`)
+}
+
+export function freightRateListApi(params) {
+  return http.get('/logistics/freight-rates/', { params })
+}
+
+export function bomListApi(orderId) {
+  return http.get(`/orders/${orderId}/boms/`)
+}
+
+export function bomCreateApi(orderId, payload) {
+  return http.post(`/orders/${orderId}/boms/`, payload)
+}
+
+export function bomUpdateApi(id, payload) {
+  return http.patch(`/boms/${id}/`, payload)
+}
+
+export function bomDeleteApi(id) {
+  return http.delete(`/boms/${id}/`)
+}
+
+export function bomUploadImageApi(id, file) {
+  const form = new FormData()
+  form.append('file', file)
+  return http.post(`/boms/${id}/images/`, form, uploadRequestConfig())
+}
+
+export function bomGenerateDocumentApi(id) {
+  return http.post(`/boms/${id}/generate-document/`)
+}
