@@ -1,155 +1,224 @@
-"""Build bom_template.xlsx (14 columns with dedicated image column).
+"""Derive bom_template.xlsx from the customer's original Part List workbook.
 
-Run: python -m apps.boms._build_bom_template
+The source workbook carries a custom theme (its greens, blacks and the "mc"
+highlight are theme/indexed colours), so rebuilding the sheet from a blank
+workbook can never reproduce the exact palette. Instead we open the original,
+strip its content, and keep the styling intact.
+
+Transform applied to sheet "01 SYSTEM ASS'Y":
+  - drop the other sheets and every embedded picture
+  - delete all item rows except two, kept as style prototypes the document
+    builder clones per BOM line: one section header row and one item row
+  - insert a "图片" column at C so pictures no longer overlap the description
+  - blank out the sample values, leaving placeholders for the header block
+
+Run (source path required, the 4MB original is not checked in):
+    python -m apps.boms._build_bom_template "<path to original .xlsx>"
 """
 from __future__ import annotations
 
+import sys
+from copy import copy
 from pathlib import Path
 
-from openpyxl import Workbook
-from openpyxl.styles import Alignment, Border, Font, Side
-from openpyxl.utils import get_column_letter
-
+import openpyxl
+from openpyxl.styles import Alignment, PatternFill
+from openpyxl.utils import column_index_from_string, get_column_letter
+from openpyxl.utils.cell import range_boundaries
 
 OUT = Path(__file__).resolve().parent / "templates" / "xlsx" / "bom_template.xlsx"
 
-HEADERS = [
-    ("A", "NO"),
-    ("B", "品名\n(Part)"),
-    ("C", "图片"),
-    ("D", "规格/演变\n(Description)"),
-    ("E", "交货期材料\n(DWG, Specitication)"),
-    ("F", "Ref. No"),
-    ("G", "数量"),
-    ("H", "单价(Unit)"),
-    ("I", "单价总和\n(Total)"),
-    ("J", "내용"),
-    ("K", "Vendor 1"),
-    ("L", "Person In \nCharge"),
-    ("M", "Tel"),
-    ("N", "注"),
-]
-
-COL_WIDTHS = {
-    "A": 6,
-    "B": 18,
-    "C": 16,
-    "D": 36,
-    "E": 18,
-    "F": 12,
-    "G": 8,
-    "H": 12,
-    "I": 12,
-    "J": 10,
-    "K": 18,
-    "L": 12,
-    "M": 14,
-    "N": 12,
-}
-
-THIN = Border(
-    left=Side(style="thin"),
-    right=Side(style="thin"),
-    top=Side(style="thin"),
-    bottom=Side(style="thin"),
+SOURCE_SHEET = "01 SYSTEM ASS'Y"
+DEFAULT_SOURCE = Path.home() / "Desktop" / (
+    "SELFME(BLANK) UV TOOTH STERILIZATION CASE PART LIST v2.3M(FINAL)-260817.xlsx"
 )
 
+# Row map of the original sheet.
+SRC_FIRST_ITEM_ROW = 5  # two pre-amble rows, then groups and items through 29
+SRC_GROUP_ROW = 7  # the "Packing" section header row
+SRC_ITEM_ROW = 8  # a plain item row
+SRC_LAST_ITEM_ROW = 29
 
-def build():
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    wb = Workbook()
-    ws = wb.active
+# Column inserted for item pictures (1-based, becomes column C).
+IMAGE_COL = 3
+IMAGE_COL_WIDTH = 16.0
+
+GROUP_PROTO_ROW = 5
+ITEM_PROTO_ROW = 6
+GROUP_ROW_HEIGHT = 25.75
+ITEM_ROW_HEIGHT = 30.65
+TITLE_PLACEHOLDER = "{TITLE}"
+# Indexed greens vanish on merge partners in some Excel/WPS builds; pin RGB.
+HEADER_GREEN = PatternFill("solid", fgColor="FF92D050")
+
+
+def _shiftRange(ref: str) -> str:
+    """Shift a merged range one column right for columns at/after IMAGE_COL."""
+    start_col, start_row, end_col, end_row = range_boundaries(ref)
+    if start_col >= IMAGE_COL:
+        start_col += 1
+    if end_col >= IMAGE_COL:
+        end_col += 1
+    return (
+        f"{get_column_letter(start_col)}{start_row}:"
+        f"{get_column_letter(end_col)}{end_row}"
+    )
+
+
+def _stripSheets(wb):
+    for name in list(wb.sheetnames):
+        if name != SOURCE_SHEET:
+            del wb[name]
+    ws = wb[SOURCE_SHEET]
     ws.title = "BOM"
+    ws._images = []
+    # Original workbook pointed firstSheet/activeTab at the middle sheet; after
+    # deleting the others those indexes are out of range and Excel prompts repair.
+    try:
+        wb.active = ws
+        if wb.views:
+            wb.views[0].firstSheet = 0
+            wb.views[0].activeTab = 0
+    except Exception:
+        pass
+    return ws
 
-    ws.merge_cells("A1:N1")
-    ws["A1"] = "{TITLE}"
-    ws["A1"].font = Font(bold=True, size=14)
-    ws["A1"].alignment = Alignment(horizontal="center", vertical="center")
-    ws.row_dimensions[1].height = 28
 
-    ws.merge_cells("A2:G2")
-    ws["A2"] = "※ 产品变更 Code  (A: 企业制定     B: 企业可能变更     C: 讨论后可能变更)"
-    ws["H2"] = "{VERSION}"
-    ws["I2"] = "{DOC_DATE}"
-    ws["N2"] = "{AUTHOR}"
-    ws.row_dimensions[2].height = 22
+def _reduceToPrototypeRows(ws):
+    """Keep one section-header row and one item row as style prototypes."""
+    for ref in [str(r) for r in ws.merged_cells.ranges]:
+        top = range_boundaries(ref)[1]
+        if top >= SRC_FIRST_ITEM_ROW:
+            ws.unmerge_cells(ref)
 
-    # Header rows 3-4: China spans H3:I3, sub-headers in H4/I4
-    for col, label in HEADERS:
-        cell = ws[f"{col}3"]
-        cell.value = label
-        cell.alignment = Alignment(wrap_text=True, horizontal="center", vertical="center")
-        cell.font = Font(bold=True, size=9)
-        cell.border = THIN
-        ws[f"{col}4"].border = THIN
+    ws.delete_rows(SRC_ITEM_ROW + 1, SRC_LAST_ITEM_ROW - SRC_ITEM_ROW)
+    ws.delete_rows(SRC_FIRST_ITEM_ROW, SRC_GROUP_ROW - SRC_FIRST_ITEM_ROW)
 
-    ws.merge_cells("H3:I3")
-    ws["H3"] = "China"
+    for row in (GROUP_PROTO_ROW, ITEM_PROTO_ROW):
+        for cell in ws[row]:
+            cell.value = None
+
+
+def _insertImageColumn(ws):
+    widths = {
+        key: dim.width for key, dim in ws.column_dimensions.items() if dim.width
+    }
+    # Unmerge first: insert_cols leaves the placeholder cells of a merged range
+    # out of sync, and unmerge_cells would then fail on the missing coordinates.
+    merges = [str(r) for r in ws.merged_cells.ranges]
+    for ref in merges:
+        ws.unmerge_cells(ref)
+
+    ws.insert_cols(IMAGE_COL)
+
+    for ref in merges:
+        ws.merge_cells(_shiftRange(ref))
+    ws.merge_cells(
+        start_row=3, start_column=IMAGE_COL, end_row=4, end_column=IMAGE_COL
+    )
+
+    for key in list(ws.column_dimensions.keys()):
+        del ws.column_dimensions[key]
+    for key, width in widths.items():
+        idx = column_index_from_string(key)
+        target = idx + 1 if idx >= IMAGE_COL else idx
+        ws.column_dimensions[get_column_letter(target)].width = width
+    ws.column_dimensions[get_column_letter(IMAGE_COL)].width = IMAGE_COL_WIDTH
+
+    # The inserted column starts unstyled; borrow 品名's style row by row.
+    src_col = IMAGE_COL - 1
+    for row in range(1, ws.max_row + 1):
+        ws.cell(row, IMAGE_COL)._style = copy(ws.cell(row, src_col)._style)
+
+    # 规格 was the tail of the section name's merged range in the source, so
+    # unmerging left it bare. The builder re-merges 品名..规格 per section row;
+    # give both cells the band style so the row stays solid regardless.
+    band = ws.cell(GROUP_PROTO_ROW, 2)._style
+    for col in (IMAGE_COL, IMAGE_COL + 1):
+        ws.cell(GROUP_PROTO_ROW, col)._style = copy(band)
+
+
+def _fixRowHeights(ws):
+    """delete_rows leaves row_dimensions on their original indexes."""
+    for row in list(ws.row_dimensions.keys()):
+        del ws.row_dimensions[row]
+    ws.row_dimensions[1].height = 42.5
+    ws.row_dimensions[2].height = 23.0
+    ws.row_dimensions[4].height = 32.0
+    ws.row_dimensions[GROUP_PROTO_ROW].height = GROUP_ROW_HEIGHT
+    ws.row_dimensions[ITEM_PROTO_ROW].height = ITEM_ROW_HEIGHT
+
+
+def _paintMergePartners(ws):
+    """Restyle header merges with solid RGB green; keep H3/I3 unmerged to avoid white gaps."""
+    header_merges = [
+        str(r) for r in ws.merged_cells.ranges
+        if range_boundaries(str(r))[1] >= 3 and range_boundaries(str(r))[3] <= 4
+    ]
+    for ref in header_merges:
+        ws.unmerge_cells(ref)
+
+    for row in (3, 4):
+        for col in range(1, 15):
+            cell = ws.cell(row, col)
+            cell.fill = HEADER_GREEN
+            cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+            if ws.cell(3, 2).border:
+                cell.border = copy(ws.cell(3, 2).border)
+
+    for ref in header_merges:
+        if ref.upper() == "H3:I3":
+            continue
+        ws.merge_cells(ref)
+    ws["H3"].value = "China"
+    ws["I3"].value = None
     ws["H3"].alignment = Alignment(horizontal="center", vertical="center")
-    ws["H3"].font = Font(bold=True, size=9)
-    ws["H4"] = "单价(Unit)"
-    ws["I4"] = "单价总和\n(Total)"
-    for col in ("H", "I"):
-        ws[f"{col}4"].alignment = Alignment(wrap_text=True, horizontal="center", vertical="center")
-        ws[f"{col}4"].font = Font(bold=True, size=8)
-        ws[f"{col}4"].border = THIN
+    ws["I3"].alignment = Alignment(horizontal="center", vertical="center")
 
-    # Restore A-G / J-N labels spanning 3-4 where China is only H-I
-    for col in list("ABCDEFG") + list("JKLMN"):
-        ws.merge_cells(f"{col}3:{col}4")
 
-    ws.row_dimensions[3].height = 20
-    ws.row_dimensions[4].height = 28
+def _writeHeaderAndSummary(ws):
+    ws.cell(3, IMAGE_COL).value = "图片"
+    for row in (3, 4):
+        cell = ws.cell(row, IMAGE_COL)
+        cell.fill = HEADER_GREEN
+        cell.font = copy(ws.cell(3, 2).font)
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+        cell.border = copy(ws.cell(3, 2).border)
 
-    # Sample data row 5
-    ws["A5"] = 1
-    ws["B5"] = ""
-    ws["D5"] = ""
-    ws["G5"] = 0
-    ws["H5"] = 0
-    ws["I5"] = "=G5*H5"
-    for col_idx in range(1, 15):
-        ws.cell(5, col_idx).border = THIN
-        ws.cell(5, col_idx).alignment = Alignment(wrap_text=True, vertical="center")
-    ws.row_dimensions[5].height = 60
+    ws["A1"] = TITLE_PLACEHOLDER
+    for coord in ("J2", "K2", "M2"):
+        ws[coord].value = None
+    ws["K2"].number_format = "General"
 
-    # Summary block starting at row 7 (row 6 blank spacer)
-    # After dynamic insert, builder will relocate these.
-    ws["H7"] = "mc"
-    ws["I7"] = "=SUM(I5:I5)"
-    ws["J7"] = "▶ K Price"
-    ws["K7"] = ""
+    last = ITEM_PROTO_ROW
+    ws[f"I{last}"] = f"=G{last}*H{last}"
 
-    ws["H9"] = "Sale Price"
-    ws["I9"] = 0
-    ws["J9"] = "▶ K Price"
-    ws["K9"] = ""
+    mc_row = last + 2
+    ws[f"I{mc_row}"] = f"=SUM(I{GROUP_PROTO_ROW}:I{last})"
+    ws[f"I{last + 4}"] = None  # Sale Price, filled per BOM
+    ws[f"I{last + 5}"] = f"=I{last + 4}-I{mc_row}"
+    ws[f"I{last + 6}"] = None  # Q'ty
+    ws[f"I{last + 8}"] = f"=I{last + 5}*I{last + 6}"
 
-    ws["H10"] = "Unit benefit"
-    ws["I10"] = ""
-    ws["J10"] = "▶ K Price"
-    ws["K10"] = ""
+    _paintMergePartners(ws)
 
-    ws["H11"] = "Q'ty"
-    ws["I11"] = 0
-    ws["J11"] = "Exchange"
-    ws["K11"] = 0
 
-    ws["J12"] = "Magin Rate"
-    ws["K12"] = ""
+def build(source: Path):
+    if not source.is_file():
+        raise SystemExit(f"Source workbook not found: {source}")
+    OUT.parent.mkdir(parents=True, exist_ok=True)
 
-    ws["H13"] = "Total Benefit"
-    ws["I13"] = ""
-    ws["J13"] = "▶ K Price"
-    ws["K13"] = ""
+    wb = openpyxl.load_workbook(source)
+    ws = _stripSheets(wb)
+    _reduceToPrototypeRows(ws)
+    _insertImageColumn(ws)
+    _fixRowHeights(ws)
+    _writeHeaderAndSummary(ws)
 
-    for col, width in COL_WIDTHS.items():
-        ws.column_dimensions[col].width = width
-
-    ws.print_title_rows = "1:4"
     wb.save(OUT)
-    print(f"Wrote {OUT}")
+    print(f"Wrote {OUT} ({OUT.stat().st_size} bytes)")
 
 
 if __name__ == "__main__":
-    build()
+    src = Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT_SOURCE
+    build(src)
