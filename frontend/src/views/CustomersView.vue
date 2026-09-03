@@ -102,7 +102,9 @@
               </div>
             </template>
           </el-table-column>
-          <el-table-column prop="name" :label="t('customers.name')" min-width="160" />
+          <el-table-column :label="t('customers.name')" min-width="200">
+            <template #default="{ row }">{{ row.display_name || row.name }}</template>
+          </el-table-column>
           <el-table-column :label="t('customers.endCustomerCount')" width="110">
             <template #default="{ row }">{{ row.end_customers?.length || 0 }}</template>
           </el-table-column>
@@ -128,8 +130,11 @@
       width="560px"
     >
       <el-form class="responsive-form" label-width="100px">
-        <el-form-item :label="t('customers.name')" required>
-          <el-input v-model="form.name" />
+        <el-form-item :label="t('customers.nameKo')">
+          <el-input v-model="form.name_ko" :placeholder="t('customers.nameKoHint')" />
+        </el-form-item>
+        <el-form-item :label="t('customers.nameEn')">
+          <el-input v-model="form.name_en" :placeholder="t('customers.nameEnHint')" />
         </el-form-item>
         <el-form-item :label="t('customers.endCustomers')">
           <div class="end-customer-row">
@@ -240,7 +245,8 @@ const saving = ref(false)
 const dialogVisible = ref(false)
 const editingId = ref(null)
 const form = reactive({
-  name: '',
+  name_ko: '',
+  name_en: '',
   address: '',
   postal_code: '',
   phone: '',
@@ -260,7 +266,10 @@ const endForm = reactive({
 })
 
 const boundCustomerId = computed(() => customers.value[0]?.id || null)
-const boundCompanyName = computed(() => customers.value[0]?.name || '')
+const boundCompanyName = computed(() => {
+  const c = customers.value[0]
+  return c?.display_name || c?.name || ''
+})
 
 function formatApiError(e) {
   if (!e) return 'error'
@@ -310,6 +319,8 @@ const filteredCustomers = computed(() => {
   if (!q) return customers.value
   return customers.value.filter((c) => {
     const name = (c.name || '').toLowerCase()
+    const nameKo = (c.name_ko || '').toLowerCase()
+    const nameEn = (c.name_en || '').toLowerCase()
     const contact = (c.contact || '').toLowerCase()
     const phone = (c.phone || '').toLowerCase()
     const address = (c.address || '').toLowerCase()
@@ -318,6 +329,8 @@ const filteredCustomers = computed(() => {
       .join(' ')
     return (
       name.includes(q)
+      || nameKo.includes(q)
+      || nameEn.includes(q)
       || contact.includes(q)
       || phone.includes(q)
       || address.includes(q)
@@ -354,7 +367,8 @@ async function load() {
 }
 
 function resetForm() {
-  form.name = ''
+  form.name_ko = ''
+  form.name_en = ''
   form.address = ''
   form.postal_code = ''
   form.phone = ''
@@ -371,7 +385,8 @@ function openCreate() {
 
 function openEdit(row) {
   editingId.value = row.id
-  form.name = row.name || ''
+  form.name_ko = row.name_ko || ''
+  form.name_en = row.name_en || ''
   form.address = row.address || ''
   form.postal_code = row.postal_code || ''
   form.phone = row.phone || ''
@@ -508,12 +523,15 @@ async function removePortalEndCustomer(key) {
 }
 
 async function submitForm() {
-  if (!form.name.trim()) {
-    ElMessage.warning(t('customers.nameRequired'))
+  const nameKo = form.name_ko.trim()
+  const nameEn = form.name_en.trim()
+  if (!nameKo && !nameEn) {
+    ElMessage.warning(t('customers.nameBilingualRequired'))
     return
   }
   const payload = {
-    name: form.name.trim(),
+    name_ko: nameKo,
+    name_en: nameEn,
     address: form.address.trim(),
     postal_code: form.postal_code.trim(),
     phone: form.phone.trim(),
@@ -539,7 +557,7 @@ async function submitForm() {
 
 async function removeCustomer(row) {
   try {
-    await ElMessageBox.confirm(row.name, t('customers.delete'))
+    await ElMessageBox.confirm(row.display_name || row.name, t('customers.delete'))
     await customerDeleteApi(row.id)
     await load()
   } catch (e) {

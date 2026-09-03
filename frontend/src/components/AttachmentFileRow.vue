@@ -270,12 +270,12 @@ async function onDownload() {
 .preview-image {
   display: block;
   max-width: 100%;
-  max-height: 70vh;
+  max-height: calc(92vh - 140px);
   margin: 0 auto;
 }
 .preview-iframe {
   width: 100%;
-  height: 70vh;
+  height: calc(92vh - 140px);
   border: none;
   border-radius: 8px;
   background: #f8fafc;
@@ -294,7 +294,7 @@ async function onDownload() {
   margin-top: 8px;
 }
 .preview-document {
-  max-height: 70vh;
+  max-height: calc(92vh - 140px);
   overflow: auto;
   padding: 4px;
   line-height: 1.6;

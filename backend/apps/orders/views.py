@@ -6,7 +6,7 @@ import uuid
 from django.conf import settings
 from django.core.files.storage import default_storage
 from django.db import transaction
-from django.db.models import Count, F, IntegerField, OuterRef, Q, Value
+from django.db.models import Count, Exists, F, IntegerField, OuterRef, Q, Value
 from django.db.models.functions import Coalesce, TruncDate
 from django.http import Http404
 from django.shortcuts import get_object_or_404
@@ -35,8 +35,13 @@ from apps.common.permissions import (
     isCustomerRole,
 )
 from apps.common.response import fail, ok
+from apps.common.html_sanitize import strip_html_to_text
 from apps.notifications.models import Notification
-from apps.notifications.services import create_notification
+from apps.notifications.services import (
+    create_mention_notifications,
+    create_notification,
+    create_reply_notification,
+)
 from apps.orders.access import getOrderForUser
 from apps.orders.models import Order, StageAttachment, StageComment, StageFolder
 from apps.orders.rich_media_urls import resignRichMediaHtml
@@ -129,21 +134,34 @@ class OrderViewSet(viewsets.ModelViewSet):
         qs = super().get_queryset()
         user = self.request.user
         if user.is_authenticated:
-            unread_subquery = (
+            unread_base = (
                 Notification.objects.filter(order_id=OuterRef("pk"))
+                .filter(Q(recipient__isnull=True) | Q(recipient_id=user.id))
                 .exclude(actor_id=user.id)
                 .exclude(reads__user=user)
-                .order_by()
+            )
+            unread_subquery = (
+                unread_base.order_by()
                 .values("order_id")
                 .annotate(cnt=Count("id"))
                 .values("cnt")[:1]
+            )
+            mention_exists = unread_base.filter(
+                event_type=Notification.EventType.MENTION,
+                recipient_id=user.id,
+            )
+            reply_exists = unread_base.filter(
+                event_type=Notification.EventType.REPLY,
+                recipient_id=user.id,
             )
             qs = qs.annotate(
                 _unread_count=Coalesce(
                     unread_subquery,
                     Value(0),
                     output_field=IntegerField(),
-                )
+                ),
+                _has_unread_mention=Exists(mention_exists),
+                _has_unread_reply=Exists(reply_exists),
             )
 
         search = (self.request.query_params.get("search") or "").strip()
@@ -374,12 +392,68 @@ def _save_rich_upload(request, order_id, upload):
     return relative
 
 
+def _comment_list_queryset(order, stage=None):
+    qs = order.comments.select_related("author", "parent", "parent__author").prefetch_related(
+        "mentioned_users"
+    )
+    if stage is not None:
+        qs = qs.filter(stage=stage)
+    return qs
+
+
+def _comment_notification_summary(content, max_len=80):
+    text = strip_html_to_text(content or "")
+    if not text:
+        return "留言"
+    if len(text) > max_len:
+        return text[:max_len] + "…"
+    return text
+
+
+def _emit_comment_notifications(*, order, stage, actor, comment):
+    parent = comment.parent
+    if parent is not None:
+        create_reply_notification(
+            order=order,
+            stage=stage,
+            actor=actor,
+            comment=comment,
+            parent_author=parent.author,
+        )
+        exclude_ids = [parent.author_id] if parent.author_id else []
+        create_mention_notifications(
+            order=order,
+            stage=stage,
+            actor=actor,
+            comment=comment,
+            mentioned_users=comment.mentioned_users.all(),
+            exclude_user_ids=exclude_ids,
+        )
+        return
+
+    create_notification(
+        order=order,
+        stage=stage,
+        event_type="comment",
+        actor=actor,
+        summary=_comment_notification_summary(comment.content),
+        comment=comment,
+    )
+    create_mention_notifications(
+        order=order,
+        stage=stage,
+        actor=actor,
+        comment=comment,
+        mentioned_users=comment.mentioned_users.all(),
+    )
+
+
 class OrderCommentListCreateView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, order_id):
         order = getOrderForUser(request.user, order_id)
-        qs = order.comments.select_related("author").all()
+        qs = _comment_list_queryset(order)
         return ok(
             StageCommentSerializer(qs, many=True, context={"request": request}).data,
             request=request,
@@ -393,18 +467,12 @@ class OrderCommentListCreateView(APIView):
             return fail("VALIDATION_ERROR", "无效阶段", request=request)
         serializer = StageCommentSerializer(
             data={**request.data, "stage": stage},
-            context={"request": request},
+            context={"request": request, "order": order},
         )
         serializer.is_valid(raise_exception=True)
         comment = serializer.save(order=order, author=request.user, stage=stage)
-        create_notification(
-            order=order,
-            stage=stage,
-            event_type="comment",
-            actor=request.user,
-            summary=(comment.content[:80] + ("…" if len(comment.content) > 80 else "")),
-            comment=comment,
-        )
+        _emit_comment_notifications(order=order, stage=stage, actor=request.user, comment=comment)
+        comment = _comment_list_queryset(order).filter(pk=comment.pk).first() or comment
         return ok(
             StageCommentSerializer(comment, context={"request": request}).data,
             message="留言成功",
@@ -742,7 +810,7 @@ class StageCommentListCreateView(APIView):
         if stage not in VALID_STAGES:
             return fail("VALIDATION_ERROR", "无效阶段", request=request)
         order = getOrderForUser(request.user, order_id)
-        qs = order.comments.filter(stage=stage).select_related("author")
+        qs = _comment_list_queryset(order, stage=stage)
         return ok(
             StageCommentSerializer(qs, many=True, context={"request": request}).data,
             request=request,
@@ -755,18 +823,12 @@ class StageCommentListCreateView(APIView):
         order = getOrderForUser(request.user, order_id)
         serializer = StageCommentSerializer(
             data={**request.data, "stage": stage},
-            context={"request": request},
+            context={"request": request, "order": order},
         )
         serializer.is_valid(raise_exception=True)
         comment = serializer.save(order=order, author=request.user, stage=stage)
-        create_notification(
-            order=order,
-            stage=stage,
-            event_type="comment",
-            actor=request.user,
-            summary=(comment.content[:80] + ("…" if len(comment.content) > 80 else "")),
-            comment=comment,
-        )
+        _emit_comment_notifications(order=order, stage=stage, actor=request.user, comment=comment)
+        comment = _comment_list_queryset(order, stage=stage).filter(pk=comment.pk).first() or comment
         return ok(
             StageCommentSerializer(comment, context={"request": request}).data,
             message="留言成功",

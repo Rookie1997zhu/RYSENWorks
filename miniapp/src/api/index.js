@@ -80,6 +80,52 @@ export function stageFolderListApi(orderId, stage) {
   return request({ url: `/orders/${orderId}/stages/${stage}/folders/`, method: 'GET' })
 }
 
+export function stageFolderCreateApi(orderId, stage, payload) {
+  return request({
+    url: `/orders/${orderId}/stages/${stage}/folders/`,
+    method: 'POST',
+    data: payload,
+  })
+}
+
+export function stageFolderUpdateApi(orderId, stage, folderId, payload) {
+  return request({
+    url: `/orders/${orderId}/stages/${stage}/folders/${folderId}/`,
+    method: 'PATCH',
+    data: payload,
+  })
+}
+
+export function stageFolderDeleteApi(orderId, stage, folderId) {
+  return request({
+    url: `/orders/${orderId}/stages/${stage}/folders/${folderId}/`,
+    method: 'DELETE',
+  })
+}
+
+export function stageAttachmentReviewApi(orderId, stage, attachmentId, payload) {
+  return request({
+    url: `/orders/${orderId}/stages/${stage}/attachments/${attachmentId}/review/`,
+    method: 'POST',
+    data: payload,
+  })
+}
+
+export function stageAttachmentMoveApi(orderId, stage, attachmentId, folderId) {
+  return request({
+    url: `/orders/${orderId}/stages/${stage}/attachments/${attachmentId}/`,
+    method: 'PATCH',
+    data: { folder_id: folderId },
+  })
+}
+
+export function stageAttachmentDeleteApi(orderId, stage, attachmentId) {
+  return request({
+    url: `/orders/${orderId}/stages/${stage}/attachments/${attachmentId}/`,
+    method: 'DELETE',
+  })
+}
+
 export function stageAttachmentUploadApi(orderId, stage, filePath, options = {}) {
   const formData = {
     display_zone: options.displayZone || 'panel',

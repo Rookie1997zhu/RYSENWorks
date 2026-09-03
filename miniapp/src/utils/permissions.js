@@ -90,6 +90,12 @@ export function isAdmin(user) {
   return user?.role === 'admin'
 }
 
+export function canDeleteAttachment(user, attachment) {
+  if (!user) return false
+  if (user.role === 'admin') return true
+  return attachment?.uploaded_by === user.id
+}
+
 export function canManageOrders(user) {
   return Boolean(user?.role) && user.role !== 'customer'
 }

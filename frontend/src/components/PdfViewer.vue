@@ -201,7 +201,7 @@ onBeforeUnmount(() => {
   padding: 4px 0 8px;
 }
 .pdf-scroll {
-  max-height: 70vh;
+  max-height: calc(92vh - 140px);
   overflow: auto;
   border: 1px solid var(--erp-border, #e2e8f0);
   border-radius: 8px;

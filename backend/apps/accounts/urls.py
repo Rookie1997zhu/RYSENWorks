@@ -4,6 +4,7 @@ from rest_framework.routers import DefaultRouter
 from apps.accounts.views import (
     LoginView,
     MeView,
+    MentionableUsersView,
     RefreshView,
     RoleStageFilePermissionView,
     UserViewSet,
@@ -23,6 +24,7 @@ router = DefaultRouter()
 router.register("users", UserViewSet, basename="user")
 
 user_urlpatterns = [
+    path("users/mentionable/", MentionableUsersView.as_view(), name="users_mentionable"),
     path("stage-file-permissions/", RoleStageFilePermissionView.as_view(), name="stage_file_permissions"),
     *router.urls,
 ]

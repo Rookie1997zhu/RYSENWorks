@@ -13,6 +13,28 @@ from apps.common.pagination import StandardPagination
 from apps.common.response import fail, ok
 from apps.inventory.models import StockItem, StockMovement
 
+STOCK_ITEM_ORDERING_FIELDS = {
+    "code": "product__code",
+    "name": "product__name",
+    "model_no": "model_no",
+    "quantity": "quantity",
+    "shelf_location": "shelf_location",
+    "supplier_name": "supplier_name",
+}
+
+
+def applyStockItemOrdering(queryset, ordering_param: str):
+    raw = (ordering_param or "").strip()
+    if not raw:
+        return queryset
+    descending = raw.startswith("-")
+    key = raw[1:] if descending else raw
+    field = STOCK_ITEM_ORDERING_FIELDS.get(key)
+    if not field:
+        return queryset
+    order_expr = f"-{field}" if descending else field
+    return queryset.order_by(order_expr, "id")
+
 
 class StockItemSerializer(serializers.ModelSerializer):
     product_detail = ProductSerializer(source="product", read_only=True)
@@ -207,6 +229,9 @@ class StockItemViewSet(viewsets.ReadOnlyModelViewSet):
                 | Q(shelf_location__icontains=search)
                 | Q(supplier_name__icontains=search)
             )
+        ordering = self.request.query_params.get("ordering")
+        if ordering is not None:
+            qs = applyStockItemOrdering(qs, ordering)
         return qs
 
     def get_serializer_context(self):

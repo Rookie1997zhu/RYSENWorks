@@ -3,6 +3,8 @@ from django.db import models
 
 class Customer(models.Model):
     name = models.CharField(max_length=200, unique=True)
+    name_ko = models.CharField(max_length=200, blank=True, default="")
+    name_en = models.CharField(max_length=200, blank=True, default="")
     address = models.CharField(max_length=500, blank=True, default="")
     postal_code = models.CharField(max_length=20, blank=True, default="")
     contact = models.CharField(max_length=100, blank=True, default="")
@@ -14,6 +16,14 @@ class Customer(models.Model):
 
     def __str__(self):
         return self.name
+
+    @property
+    def display_name(self):
+        ko = (self.name_ko or "").strip()
+        en = (self.name_en or "").strip()
+        if ko and en:
+            return f"{en} / {ko}"
+        return en or ko or self.name
 
 
 class EndCustomer(models.Model):

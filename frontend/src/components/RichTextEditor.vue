@@ -41,6 +41,29 @@
     </div>
     <input ref="fileInputRef" type="file" class="hidden-file" @change="onFilePicked" />
     <input ref="imageInputRef" type="file" accept="image/*" class="hidden-file" @change="onImagePicked" />
+    <Teleport to="body">
+      <div
+        v-if="enableMention && mentionOpen"
+        class="mention-popup"
+        :style="mentionPopupStyle"
+      >
+        <div v-if="mentionLoading" class="mention-empty">{{ mentionLoadingLabel }}</div>
+        <template v-else-if="mentionUsers.length">
+          <button
+            v-for="(u, idx) in mentionUsers"
+            :key="u.id"
+            type="button"
+            class="mention-item"
+            :class="{ active: idx === mentionIndex }"
+            @mousedown.prevent="selectMention(u)"
+          >
+            <span class="mention-name">{{ u.display_name || u.username }}</span>
+            <span class="mention-user muted">@{{ u.username }}</span>
+          </button>
+        </template>
+        <div v-else class="mention-empty">{{ mentionEmptyLabel }}</div>
+      </div>
+    </Teleport>
   </div>
 </template>
 
@@ -57,9 +80,11 @@ import {
   registerResizableImage,
   setImageWidthPercent,
 } from '@/utils/quillResizableImage'
+import { extractMentionUserIds, registerMentionBlot } from '@/utils/quillMention'
 
 // 在编辑器创建前注册；与 onReady 二次注册互为兜底（版本对齐后应为同一 Quill）
 registerResizableImage(Quill)
+registerMentionBlot(Quill)
 try {
   const icons = Quill.import('ui/icons')
   icons.attach =
@@ -76,6 +101,10 @@ const props = defineProps({
   imageLabel: { type: String, default: '图片' },
   fileLabel: { type: String, default: '附件' },
   dropHint: { type: String, default: '支持拖拽或粘贴文件/图片' },
+  enableMention: { type: Boolean, default: false },
+  fetchMentionUsers: { type: Function, default: null },
+  mentionLoadingLabel: { type: String, default: '加载中…' },
+  mentionEmptyLabel: { type: String, default: '无匹配用户' },
 })
 
 const emit = defineEmits(['update:modelValue'])
@@ -90,6 +119,22 @@ const selectedImg = ref(null)
 const currentPercent = ref(100)
 const overlayBox = ref({ top: 0, left: 0, width: 0, height: 0 })
 const widthPresets = IMAGE_WIDTH_PRESETS
+
+const mentionOpen = ref(false)
+const mentionUsers = ref([])
+const mentionLoading = ref(false)
+const mentionIndex = ref(0)
+const mentionQuery = ref('')
+const mentionStartIndex = ref(-1)
+const mentionPopupPos = ref({ top: 0, left: 0 })
+let mentionTimer = null
+let onTextChange = null
+let onMentionKeydown = null
+
+const mentionPopupStyle = computed(() => ({
+  top: `${mentionPopupPos.value.top}px`,
+  left: `${mentionPopupPos.value.left}px`,
+}))
 
 let quillInstance = null
 let QuillCtor = null
@@ -237,6 +282,7 @@ function onReady(quill) {
 
   // 必须用编辑器自身的 Quill 注册，避免双副本 Registry 不一致
   registerResizableImage(QuillCtor)
+  registerMentionBlot(QuillCtor)
   try {
     const icons = QuillCtor.import('ui/icons')
     icons.attach =
@@ -284,6 +330,20 @@ function onReady(quill) {
     const width = node.style?.width || DEFAULT_WIDTH
     return new Delta().insert({ image: { src, width } })
   })
+  quill.clipboard.addMatcher('SPAN.mention', (node) => {
+    const id = Number(node.getAttribute('data-mention-user-id'))
+    const display_name = (node.textContent || '').replace(/^@/, '')
+    if (!Number.isFinite(id) || id <= 0) return new Delta()
+    return new Delta().insert({ mention: { id, display_name } })
+  })
+
+  if (props.enableMention && typeof props.fetchMentionUsers === 'function') {
+    onTextChange = () => scheduleMentionDetect()
+    onMentionKeydown = (event) => handleMentionKeydown(event)
+    quill.on('text-change', onTextChange)
+    quill.on('selection-change', onTextChange)
+    boundRoot.addEventListener('keydown', onMentionKeydown, true)
+  }
 
   boundRoot.addEventListener('paste', onRootPaste, true)
   boundRoot.addEventListener('drop', onRootDrop, true)
@@ -293,10 +353,143 @@ function onReady(quill) {
   boundRoot.addEventListener('click', onRootClick, true)
   boundRoot.addEventListener('scroll', onRootScroll, true)
   window.addEventListener('resize', syncOverlay)
+  window.addEventListener('resize', onMentionViewportChange)
+  window.addEventListener('scroll', onMentionViewportChange, true)
+}
+
+function closeMention() {
+  mentionOpen.value = false
+  mentionUsers.value = []
+  mentionQuery.value = ''
+  mentionStartIndex.value = -1
+  mentionIndex.value = 0
+}
+
+function scheduleMentionDetect() {
+  if (mentionTimer) clearTimeout(mentionTimer)
+  mentionTimer = setTimeout(() => {
+    detectMention()
+  }, 80)
+}
+
+function detectMention() {
+  if (!props.enableMention || !quillInstance) return
+  const range = quillInstance.getSelection()
+  if (!range || range.length > 0) {
+    closeMention()
+    return
+  }
+  const cursor = range.index
+  const before = quillInstance.getText(Math.max(0, cursor - 40), Math.min(40, cursor))
+  const match = before.match(/(^|\s)@([^\s@]*)$/)
+  if (!match) {
+    closeMention()
+    return
+  }
+  const query = match[2] || ''
+  const start = cursor - query.length - 1
+  mentionStartIndex.value = start
+  mentionQuery.value = query
+  updateMentionPopupPosition()
+  loadMentionUsers(query)
+}
+
+async function loadMentionUsers(query) {
+  mentionLoading.value = true
+  mentionOpen.value = true
+  try {
+    const list = await props.fetchMentionUsers(query)
+    mentionUsers.value = Array.isArray(list) ? list : []
+    mentionIndex.value = 0
+  } catch {
+    mentionUsers.value = []
+  } finally {
+    mentionLoading.value = false
+  }
+}
+
+const MENTION_POPUP_MAX_HEIGHT = 220
+const MENTION_POPUP_MIN_WIDTH = 200
+
+function updateMentionPopupPosition() {
+  if (!quillInstance) return
+  try {
+    const bounds = quillInstance.getBounds(quillInstance.getSelection()?.index || 0)
+    const editorRect = quillInstance.root.getBoundingClientRect()
+    const caretTop = editorRect.top + bounds.top
+    const caretBottom = caretTop + bounds.height
+    const spaceBelow = window.innerHeight - caretBottom - 8
+    const openAbove = spaceBelow < MENTION_POPUP_MAX_HEIGHT && caretTop > spaceBelow
+    let top = openAbove
+      ? Math.max(8, caretTop - MENTION_POPUP_MAX_HEIGHT - 4)
+      : caretBottom + 4
+    let left = Math.max(8, editorRect.left + bounds.left)
+    left = Math.min(left, window.innerWidth - MENTION_POPUP_MIN_WIDTH - 8)
+    mentionPopupPos.value = { top, left }
+  } catch {
+    mentionPopupPos.value = { top: 100, left: 12 }
+  }
+}
+
+function onMentionViewportChange() {
+  if (!mentionOpen.value) return
+  updateMentionPopupPosition()
+}
+
+function handleMentionKeydown(event) {
+  if (!mentionOpen.value) return
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    closeMention()
+    return
+  }
+  if (!mentionUsers.value.length) return
+  if (event.key === 'ArrowDown') {
+    event.preventDefault()
+    mentionIndex.value = (mentionIndex.value + 1) % mentionUsers.value.length
+  } else if (event.key === 'ArrowUp') {
+    event.preventDefault()
+    mentionIndex.value =
+      (mentionIndex.value - 1 + mentionUsers.value.length) % mentionUsers.value.length
+  } else if (event.key === 'Enter' || event.key === 'Tab') {
+    event.preventDefault()
+    selectMention(mentionUsers.value[mentionIndex.value])
+  }
+}
+
+function selectMention(user) {
+  if (!user || !quillInstance || mentionStartIndex.value < 0) return
+  const range = quillInstance.getSelection(true)
+  const end = range?.index ?? mentionStartIndex.value + 1 + mentionQuery.value.length
+  const start = mentionStartIndex.value
+  const deleteLen = Math.max(0, end - start)
+  if (deleteLen > 0) quillInstance.deleteText(start, deleteLen, 'user')
+  quillInstance.insertEmbed(
+    start,
+    'mention',
+    {
+      id: user.id,
+      display_name: user.display_name || user.username,
+      username: user.username,
+    },
+    'user',
+  )
+  quillInstance.insertText(start + 1, ' ', 'user')
+  quillInstance.setSelection(start + 2, 0, 'user')
+  commitHtmlFromDom()
+  closeMention()
+}
+
+function getMentionedUserIds() {
+  if (quillInstance?.root) return extractMentionUserIds(quillInstance.root)
+  return extractMentionUserIds(getHtml())
 }
 
 onBeforeUnmount(() => {
+  if (mentionTimer) clearTimeout(mentionTimer)
   window.removeEventListener('resize', syncOverlay)
+  window.removeEventListener('resize', onMentionViewportChange)
+  window.removeEventListener('scroll', onMentionViewportChange, true)
   if (onDocMove) {
     document.removeEventListener('mousemove', onDocMove)
     document.removeEventListener('touchmove', onDocMove)
@@ -305,7 +498,12 @@ onBeforeUnmount(() => {
     document.removeEventListener('mouseup', onDocUp)
     document.removeEventListener('touchend', onDocUp)
   }
+  if (quillInstance && onTextChange) {
+    quillInstance.off('text-change', onTextChange)
+    quillInstance.off('selection-change', onTextChange)
+  }
   if (!boundRoot) return
+  if (onMentionKeydown) boundRoot.removeEventListener('keydown', onMentionKeydown, true)
   boundRoot.removeEventListener('paste', onRootPaste, true)
   boundRoot.removeEventListener('drop', onRootDrop, true)
   boundRoot.removeEventListener('dragover', onRootDragOver, true)
@@ -429,20 +627,21 @@ function hasContent() {
   if (quill) {
     const text = quill.getText().replace(/\n/g, '').trim()
     if (text) return true
-    return /<(img|a)\b/i.test(quill.root.innerHTML)
+    return /<(img|a|span)\b/i.test(quill.root.innerHTML)
   }
   const html = getHtml()
   const text = html.replace(/<[^>]+>/g, '').trim()
-  return Boolean(text) || /<(img|a)\b/i.test(html)
+  return Boolean(text) || /<(img|a|span)\b/i.test(html)
 }
 
 function clear() {
   clearSelection()
+  closeMention()
   innerHtml.value = ''
   if (quillInstance) quillInstance.setText('')
 }
 
-defineExpose({ getHtml, hasContent, clear })
+defineExpose({ getHtml, hasContent, clear, getMentionedUserIds })
 </script>
 
 <style scoped>
@@ -552,6 +751,57 @@ defineExpose({ getHtml, hasContent, clear })
 }
 .hidden-file {
   display: none;
+}
+.mention-popup {
+  position: fixed;
+  z-index: 5000;
+  min-width: 200px;
+  max-width: 280px;
+  max-height: 220px;
+  overflow: auto;
+  background: #fff;
+  border: 1px solid var(--erp-border, #e5e7eb);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+  padding: 4px;
+}
+.mention-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  border: none;
+  background: transparent;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.mention-item:hover,
+.mention-item.active {
+  background: var(--erp-accent-soft, #ccfbf1);
+}
+.mention-name {
+  font-size: 13px;
+  color: var(--erp-ink, #111827);
+}
+.mention-user {
+  font-size: 12px;
+}
+.mention-empty {
+  padding: 10px;
+  font-size: 12px;
+  color: var(--erp-muted, #6b7280);
+}
+.rich-editor-wrap :deep(.mention) {
+  display: inline-block;
+  padding: 0 4px;
+  margin: 0 1px;
+  border-radius: 4px;
+  background: #ecfdf5;
+  color: #0f766e;
+  font-weight: 600;
 }
 </style>
 

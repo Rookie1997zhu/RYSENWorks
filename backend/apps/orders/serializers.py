@@ -90,14 +90,73 @@ class StageAttachmentSerializer(serializers.ModelSerializer):
 
 class StageCommentSerializer(serializers.ModelSerializer):
     author_name = serializers.SerializerMethodField()
+    parent_author_name = serializers.SerializerMethodField()
+    parent = serializers.PrimaryKeyRelatedField(
+        queryset=StageComment.objects.all(),
+        required=False,
+        allow_null=True,
+    )
+    mentioned_user_ids = serializers.ListField(
+        child=serializers.IntegerField(),
+        required=False,
+        write_only=True,
+        allow_empty=True,
+    )
+    mentioned_users = serializers.SerializerMethodField()
 
     class Meta:
         model = StageComment
-        fields = ("id", "stage", "content", "author", "author_name", "created_at")
-        read_only_fields = ("id", "author", "author_name", "created_at")
+        fields = (
+            "id",
+            "stage",
+            "content",
+            "author",
+            "author_name",
+            "parent",
+            "parent_author_name",
+            "mentioned_user_ids",
+            "mentioned_users",
+            "created_at",
+        )
+        read_only_fields = (
+            "id",
+            "author",
+            "author_name",
+            "parent_author_name",
+            "mentioned_users",
+            "created_at",
+        )
+
+    def to_internal_value(self, data):
+        if hasattr(data, "copy"):
+            data = data.copy()
+        else:
+            data = dict(data)
+        if "parent_id" in data and "parent" not in data:
+            data["parent"] = data.get("parent_id")
+        return super().to_internal_value(data)
 
     def get_author_name(self, obj):
         return user_display_name(obj.author)
+
+    def get_parent_author_name(self, obj):
+        if not obj.parent_id:
+            return ""
+        parent = getattr(obj, "parent", None)
+        if parent is None:
+            return ""
+        return user_display_name(parent.author)
+
+    def get_mentioned_users(self, obj):
+        users = obj.mentioned_users.all() if obj.pk else []
+        return [
+            {
+                "id": u.id,
+                "username": u.username,
+                "display_name": user_display_name(u),
+            }
+            for u in users
+        ]
 
     def validate_content(self, value):
         value = sanitize_html(value or "")
@@ -106,8 +165,43 @@ class StageCommentSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("留言内容不能为空")
         return value
 
+    def validate_mentioned_user_ids(self, value):
+        from django.contrib.auth import get_user_model
+
+        User = get_user_model()
+        ids = sorted({int(x) for x in (value or []) if x})
+        if not ids:
+            return []
+        qs = User.objects.filter(pk__in=ids, is_active=True).exclude(role=User.Role.CUSTOMER)
+        found = {u.pk: u for u in qs}
+        missing = [i for i in ids if i not in found]
+        if missing:
+            raise serializers.ValidationError(f"不可提及的用户：{missing}")
+        self._mentioned_user_objs = list(found.values())
+        return ids
+
+    def validate(self, attrs):
+        parent = attrs.get("parent")
+        if parent is None:
+            return attrs
+        order = self.context.get("order")
+        if order is not None and parent.order_id != order.id:
+            raise serializers.ValidationError({"parent": "只能回复同一订单下的留言"})
+        if parent.parent_id is not None:
+            raise serializers.ValidationError({"parent": "仅支持一层回复"})
+        return attrs
+
+    def create(self, validated_data):
+        validated_data.pop("mentioned_user_ids", None)
+        comment = super().create(validated_data)
+        users = getattr(self, "_mentioned_user_objs", [])
+        if users:
+            comment.mentioned_users.set(users)
+        return comment
+
     def to_representation(self, instance):
         data = super().to_representation(instance)
+        data["parent_id"] = instance.parent_id
         data["content"] = resignRichMediaHtml(
             data.get("content") or "",
             self.context.get("request"),
@@ -130,6 +224,8 @@ class OrderListSerializer(serializers.ModelSerializer):
     current_stage_label = serializers.CharField(source="get_current_stage_display", read_only=True)
     unread_count = serializers.SerializerMethodField()
     has_unread = serializers.SerializerMethodField()
+    has_unread_mention = serializers.SerializerMethodField()
+    has_unread_reply = serializers.SerializerMethodField()
     cover_image_url = serializers.SerializerMethodField()
 
     class Meta:
@@ -158,6 +254,8 @@ class OrderListSerializer(serializers.ModelSerializer):
             "updated_at",
             "unread_count",
             "has_unread",
+            "has_unread_mention",
+            "has_unread_reply",
             "cover_image_url",
         )
         read_only_fields = fields
@@ -172,6 +270,16 @@ class OrderListSerializer(serializers.ModelSerializer):
 
     def get_has_unread(self, obj):
         return self.get_unread_count(obj) > 0
+
+    def get_has_unread_mention(self, obj):
+        if hasattr(obj, "_has_unread_mention"):
+            return bool(obj._has_unread_mention)
+        return False
+
+    def get_has_unread_reply(self, obj):
+        if hasattr(obj, "_has_unread_reply"):
+            return bool(obj._has_unread_reply)
+        return False
 
     def get_cover_image_url(self, obj):
         src = extractFirstImageSrc(getattr(obj, "image_html", "") or "")

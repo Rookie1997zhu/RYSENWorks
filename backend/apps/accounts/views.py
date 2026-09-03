@@ -1,4 +1,5 @@
 from django.contrib.auth import authenticate, get_user_model
+from django.db.models import Q
 from rest_framework import viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -25,8 +26,9 @@ from apps.accounts.wechat import (
     create_bind_ticket,
     exchange_code_for_session,
 )
-from apps.common.permissions import IsAdminRole
+from apps.common.permissions import IsAdminRole, isCustomerRole
 from apps.common.response import fail, ok
+from apps.orders.serializers import user_display_name
 
 User = get_user_model()
 
@@ -203,3 +205,31 @@ class RoleStageFilePermissionView(APIView):
                 defaults={"can_view": item["can_view"]},
             )
         return ok({"items": buildPermissionMatrixPayload()}, message="权限已更新", request=request)
+
+
+class MentionableUsersView(APIView):
+    """Users that can be @mentioned in stage comments (active, non-customer)."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        if isCustomerRole(request.user):
+            return fail("FORBIDDEN", "客户角色不可提及用户", request=request, status=403)
+        search = (request.query_params.get("search") or "").strip()
+        qs = User.objects.filter(is_active=True).exclude(role=User.Role.CUSTOMER).order_by("username")
+        if search:
+            qs = qs.filter(
+                Q(username__icontains=search)
+                | Q(first_name__icontains=search)
+                | Q(last_name__icontains=search)
+            )
+        qs = qs[:50]
+        data = [
+            {
+                "id": u.id,
+                "username": u.username,
+                "display_name": user_display_name(u),
+            }
+            for u in qs
+        ]
+        return ok(data, request=request)

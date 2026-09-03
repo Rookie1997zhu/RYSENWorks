@@ -40,6 +40,8 @@ class CustomerViewSet(viewsets.ModelViewSet):
         if search:
             qs = qs.filter(
                 Q(name__icontains=search)
+                | Q(name_ko__icontains=search)
+                | Q(name_en__icontains=search)
                 | Q(contact__icontains=search)
                 | Q(phone__icontains=search)
             )

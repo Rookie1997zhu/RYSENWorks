@@ -89,12 +89,16 @@ def syncEndCustomers(customer, items):
 
 class CustomerSerializer(serializers.ModelSerializer):
     end_customers = EndCustomerSerializer(many=True, required=False)
+    display_name = serializers.SerializerMethodField()
 
     class Meta:
         model = Customer
         fields = (
             "id",
             "name",
+            "name_ko",
+            "name_en",
+            "display_name",
             "address",
             "postal_code",
             "contact",
@@ -102,20 +106,48 @@ class CustomerSerializer(serializers.ModelSerializer):
             "created_at",
             "end_customers",
         )
-        read_only_fields = ("id", "created_at")
-        # 由 validate_name 统一做 strip + 唯一性，避免未 strip 时误判
-        extra_kwargs = {"name": {"validators": []}}
+        read_only_fields = ("id", "created_at", "display_name")
+        # name 由 validate 根据 name_ko/name_en（或兼容旧 name）推导
+        extra_kwargs = {
+            "name": {"required": False, "allow_blank": True, "validators": []},
+            "name_ko": {"required": False, "allow_blank": True},
+            "name_en": {"required": False, "allow_blank": True},
+        }
 
-    def validate_name(self, value):
-        value = (value or "").strip()
-        if not value:
-            raise serializers.ValidationError("公司名称必填")
-        qs = Customer.objects.filter(name=value)
+    def get_display_name(self, obj):
+        return obj.display_name
+
+    def validate(self, attrs):
+        name_ko = (attrs.get("name_ko", getattr(self.instance, "name_ko", "") or "") or "").strip()
+        name_en = (attrs.get("name_en", getattr(self.instance, "name_en", "") or "") or "").strip()
+        legacy_name = (attrs.get("name") or "").strip()
+
+        # Partial update: if a bilingual field is omitted, keep instance value
+        if self.instance is not None:
+            if "name_ko" not in attrs:
+                name_ko = (self.instance.name_ko or "").strip()
+            if "name_en" not in attrs:
+                name_en = (self.instance.name_en or "").strip()
+
+        if not name_ko and not name_en:
+            if legacy_name:
+                name_en = legacy_name
+            else:
+                raise serializers.ValidationError(
+                    {"name_ko": "请至少填写韩文名称或英文名称"}
+                )
+
+        primary = name_en or name_ko
+        qs = Customer.objects.filter(name=primary)
         if self.instance is not None:
             qs = qs.exclude(pk=self.instance.pk)
         if qs.exists():
-            raise serializers.ValidationError("该公司名称已存在")
-        return value
+            raise serializers.ValidationError({"name": "该公司名称已存在"})
+
+        attrs["name_ko"] = name_ko
+        attrs["name_en"] = name_en
+        attrs["name"] = primary
+        return attrs
 
     def validate_end_customers(self, value):
         return validateEndCustomerList(value)

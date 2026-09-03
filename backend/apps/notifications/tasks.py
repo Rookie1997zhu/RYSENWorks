@@ -32,14 +32,18 @@ def push_subscribe_message(notification_id: int) -> None:
         return
 
     if notification.event_type not in templates:
-        return
+        # mention/reply reuse the comment subscribe template
+        if not (notification.event_type in ("mention", "reply") and "comment" in templates):
+            return
 
     payload = build_subscribe_payload(notification)
     if payload is None:
         return
 
     template_key, data = payload
-    template_id = templates[template_key]
+    template_id = templates.get(template_key)
+    if not template_id:
+        return
     page = build_subscribe_page(notification.order_id)
 
     recipients = (
@@ -48,6 +52,8 @@ def push_subscribe_message(notification_id: int) -> None:
         .filter(Q(customer__isnull=True) | Q(customer_id=notification.order.customer_id))
         .select_related("wechat_binding")
     )
+    if notification.recipient_id:
+        recipients = recipients.filter(pk=notification.recipient_id)
 
     for user in recipients:
         _send_to_user(user, template_key, template_id, page, data)

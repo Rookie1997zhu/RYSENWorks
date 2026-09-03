@@ -1,9 +1,10 @@
-from django.db.models import Exists, OuterRef
+from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
+from apps.common.html_sanitize import strip_html_to_text
 from apps.common.pagination import StandardPagination
 from apps.common.permissions import isCustomerRole
 from apps.common.response import fail, ok
@@ -29,13 +30,21 @@ class NotificationSerializer(serializers.ModelSerializer):
             "summary",
             "actor",
             "actor_name",
+            "recipient",
             "created_at",
             "is_read",
         )
 
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        # Legacy comment summaries may still store raw HTML
+        data["summary"] = strip_html_to_text(data.get("summary") or "")
+        return data
+
 
 def notificationsForUser(user):
-    qs = Notification.objects.all()
+    """Broadcast (recipient null) or directed to this user."""
+    qs = Notification.objects.filter(Q(recipient__isnull=True) | Q(recipient_id=user.id))
     if isCustomerRole(user):
         qs = qs.filter(order__customer_id=user.customer_id) if user.customer_id else qs.none()
     return qs

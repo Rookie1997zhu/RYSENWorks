@@ -18,7 +18,7 @@
           v-model="listSearch"
           :placeholder="t('common.search')"
           :button-label="t('common.search')"
-          @search="listSearchQuery = $event"
+          @search="onOrderSearch"
         />
         <el-button v-if="auth.canManageOrders" type="primary" @click="openCreate">{{ t('order.create') }}</el-button>
       </div>
@@ -73,6 +73,11 @@
                 <span class="order-no-cell">
                   <span v-if="(row.unread_count || 0) > 0" class="unread-badge">
                     {{ row.unread_count > 99 ? '99+' : row.unread_count }}
+                  </span>
+                  <span v-if="row.has_unread_mention || row.has_unread_reply" class="unread-hints">
+                    <span v-if="row.has_unread_mention">{{ t('order.unreadMentionHint') }}</span>
+                    <span v-if="row.has_unread_mention && row.has_unread_reply"> · </span>
+                    <span v-if="row.has_unread_reply">{{ t('order.unreadReplyHint') }}</span>
                   </span>
                   {{ row.order_no }}
                 </span>
@@ -135,6 +140,14 @@
                 </span>
               </div>
               <div class="cover-body">
+                <p
+                  v-if="row.has_unread_mention || row.has_unread_reply"
+                  class="cover-unread-hints"
+                >
+                  <span v-if="row.has_unread_mention">{{ t('order.unreadMentionHint') }}</span>
+                  <span v-if="row.has_unread_mention && row.has_unread_reply"> · </span>
+                  <span v-if="row.has_unread_reply">{{ t('order.unreadReplyHint') }}</span>
+                </p>
                 <p class="cover-title" :title="`${row.order_no} ${row.name || ''}`">
                   <strong>{{ row.order_no }}</strong>
                   <span v-if="row.name"> · {{ row.name }}</span>
@@ -488,34 +501,7 @@ function onSortChange({ prop, order }) {
   saveSortPreference(sortProp.value, sortOrder.value)
 }
 
-const filteredOrders = computed(() => {
-  let rows = orders.value
-  if (listTab.value === 'done') {
-    rows = rows.filter((o) => o.current_stage === 'done')
-  } else {
-    rows = rows.filter((o) => o.current_stage !== 'done')
-  }
-  const q = listSearchQuery.value.trim().toLowerCase()
-  if (q) {
-    rows = rows.filter((o) => {
-      const orderNo = (o.order_no || '').toLowerCase()
-      const name = (o.name || '').toLowerCase()
-      const customer = (o.customer_detail?.name || '').toLowerCase()
-      const endCustomer = (o.end_customer_detail?.name || '').toLowerCase()
-      const requirement = (o.requirement || '').toLowerCase()
-      const stage = t(`order.stages.${o.current_stage}`).toLowerCase()
-      return (
-        orderNo.includes(q)
-        || name.includes(q)
-        || customer.includes(q)
-        || endCustomer.includes(q)
-        || requirement.includes(q)
-        || stage.includes(q)
-      )
-    })
-  }
-  return sortOrders(rows)
-})
+const filteredOrders = computed(() => sortOrders(orders.value))
 
 const listPaneStyle = computed(() => {
   if (!selectedOrderId.value) return undefined
@@ -584,10 +570,25 @@ watch(selectedOrderId, async () => {
   updateSplitHeight()
 })
 
+watch(listTab, () => {
+  load()
+})
+
+function onOrderSearch(query) {
+  listSearchQuery.value = query
+  load()
+}
+
 async function load() {
   loading.value = true
   try {
-    const res = await orderListApi({ page_size: 100 })
+    const params = {
+      page_size: 100,
+      stage: listTab.value,
+    }
+    const q = listSearchQuery.value.trim()
+    if (q) params.search = q
+    const res = await orderListApi(params)
     orders.value = res.data.items || res.data
   } catch (e) {
     ElMessage.error(e?.message || 'error')
@@ -659,6 +660,8 @@ async function selectOrder(row) {
     if (target) {
       target.has_unread = false
       target.unread_count = 0
+      target.has_unread_mention = false
+      target.has_unread_reply = false
     }
   } catch {
     /* ignore */
@@ -796,6 +799,8 @@ onMounted(async () => {
       if (target) {
       target.has_unread = false
       target.unread_count = 0
+      target.has_unread_mention = false
+      target.has_unread_reply = false
     }
     } catch {
       /* ignore */
@@ -912,6 +917,22 @@ onMounted(async () => {
   font-size: 11px;
   line-height: 1;
   flex-shrink: 0;
+}
+.unread-hints {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  color: #dc2626;
+  font-size: 12px;
+  font-weight: 600;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.cover-unread-hints {
+  margin: 0 0 4px;
+  color: #dc2626;
+  font-size: 12px;
+  font-weight: 600;
 }
 .order-tabs {
   flex: 1;

@@ -8,6 +8,8 @@ class Notification(models.Model):
         UPLOAD = "upload", "上传附件"
         ADVANCE = "advance", "推进阶段"
         ROLLBACK = "rollback", "回档"
+        MENTION = "mention", "提及"
+        REPLY = "reply", "回复"
 
     order = models.ForeignKey("orders.Order", on_delete=models.CASCADE, related_name="notifications")
     stage = models.CharField(max_length=20)
@@ -15,6 +17,14 @@ class Notification(models.Model):
     summary = models.CharField(max_length=255)
     actor = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="acted_notifications"
+    )
+    recipient = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="received_notifications",
+        help_text="定向通知收件人；为空表示广播（全员可见）",
     )
     attachment = models.ForeignKey(
         "orders.StageAttachment", null=True, blank=True, on_delete=models.SET_NULL
@@ -29,6 +39,7 @@ class Notification(models.Model):
         indexes = [
             models.Index(fields=["-created_at"], name="notif_created_desc"),
             models.Index(fields=["order", "actor"], name="notif_order_actor"),
+            models.Index(fields=["recipient", "-created_at"], name="notif_recipient_created"),
         ]
 
 

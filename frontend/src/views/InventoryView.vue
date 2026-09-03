@@ -13,16 +13,17 @@
               v-model="listSearch"
               :placeholder="t('common.search')"
               :button-label="t('common.search')"
-              @search="listSearchQuery = $event"
+              @search="onStockSearch"
             />
           </div>
 
           <div class="table-scroll">
             <el-table
-              :data="filteredStocks"
+              :data="stocks"
               v-loading="loading"
               highlight-current-row
               @current-change="onSelectRow"
+              @sort-change="onStockSortChange"
             >
               <el-table-column :label="t('inventory.image')" width="80">
                 <template #default="{ row }">
@@ -40,16 +41,46 @@
                   <span v-else class="muted">—</span>
                 </template>
               </el-table-column>
-              <el-table-column :label="t('inventory.code')" min-width="100">
+              <el-table-column
+                prop="code"
+                sortable="custom"
+                :label="t('inventory.code')"
+                min-width="100"
+              >
                 <template #default="{ row }">{{ row.product_detail?.code }}</template>
               </el-table-column>
-              <el-table-column :label="t('inventory.name')" min-width="140">
+              <el-table-column
+                prop="name"
+                sortable="custom"
+                :label="t('inventory.name')"
+                min-width="140"
+              >
                 <template #default="{ row }">{{ row.product_detail?.name }}</template>
               </el-table-column>
-              <el-table-column prop="model_no" :label="t('inventory.model')" min-width="120" />
-              <el-table-column prop="quantity" :label="t('inventory.balance')" width="100" />
-              <el-table-column prop="shelf_location" :label="t('inventory.shelf')" min-width="120" />
-              <el-table-column prop="supplier_name" :label="t('inventory.supplier')" min-width="120" />
+              <el-table-column
+                prop="model_no"
+                sortable="custom"
+                :label="t('inventory.model')"
+                min-width="120"
+              />
+              <el-table-column
+                prop="quantity"
+                sortable="custom"
+                :label="t('inventory.balance')"
+                width="100"
+              />
+              <el-table-column
+                prop="shelf_location"
+                sortable="custom"
+                :label="t('inventory.shelf')"
+                min-width="120"
+              />
+              <el-table-column
+                prop="supplier_name"
+                sortable="custom"
+                :label="t('inventory.supplier')"
+                min-width="120"
+              />
               <el-table-column
                 v-if="auth.canOperateInventory"
                 :label="t('common.actions')"
@@ -310,6 +341,8 @@ const selectedProductId = ref(null)
 const selectedLabel = ref('')
 const listSearch = ref('')
 const listSearchQuery = ref('')
+const sortProp = ref('')
+const sortOrder = ref('')
 const movementSearch = ref('')
 const movementSearchQuery = ref('')
 const pagination = reactive({
@@ -356,25 +389,6 @@ const editForm = reactive({
   model_no: '',
   shelf_location: '',
   supplier_name: '',
-})
-
-const filteredStocks = computed(() => {
-  const q = listSearchQuery.value.trim().toLowerCase()
-  if (!q) return stocks.value
-  return stocks.value.filter((row) => {
-    const code = (row.product_detail?.code || '').toLowerCase()
-    const name = (row.product_detail?.name || '').toLowerCase()
-    const model = (row.model_no || '').toLowerCase()
-    const shelf = (row.shelf_location || '').toLowerCase()
-    const supplier = (row.supplier_name || '').toLowerCase()
-    return (
-      code.includes(q) ||
-      name.includes(q) ||
-      model.includes(q) ||
-      shelf.includes(q) ||
-      supplier.includes(q)
-    )
-  })
 })
 
 function formatTime(v) {
@@ -507,7 +521,17 @@ async function deleteMovement(row) {
 async function loadStocks() {
   loading.value = true
   try {
-    const s = await inventoryListApi({ page: pagination.page, page_size: pagination.page_size })
+    const params = {
+      page: pagination.page,
+      page_size: pagination.page_size,
+    }
+    const q = listSearchQuery.value.trim()
+    if (q) params.search = q
+    if (sortProp.value && sortOrder.value) {
+      const prefix = sortOrder.value === 'descending' ? '-' : ''
+      params.ordering = `${prefix}${sortProp.value}`
+    }
+    const s = await inventoryListApi(params)
     stocks.value = s.data.items || s.data
     if (s.data.pagination) {
       pagination.page = s.data.pagination.page
@@ -548,6 +572,19 @@ async function loadMovements() {
 
 async function load() {
   await Promise.all([loadStocks(), loadMovements()])
+}
+
+function onStockSearch(query) {
+  listSearchQuery.value = query
+  pagination.page = 1
+  loadStocks()
+}
+
+function onStockSortChange({ prop, order }) {
+  sortProp.value = prop || ''
+  sortOrder.value = order || ''
+  pagination.page = 1
+  loadStocks()
 }
 
 function onMovementSearch(query) {

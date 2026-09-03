@@ -88,8 +88,16 @@ export function orderCommentsApi(orderId) {
   return http.get(`/orders/${orderId}/comments/`)
 }
 
-export function orderCommentCreateApi(orderId, stage, content) {
-  return http.post(`/orders/${orderId}/comments/`, { content, stage })
+export function orderCommentCreateApi(orderId, stage, content, mentionedUserIds = [], parentId = null) {
+  const body = {
+    content,
+    stage,
+    mentioned_user_ids: mentionedUserIds,
+  }
+  if (parentId != null && parentId !== '') {
+    body.parent_id = parentId
+  }
+  return http.post(`/orders/${orderId}/comments/`, body)
 }
 
 export function commentTranslateApi(orderId, commentId, targetLang) {
@@ -158,12 +166,24 @@ export function stageCommentsApi(orderId, stage) {
   return http.get(`/orders/${orderId}/stages/${stage}/comments/`)
 }
 
-export function stageCommentCreateApi(orderId, stage, content) {
-  return http.post(`/orders/${orderId}/stages/${stage}/comments/`, { content, stage })
+export function stageCommentCreateApi(orderId, stage, content, mentionedUserIds = [], parentId = null) {
+  const body = {
+    content,
+    stage,
+    mentioned_user_ids: mentionedUserIds,
+  }
+  if (parentId != null && parentId !== '') {
+    body.parent_id = parentId
+  }
+  return http.post(`/orders/${orderId}/stages/${stage}/comments/`, body)
 }
 
 export function userListApi(params) {
   return http.get('/users/', { params })
+}
+
+export function usersMentionableApi(params) {
+  return http.get('/users/mentionable/', { params })
 }
 
 export function userCreateApi(payload) {

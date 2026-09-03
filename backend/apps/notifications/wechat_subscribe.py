@@ -173,7 +173,8 @@ def build_subscribe_payload(notification) -> tuple[str, dict] | None:
 
     templates = get_configured_subscribe_templates()
     event_type = notification.event_type
-    if event_type not in templates:
+    template_lookup = "comment" if event_type in ("mention", "reply") else event_type
+    if template_lookup not in templates:
         return None
 
     order = notification.order
@@ -210,6 +211,24 @@ def build_subscribe_payload(notification) -> tuple[str, dict] | None:
             "thing2": {"value": truncate(order.name or order.order_no or "-", 20)},
             "phrase3": {"value": truncate(stage_label or "-", 5)},
             "time4": {"value": format_subscribe_time(created_at)},
+        }
+
+    if event_type == "mention":
+        summary = strip_html_to_text(notification.summary or "")
+        return "comment", {
+            "character_string1": {"value": truncate(order.order_no or "-", 32)},
+            "thing2": {"value": truncate(order.name or order.order_no or "-", 20)},
+            "name3": {"value": truncate(actor_name or "-", 20)},
+            "thing4": {"value": truncate(summary or "有人提到了你", 20)},
+        }
+
+    if event_type == "reply":
+        summary = strip_html_to_text(notification.summary or "")
+        return "comment", {
+            "character_string1": {"value": truncate(order.order_no or "-", 32)},
+            "thing2": {"value": truncate(order.name or order.order_no or "-", 20)},
+            "name3": {"value": truncate(actor_name or "-", 20)},
+            "thing4": {"value": truncate(summary or "有人回复了你", 20)},
         }
 
     return None

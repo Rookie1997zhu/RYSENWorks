@@ -88,43 +88,100 @@
           @search="commentSearchQuery = $event"
         />
       </div>
-      <div v-if="filteredComments.length === 0" class="muted">{{ t('order.noMessages') }}</div>
+      <div v-if="threadedComments.length === 0" class="muted">{{ t('order.noMessages') }}</div>
       <div v-else class="comment-list">
-        <div v-for="item in filteredComments" :key="item.id" class="comment-item">
-          <div class="comment-head">
-            <div class="comment-head-left">
-              <strong>{{ item.author_name }}</strong>
-              <span class="muted">{{ formatTime(item.created_at) }}</span>
+        <div
+          v-for="thread in threadedComments"
+          :key="thread.root.id"
+          class="comment-thread"
+          :class="{ 'is-reply-target': replyToId === thread.root.id }"
+        >
+          <div class="comment-item">
+            <div class="comment-head">
+              <div class="comment-head-left">
+                <strong>{{ thread.root.author_name }}</strong>
+                <span class="muted">{{ formatTime(thread.root.created_at) }}</span>
+              </div>
+              <div class="comment-head-actions">
+                <el-button link type="primary" size="small" @click="startReply(thread.root)">
+                  {{ t('order.reply') }}
+                </el-button>
+                <el-button
+                  link
+                  type="primary"
+                  size="small"
+                  :loading="translationMap[thread.root.id]?.loading"
+                  @click="toggleTranslation(thread.root)"
+                >
+                  {{
+                    translationMap[thread.root.id]?.loading
+                      ? t('order.translating')
+                      : t('order.translate')
+                  }}
+                </el-button>
+              </div>
             </div>
-            <el-button
-              link
-              type="primary"
-              size="small"
-              :loading="translationMap[item.id]?.loading"
-              @click="toggleTranslation(item)"
-            >
-              {{ translationMap[item.id]?.loading ? t('order.translating') : t('order.translate') }}
-            </el-button>
+            <div class="rich-readonly comment-body" v-html="thread.root.content" />
+            <div v-if="translationMap[thread.root.id]?.visible" class="comment-translation">
+              <span class="translation-label">{{ t('order.translationLabel') }}</span>
+              <div class="rich-readonly" v-html="translationMap[thread.root.id].html" />
+            </div>
           </div>
-          <div class="rich-readonly comment-body" v-html="item.content" />
-          <div v-if="translationMap[item.id]?.visible" class="comment-translation">
-            <span class="translation-label">{{ t('order.translationLabel') }}</span>
-            <div class="rich-readonly" v-html="translationMap[item.id].html" />
+          <div
+            v-for="reply in thread.replies"
+            :key="reply.id"
+            class="comment-item comment-reply"
+          >
+            <div class="comment-head">
+              <div class="comment-head-left">
+                <strong>{{ reply.author_name }}</strong>
+                <span v-if="reply.parent_author_name" class="muted reply-to-label">
+                  {{ t('order.replyTo', { name: reply.parent_author_name }) }}
+                </span>
+                <span class="muted">{{ formatTime(reply.created_at) }}</span>
+              </div>
+              <el-button
+                link
+                type="primary"
+                size="small"
+                :loading="translationMap[reply.id]?.loading"
+                @click="toggleTranslation(reply)"
+              >
+                {{
+                  translationMap[reply.id]?.loading ? t('order.translating') : t('order.translate')
+                }}
+              </el-button>
+            </div>
+            <div class="rich-readonly comment-body" v-html="reply.content" />
+            <div v-if="translationMap[reply.id]?.visible" class="comment-translation">
+              <span class="translation-label">{{ t('order.translationLabel') }}</span>
+              <div class="rich-readonly" v-html="translationMap[reply.id].html" />
+            </div>
           </div>
         </div>
       </div>
 
       <div class="composer">
-      <RichTextEditor
-        ref="commentEditorRef"
-        v-model="commentDraft"
-        :placeholder="t('common.commentPlaceholder')"
-        :upload-image="uploadRichImage"
-        :upload-file="uploadRichFile"
-        :image-label="t('order.attachImage')"
-        :file-label="t('order.attachFile')"
-        :drop-hint="t('order.composerDropHint')"
-      />
+        <div v-if="replyTarget" class="reply-banner">
+          <span>{{ t('order.replyingTo', { name: replyTarget.author_name }) }}</span>
+          <el-button link type="primary" size="small" @click="cancelReply">
+            {{ t('order.cancelReply') }}
+          </el-button>
+        </div>
+        <RichTextEditor
+          ref="commentEditorRef"
+          v-model="commentDraft"
+          :placeholder="composerPlaceholder"
+          :upload-image="uploadRichImage"
+          :upload-file="uploadRichFile"
+          :image-label="t('order.attachImage')"
+          :file-label="t('order.attachFile')"
+          :drop-hint="t('order.composerDropHint')"
+          enable-mention
+          :fetch-mention-users="fetchMentionUsers"
+          :mention-loading-label="t('order.mentionLoading')"
+          :mention-empty-label="t('order.mentionEmpty')"
+        />
         <div class="composer-actions">
           <el-button type="primary" :loading="sending" @click="sendComment">{{ t('order.send') }}</el-button>
         </div>
@@ -142,6 +199,7 @@ import {
   orderCommentsApi,
   orderCommentCreateApi,
   orderImageContentApi,
+  usersMentionableApi,
   orderRichFileApi,
   orderRichMediaApi,
   stageAttachmentsApi,
@@ -173,6 +231,7 @@ const commentSearch = ref('')
 const commentSearchQuery = ref('')
 const commentDraft = ref('')
 const sending = ref(false)
+const replyToId = ref(null)
 const imageEditing = ref(false)
 const imageDraft = ref('')
 const imageSaving = ref(false)
@@ -182,6 +241,18 @@ const translationMap = ref({})
 const filesDialogVisible = ref(false)
 const stageFileTreeRef = ref(null)
 const filesSummary = ref('')
+
+const replyTarget = computed(() => {
+  if (!replyToId.value) return null
+  return comments.value.find((c) => c.id === replyToId.value && !c.parent_id) || null
+})
+
+const composerPlaceholder = computed(() => {
+  if (replyTarget.value) {
+    return t('order.replyPlaceholder', { name: replyTarget.value.author_name })
+  }
+  return t('common.commentPlaceholder')
+})
 
 const filesDialogTitle = computed(() => {
   const stageLabel = t(`order.stages.${props.stage}`)
@@ -234,15 +305,42 @@ function stripHtml(html) {
   return div.textContent || div.innerText || ''
 }
 
-const filteredComments = computed(() => {
+const threadedComments = computed(() => {
+  const list = comments.value || []
+  const roots = list.filter((c) => !c.parent_id)
+  const repliesByParent = new Map()
+  for (const c of list) {
+    if (!c.parent_id) continue
+    const arr = repliesByParent.get(c.parent_id) || []
+    arr.push(c)
+    repliesByParent.set(c.parent_id, arr)
+  }
   const q = commentSearchQuery.value.trim().toLowerCase()
-  if (!q) return comments.value
-  return comments.value.filter((c) => {
+  const matches = (c) => {
+    if (!q) return true
     const text = stripHtml(c.content).toLowerCase()
     const author = (c.author_name || '').toLowerCase()
     return text.includes(q) || author.includes(q)
-  })
+  }
+  return roots
+    .map((root) => {
+      const replies = repliesByParent.get(root.id) || []
+      if (!q) return { root, replies }
+      const rootHit = matches(root)
+      const hitReplies = replies.filter(matches)
+      if (!rootHit && hitReplies.length === 0) return null
+      return { root, replies: rootHit ? replies : hitReplies }
+    })
+    .filter(Boolean)
 })
+
+function startReply(item) {
+  replyToId.value = item.id
+}
+
+function cancelReply() {
+  replyToId.value = null
+}
 
 function formatTime(v) {
   if (!v) return ''
@@ -323,6 +421,11 @@ async function saveImageContent() {
   }
 }
 
+async function fetchMentionUsers(query) {
+  const res = await usersMentionableApi({ search: query || undefined })
+  return res.data || []
+}
+
 async function sendComment() {
   const editor = commentEditorRef.value
   if (!editor?.hasContent?.()) {
@@ -330,14 +433,23 @@ async function sendComment() {
     return
   }
   const content = editor.getHtml()
+  const mentionedUserIds = editor.getMentionedUserIds?.() || []
+  const parentId = replyToId.value
   sending.value = true
   try {
-    const res = await orderCommentCreateApi(props.orderId, props.stage, content)
+    const res = await orderCommentCreateApi(
+      props.orderId,
+      props.stage,
+      content,
+      mentionedUserIds,
+      parentId,
+    )
     if (res.data) {
       comments.value = [...comments.value, res.data]
     }
     editor.clear()
     commentDraft.value = ''
+    replyToId.value = null
   } catch (e) {
     ElMessage.error(e?.message || 'error')
   } finally {
@@ -349,6 +461,7 @@ watch(
   () => props.orderId,
   () => {
     translationMap.value = {}
+    replyToId.value = null
     load()
   },
   { immediate: true },
@@ -413,13 +526,36 @@ watch(
   max-height: 420px;
   overflow: auto;
 }
+.comment-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px;
+  border-radius: 10px;
+}
+.comment-thread.is-reply-target {
+  background: var(--erp-accent-soft, #ecfdf5);
+}
 .comment-item {
   background: #f8fafc;
   border-radius: 8px;
   padding: 10px 12px;
 }
+.comment-reply {
+  margin-left: 16px;
+  border-left: 2px solid var(--erp-border);
+}
 .comment-body {
   margin-top: 6px;
+}
+.comment-body :deep(.mention) {
+  display: inline-block;
+  padding: 0 4px;
+  margin: 0 1px;
+  border-radius: 4px;
+  background: #ecfdf5;
+  color: #0f766e;
+  font-weight: 600;
 }
 .comment-head {
   display: flex;
@@ -430,9 +566,29 @@ watch(
 }
 .comment-head-left {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   min-width: 0;
+}
+.comment-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.reply-to-label {
+  font-size: 12px;
+}
+.reply-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--erp-accent-soft, #ecfdf5);
+  font-size: 13px;
 }
 .comment-translation {
   margin-top: 10px;

@@ -49,6 +49,8 @@ function eventLabel(type) {
   if (type === 'comment') return t('notification.comment')
   if (type === 'advance') return t('notification.advance')
   if (type === 'rollback') return t('notification.rollback')
+  if (type === 'mention') return t('notification.mention')
+  if (type === 'reply') return t('notification.reply')
   return t('notification.upload')
 }
 
