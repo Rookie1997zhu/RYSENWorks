@@ -4,6 +4,8 @@ from rest_framework.routers import DefaultRouter
 from apps.orders.views import (
     CommentTranslateView,
     OrderCommentListCreateView,
+    OrderMilestoneDetailView,
+    OrderMilestoneListCreateView,
     OrderViewSet,
     StageAttachmentDetailView,
     StageAttachmentListCreateView,
@@ -27,6 +29,16 @@ urlpatterns = [
         "orders/<int:order_id>/comments/",
         OrderCommentListCreateView.as_view(),
         name="order_comments",
+    ),
+    path(
+        "orders/<int:order_id>/milestones/",
+        OrderMilestoneListCreateView.as_view(),
+        name="order_milestones",
+    ),
+    path(
+        "orders/<int:order_id>/milestones/<int:milestone_id>/",
+        OrderMilestoneDetailView.as_view(),
+        name="order_milestone_detail",
     ),
     path(
         "orders/<int:order_id>/comments/<int:comment_id>/translate/",

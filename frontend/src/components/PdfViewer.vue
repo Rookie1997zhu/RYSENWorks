@@ -10,11 +10,11 @@
       <el-button size="small" :disabled="page >= pageCount || loading" @click="goPage(page + 1)">
         {{ t('order.pdfNextPage') }}
       </el-button>
-      <el-button size="small" :disabled="scale <= 0.5 || loading" @click="changeScale(-0.25)">
+      <el-button size="small" :disabled="zoom <= 0.5 || loading" @click="changeScale(-0.25)">
         {{ t('order.pdfZoomOut') }}
       </el-button>
-      <span class="pdf-zoom-label">{{ Math.round(scale * 100) }}%</span>
-      <el-button size="small" :disabled="scale >= 2.5 || loading" @click="changeScale(0.25)">
+      <span class="pdf-zoom-label">{{ Math.round(zoom * 100) }}%</span>
+      <el-button size="small" :disabled="zoom >= 2.5 || loading" @click="changeScale(0.25)">
         {{ t('order.pdfZoomIn') }}
       </el-button>
     </div>
@@ -46,9 +46,18 @@ const scrollRef = ref(null)
 const loading = ref(true)
 const page = ref(1)
 const pageCount = ref(0)
-const scale = ref(1.2)
+/** 用户缩放倍率，相对「适应宽度」基准 */
+const zoom = ref(1)
+/** 让页面宽度贴合容器的基准缩放；singlePageSheets 的整表单页会远小于 1 */
+const fitScale = ref(1)
 const loadedBytes = ref(0)
 const totalBytes = ref(0)
+
+// 浏览器 canvas 有边长与总像素上限，超出会渲染空白
+const MAX_CANVAS_SIDE = 16384
+const MAX_CANVAS_PIXELS = 64 * 1024 * 1024
+const DEFAULT_SCALE = 1.2
+const MAX_FIT_SCALE = 1.5
 
 let pdfDoc = null
 let renderTask = null
@@ -67,6 +76,19 @@ async function loadPdfJs() {
   return pdfjs
 }
 
+function computeFitScale(pdfPage) {
+  const base = pdfPage.getViewport({ scale: 1 })
+  const available = (scrollRef.value?.clientWidth || 0) - 16
+  if (available <= 0 || !base.width) return DEFAULT_SCALE
+  return Math.min(available / base.width, MAX_FIT_SCALE)
+}
+
+function clampScale(base, desired) {
+  const sideLimit = Math.min(MAX_CANVAS_SIDE / base.width, MAX_CANVAS_SIDE / base.height)
+  const areaLimit = Math.sqrt(MAX_CANVAS_PIXELS / (base.width * base.height))
+  return Math.max(0.05, Math.min(desired, sideLimit, areaLimit))
+}
+
 async function renderPage(num) {
   if (!pdfDoc || destroyed) return
   const canvas = canvasRef.value
@@ -82,7 +104,10 @@ async function renderPage(num) {
   }
 
   const pdfPage = await pdfDoc.getPage(num)
-  const viewport = pdfPage.getViewport({ scale: scale.value })
+  const base = pdfPage.getViewport({ scale: 1 })
+  const viewport = pdfPage.getViewport({
+    scale: clampScale(base, fitScale.value * zoom.value),
+  })
   const context = canvas.getContext('2d')
   canvas.height = viewport.height
   canvas.width = viewport.width
@@ -102,6 +127,8 @@ async function openDocument() {
   totalBytes.value = 0
   page.value = 1
   pageCount.value = 0
+  zoom.value = 1
+  fitScale.value = DEFAULT_SCALE
   pdfDoc = null
 
   try {
@@ -123,6 +150,7 @@ async function openDocument() {
     if (destroyed) return
     pageCount.value = pdfDoc.numPages || 1
     await nextTick()
+    fitScale.value = computeFitScale(await pdfDoc.getPage(1))
     await renderPage(1)
     loading.value = false
     emit('ready')
@@ -142,9 +170,9 @@ function goPage(num) {
 }
 
 function changeScale(delta) {
-  const next = Math.min(2.5, Math.max(0.5, Math.round((scale.value + delta) * 100) / 100))
-  if (next === scale.value) return
-  scale.value = next
+  const next = Math.min(2.5, Math.max(0.5, Math.round((zoom.value + delta) * 100) / 100))
+  if (next === zoom.value) return
+  zoom.value = next
   renderPage(page.value)
 }
 
@@ -209,9 +237,10 @@ onBeforeUnmount(() => {
   text-align: center;
 }
 .pdf-canvas {
-  display: inline-block;
-  max-width: 100%;
-  vertical-align: top;
+  display: block;
+  /* 放大或整表单页时靠容器横向滚动；限制宽度会压扁画面 */
+  max-width: none;
+  margin: 0 auto;
   background: #fff;
   box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
 }

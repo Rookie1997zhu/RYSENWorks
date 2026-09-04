@@ -8,11 +8,20 @@ from django.conf import settings
 logger = logging.getLogger(__name__)
 
 CONVERTIBLE_EXTENSIONS = {".xlsx", ".xls", ".docx"}
+SPREADSHEET_EXTENSIONS = {".xlsx", ".xls"}
 
 
 def is_convertible_filename(filename: str) -> bool:
     ext = os.path.splitext((filename or "").lower())[1]
     return ext in CONVERTIBLE_EXTENSIONS
+
+
+def buildConvertOptions(original_name: str) -> dict[str, str]:
+    """表格默认会被切成多张 A4；singlePageSheets 让整张表输出到一页。"""
+    ext = os.path.splitext((original_name or "").lower())[1]
+    if ext in SPREADSHEET_EXTENSIONS:
+        return {"singlePageSheets": "true"}
+    return {}
 
 
 def convert_to_pdf(file_path: str, original_name: str) -> bytes | None:
@@ -34,11 +43,13 @@ def convert_to_pdf(file_path: str, original_name: str) -> bytes | None:
     timeout = getattr(settings, "GOTENBERG_CONVERT_TIMEOUT", 120)
     started = time.perf_counter()
 
+    options = buildConvertOptions(original_name)
+
     try:
         with open(file_path, "rb") as fh:
             files = {"files": (original_name or os.path.basename(file_path), fh)}
             with httpx.Client(timeout=timeout) as client:
-                response = client.post(url, files=files)
+                response = client.post(url, files=files, data=options)
         elapsed_ms = int((time.perf_counter() - started) * 1000)
         if response.status_code != 200:
             logger.error(

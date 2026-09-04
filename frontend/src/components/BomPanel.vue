@@ -6,6 +6,15 @@
         <el-button v-if="canWrite" size="small" type="primary" @click="openDialog">
           {{ t('bom.open') }}
         </el-button>
+        <el-upload
+          v-if="canWrite"
+          :show-file-list="false"
+          accept=".xlsx,.xls,.csv"
+          :disabled="importing"
+          :http-request="onImportBom"
+        >
+          <el-button size="small" :loading="importing">{{ t('bom.import') }}</el-button>
+        </el-upload>
         <el-select
           v-if="boms.length > 1"
           v-model="activeId"
@@ -27,6 +36,105 @@
     <div v-else class="bom-summary-line muted">
       {{ bom.title }} · {{ statusLabel(bom.status) }} · {{ genLabel(bom.generation_status) }}
     </div>
+
+    <div class="bom-document-zone">
+      <div class="bom-document-head">
+        <h4>{{ t('bom.documentZone') }}</h4>
+        <div class="bom-document-actions">
+          <el-select
+            v-if="documents.length > 1"
+            v-model="activeDocumentId"
+            size="small"
+            style="width: 220px"
+            @change="onSelectDocument"
+          >
+            <el-option
+              v-for="doc in documents"
+              :key="doc.id"
+              :label="doc.original_name"
+              :value="doc.id"
+            />
+          </el-select>
+          <template v-if="activeDocument">
+            <el-button
+              size="small"
+              plain
+              :disabled="!canPreviewActiveDocument"
+              @click="openDocumentPreview"
+            >
+              {{ t('bom.preview') }}
+            </el-button>
+            <el-button size="small" plain :loading="downloadingDoc" @click="downloadActiveDocument">
+              {{ t('order.download') }}
+            </el-button>
+            <el-button
+              v-if="canWrite"
+              size="small"
+              plain
+              type="danger"
+              :loading="deletingDoc"
+              @click="deleteActiveDocument"
+            >
+              {{ t('common.delete') }}
+            </el-button>
+          </template>
+        </div>
+      </div>
+      <div v-if="documentsLoading" class="muted">{{ t('common.loading') }}</div>
+      <div v-else-if="!activeDocument" class="muted">{{ t('bom.documentEmpty') }}</div>
+      <div v-else class="bom-document-body">
+        <p class="bom-document-name">{{ activeDocument.original_name }}</p>
+        <p
+          v-if="['pending', 'processing'].includes(activeDocument.conversion_status)"
+          class="muted converting-hint"
+        >
+          {{ t('order.converting') }}
+        </p>
+        <p
+          v-else-if="activeDocument.conversion_status === 'failed'"
+          class="muted converting-hint"
+        >
+          {{ t('order.convertFailed') }}
+        </p>
+      </div>
+    </div>
+
+    <el-dialog
+      v-model="documentPreviewVisible"
+      :title="documentPreviewTitle"
+      class="responsive-dialog preview-dialog"
+      width="80%"
+      destroy-on-close
+      append-to-body
+      @closed="onDocumentPreviewClosed"
+    >
+      <div class="bom-document-preview-body">
+        <PdfViewer
+          v-if="documentPreviewVisible && documentPreviewPdfUrl && !documentPreviewUseIframe"
+          :url="documentPreviewPdfUrl"
+          @ready="onDocumentPreviewReady"
+          @error="onDocumentPreviewError"
+        />
+        <iframe
+          v-else-if="documentPreviewVisible && documentPreviewPdfUrl && documentPreviewUseIframe"
+          :src="documentPreviewPdfUrl"
+          class="bom-preview-iframe"
+          title="bom-preview"
+          @load="onDocumentPreviewReady"
+        />
+        <div v-if="documentPreviewSlow" class="bom-preview-fallback">
+          <p class="muted">{{ t('order.previewSlow') }}</p>
+          <div class="bom-preview-fallback-actions">
+            <el-button size="small" @click="openDocumentPreviewInNewTab">
+              {{ t('order.openInNewTab') }}
+            </el-button>
+            <el-button size="small" type="primary" :loading="downloadingDoc" @click="downloadActiveDocument">
+              {{ t('order.download') }}
+            </el-button>
+          </div>
+        </div>
+      </div>
+    </el-dialog>
 
     <el-dialog
       v-model="dialogVisible"
@@ -284,18 +392,24 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import StockItemPicker from '@/components/StockItemPicker.vue'
 import {
   bomCreateApi,
+  bomDocumentDeleteApi,
+  bomDocumentImportApi,
+  bomDocumentListApi,
   bomGenerateDocumentApi,
   bomListApi,
   bomUpdateApi,
   bomUploadImageApi,
 } from '@/api'
 import { useAuthStore } from '@/stores/auth'
+import { downloadFile } from '@/utils/fileDownload'
+
+const PdfViewer = defineAsyncComponent(() => import('@/components/PdfViewer.vue'))
 
 const props = defineProps({
   orderId: { type: [Number, String], required: true },
@@ -310,12 +424,39 @@ const canWrite = computed(() => auth.canUploadOrAdvance('purchase'))
 const loading = ref(false)
 const saving = ref(false)
 const generating = ref(false)
+const importing = ref(false)
 const dialogVisible = ref(false)
 const pickerVisible = ref(false)
 const boms = ref([])
 const activeId = ref(null)
 const bom = ref(null)
 let pollTimer = null
+let documentPollTimer = null
+
+const documents = ref([])
+const documentsLoading = ref(false)
+const activeDocumentId = ref(null)
+const downloadingDoc = ref(false)
+const deletingDoc = ref(false)
+const documentPreviewVisible = ref(false)
+const documentPreviewPdfUrl = ref('')
+const documentPreviewUseIframe = ref(false)
+const documentPreviewSlow = ref(false)
+let documentPreviewSlowTimer = null
+
+const activeDocument = computed(
+  () => documents.value.find((d) => d.id === activeDocumentId.value) || null,
+)
+
+const canPreviewActiveDocument = computed(() => {
+  const doc = activeDocument.value
+  return Boolean(doc && doc.conversion_status === 'done' && doc.preview_pdf_url)
+})
+
+const documentPreviewTitle = computed(() => {
+  const name = activeDocument.value?.original_name
+  return name ? `${t('bom.previewTitle')} · ${name}` : t('bom.previewTitle')
+})
 
 const form = reactive(blankForm())
 
@@ -451,6 +592,193 @@ async function loadList() {
     ElMessage.error(e?.message || t('bom.loadFailed'))
   } finally {
     loading.value = false
+  }
+}
+
+function stopDocumentPoll() {
+  if (documentPollTimer) {
+    clearInterval(documentPollTimer)
+    documentPollTimer = null
+  }
+}
+
+function startDocumentPollIfNeeded() {
+  stopDocumentPoll()
+  const needsPoll = documents.value.some((d) =>
+    ['pending', 'processing'].includes(d.conversion_status),
+  )
+  if (!needsPoll) return
+  let ticks = 0
+  documentPollTimer = setInterval(async () => {
+    ticks += 1
+    await loadDocuments({ silent: true })
+    const stillPending = documents.value.some((d) =>
+      ['pending', 'processing'].includes(d.conversion_status),
+    )
+    if (!stillPending || ticks >= 40) stopDocumentPoll()
+  }, 3000)
+}
+
+async function loadDocuments({ silent = false } = {}) {
+  if (!silent) documentsLoading.value = true
+  try {
+    const res = await bomDocumentListApi(props.orderId)
+    documents.value = res.data || []
+    if (!documents.value.length) {
+      activeDocumentId.value = null
+      closeDocumentPreview()
+      return
+    }
+    const keep =
+      documents.value.find((d) => d.id === activeDocumentId.value) || documents.value[0]
+    activeDocumentId.value = keep.id
+    startDocumentPollIfNeeded()
+  } catch (e) {
+    if (!silent) ElMessage.error(e?.message || t('bom.documentLoadFailed'))
+  } finally {
+    if (!silent) documentsLoading.value = false
+  }
+}
+
+function onSelectDocument() {
+  closeDocumentPreview()
+}
+
+function clearDocumentPreviewSlowTimer() {
+  if (documentPreviewSlowTimer) {
+    clearTimeout(documentPreviewSlowTimer)
+    documentPreviewSlowTimer = null
+  }
+}
+
+function startDocumentPreviewSlowWatch() {
+  clearDocumentPreviewSlowTimer()
+  documentPreviewSlow.value = false
+  documentPreviewSlowTimer = setTimeout(() => {
+    documentPreviewSlow.value = true
+  }, 8000)
+}
+
+function closeDocumentPreview() {
+  clearDocumentPreviewSlowTimer()
+  documentPreviewVisible.value = false
+  documentPreviewPdfUrl.value = ''
+  documentPreviewUseIframe.value = false
+  documentPreviewSlow.value = false
+}
+
+function onDocumentPreviewClosed() {
+  clearDocumentPreviewSlowTimer()
+  documentPreviewPdfUrl.value = ''
+  documentPreviewUseIframe.value = false
+  documentPreviewSlow.value = false
+}
+
+function onDocumentPreviewReady() {
+  clearDocumentPreviewSlowTimer()
+  documentPreviewSlow.value = false
+}
+
+function onDocumentPreviewError() {
+  // 与附件预览一致：PdfViewer 失败后改 iframe，不立刻关弹窗
+  documentPreviewUseIframe.value = true
+  startDocumentPreviewSlowWatch()
+}
+
+function openDocumentPreviewInNewTab() {
+  const url = documentPreviewPdfUrl.value
+  if (url) window.open(url, '_blank', 'noopener')
+}
+
+async function openDocumentPreview() {
+  const doc = activeDocument.value
+  if (!doc) return
+
+  const status = doc.conversion_status
+  if (status === 'pending' || status === 'processing') {
+    ElMessage.info(t('order.convertingWait'))
+    return
+  }
+  if (status === 'failed') {
+    ElMessage.warning(t('order.convertFailed'))
+    return
+  }
+
+  // 打开前静默刷新，降低签名 URL 过期导致空白的概率
+  await loadDocuments({ silent: true })
+  const fresh = activeDocument.value
+  if (!fresh?.preview_pdf_url || fresh.conversion_status !== 'done') {
+    if (['pending', 'processing'].includes(fresh?.conversion_status)) {
+      ElMessage.info(t('order.convertingWait'))
+    } else {
+      ElMessage.warning(t('order.convertFailed'))
+    }
+    return
+  }
+
+  documentPreviewUseIframe.value = false
+  documentPreviewSlow.value = false
+  documentPreviewPdfUrl.value = fresh.preview_pdf_url
+  documentPreviewVisible.value = true
+  startDocumentPreviewSlowWatch()
+}
+
+function isAllowedBomFile(file) {
+  const name = (file?.name || '').toLowerCase()
+  return name.endsWith('.xlsx') || name.endsWith('.xls') || name.endsWith('.csv')
+}
+
+async function onImportBom(opt) {
+  const file = opt?.file
+  if (!file) return
+  if (!isAllowedBomFile(file)) {
+    ElMessage.warning(t('bom.importInvalidType'))
+    return
+  }
+  importing.value = true
+  try {
+    await bomDocumentImportApi(props.orderId, file)
+    ElMessage.success(t('bom.importSuccess'))
+    await loadDocuments()
+    emit('changed')
+  } catch (e) {
+    ElMessage.error(e?.message || t('bom.saveFailed'))
+  } finally {
+    importing.value = false
+  }
+}
+
+async function downloadActiveDocument() {
+  const doc = activeDocument.value
+  if (!doc?.file_url) return
+  downloadingDoc.value = true
+  try {
+    await downloadFile(doc.file_url, doc.original_name)
+  } catch (e) {
+    ElMessage.error(e?.message || 'download failed')
+  } finally {
+    downloadingDoc.value = false
+  }
+}
+
+async function deleteActiveDocument() {
+  const doc = activeDocument.value
+  if (!doc) return
+  try {
+    await ElMessageBox.confirm(t('bom.documentDeleteConfirm'), t('common.delete'))
+  } catch {
+    return
+  }
+  deletingDoc.value = true
+  try {
+    await bomDocumentDeleteApi(doc.id)
+    ElMessage.success(t('bom.documentDeleted'))
+    await loadDocuments()
+    emit('changed')
+  } catch (e) {
+    ElMessage.error(e?.message || t('bom.saveFailed'))
+  } finally {
+    deletingDoc.value = false
   }
 }
 
@@ -620,6 +948,7 @@ function startPoll() {
       ElMessage.success(t('bom.generateDone'))
       stopPoll()
       generating.value = false
+      await loadDocuments()
       emit('changed')
     } else if (status === 'failed') {
       ElMessage.error(bom.value?.generation_error || t('bom.generateFailed'))
@@ -659,13 +988,20 @@ watch(
   () => props.orderId,
   () => {
     stopPoll()
+    stopDocumentPoll()
     activeId.value = null
+    activeDocumentId.value = null
     loadList()
+    loadDocuments()
   },
   { immediate: true },
 )
 
-onBeforeUnmount(stopPoll)
+onBeforeUnmount(() => {
+  stopPoll()
+  stopDocumentPoll()
+  clearDocumentPreviewSlowTimer()
+})
 </script>
 
 <style scoped>
@@ -690,6 +1026,63 @@ onBeforeUnmount(stopPoll)
 }
 .bom-summary-line {
   font-size: 13px;
+}
+.bom-document-zone {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--erp-border, #e5e7eb);
+  border-radius: 10px;
+  background: #fafbfc;
+}
+.bom-document-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.bom-document-head h4 {
+  margin: 0;
+  font-size: 14px;
+}
+.bom-document-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.bom-document-name {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.converting-hint {
+  margin: 0;
+  font-size: 12px;
+}
+.bom-document-preview-body {
+  min-height: 240px;
+}
+.bom-preview-iframe {
+  width: 100%;
+  height: calc(92vh - 140px);
+  border: none;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+.bom-preview-fallback {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px dashed var(--erp-border, #e5e7eb);
+  border-radius: 8px;
+  background: #fafafa;
+}
+.bom-preview-fallback-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
 }
 .muted {
   color: var(--el-text-color-secondary);

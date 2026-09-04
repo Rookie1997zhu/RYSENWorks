@@ -377,7 +377,7 @@ def generateAndAttachBomDocument(bom_id: int, user_id: int | None) -> list[int]:
                 stage=Order.Stage.PURCHASE,
                 original_name=marked,
                 is_image=False,
-                display_zone=StageAttachment.DisplayZone.PANEL,
+                display_zone=StageAttachment.DisplayZone.BOM,
                 conversion_status=StageAttachment.ConversionStatus.PENDING,
                 uploaded_by=user,
             )

@@ -4,7 +4,7 @@ from rest_framework import serializers
 from apps.catalog.serializers import CustomerSerializer, EndCustomerSerializer, ProductSerializer
 from apps.common.html_sanitize import html_has_content, sanitize_html
 from apps.orders.cover_image import extractFirstImageSrc
-from apps.orders.models import Order, StageAttachment, StageComment, StageFolder
+from apps.orders.models import Order, OrderMilestone, StageAttachment, StageComment, StageFolder
 from apps.orders.rich_media_urls import normalizeRichMediaHtml, resignMediaSrc, resignRichMediaHtml
 
 
@@ -442,8 +442,66 @@ class OrderScheduleQuerySerializer(serializers.Serializer):
         return attrs
 
 
+class OrderMilestoneSerializer(serializers.ModelSerializer):
+    created_by_name = serializers.SerializerMethodField()
+    kind_label = serializers.CharField(source="get_kind_display", read_only=True)
+
+    class Meta:
+        model = OrderMilestone
+        fields = (
+            "id",
+            "order",
+            "kind",
+            "kind_label",
+            "date",
+            "title",
+            "quantity",
+            "is_done",
+            "done_at",
+            "created_by",
+            "created_by_name",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = (
+            "id",
+            "order",
+            "kind_label",
+            "created_by",
+            "created_by_name",
+            "created_at",
+            "updated_at",
+        )
+
+    def get_created_by_name(self, obj):
+        return user_display_name(obj.created_by)
+
+
+class OrderMilestoneWriteSerializer(serializers.Serializer):
+    kind = serializers.ChoiceField(choices=OrderMilestone.Kind.choices, required=False)
+    date = serializers.DateField(required=False)
+    title = serializers.CharField(max_length=200, required=False, allow_blank=True)
+    quantity = serializers.IntegerField(required=False, allow_null=True, min_value=1)
+    is_done = serializers.BooleanField(required=False)
+    done_at = serializers.DateField(required=False, allow_null=True)
+
+    def validate_title(self, value):
+        return (value or "").strip()
+
+    def validate(self, attrs):
+        kind = attrs.get("kind", getattr(self.instance, "kind", None))
+        if "title" in attrs:
+            title = attrs.get("title") or ""
+        else:
+            title = (getattr(self.instance, "title", "") or "") if self.instance else ""
+        if kind == OrderMilestone.Kind.OTHER and not title:
+            raise serializers.ValidationError({"title": "类型为其他时必须填写说明"})
+        return attrs
+
+
 class OrderScheduleSerializer(serializers.ModelSerializer):
     start_date = serializers.SerializerMethodField()
+    milestones = OrderMilestoneSerializer(many=True, read_only=True)
 
     class Meta:
         model = Order
@@ -454,6 +512,7 @@ class OrderScheduleSerializer(serializers.ModelSerializer):
             "start_date",
             "delivery_date",
             "current_stage",
+            "milestones",
         )
 
     def get_start_date(self, obj):

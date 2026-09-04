@@ -78,10 +78,13 @@ export default {
     tabActive: '진행 중',
     tabDone: '완료됨',
     searchPlaceholder: '주문번호 / 이름 / 고객 / 단계',
+    noCover: '표지 없음',
   },
   orderDetail: {
     startDate: '시작일',
     delivery: '납기',
+    images: '이미지',
+    noImages: '이미지 없음',
     loadingComments: '댓글 로딩 중…',
     noComments: '댓글 없음',
     noSearchResults: '일치하는 댓글 없음',

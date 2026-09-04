@@ -49,18 +49,34 @@
       class="row"
       @click="openDetail(item)"
     >
-      <view class="row-top">
-        <text class="order-no">{{ item.order_no || '-' }}</text>
-        <view v-if="(item.unread_count || 0) > 0" class="badge">
-          {{ unreadLabel(item.unread_count) }}
+      <view class="row-body">
+        <view class="cover-wrap">
+          <image
+            v-if="item.cover_image_url && !coverFailedIds[item.id]"
+            class="cover-img"
+            :src="item.cover_image_url"
+            mode="aspectFill"
+            @error="onCoverError(item.id)"
+          />
+          <view v-else class="cover-placeholder">
+            <text>{{ t('orders.noCover') }}</text>
+          </view>
+        </view>
+        <view class="row-info">
+          <view class="row-top">
+            <text class="order-no">{{ item.order_no || '-' }}</text>
+            <view v-if="(item.unread_count || 0) > 0" class="badge">
+              {{ unreadLabel(item.unread_count) }}
+            </view>
+          </view>
+          <text class="name">{{ item.name || t('orders.unnamed') }}</text>
+          <view class="meta">
+            <text>{{ customerName(item) }}</text>
+            <text>{{ item.delivery_date || t('orders.noDelivery') }}</text>
+          </view>
+          <text class="stage">{{ stageLabel(item.current_stage) }}</text>
         </view>
       </view>
-      <text class="name">{{ item.name || t('orders.unnamed') }}</text>
-      <view class="meta">
-        <text>{{ customerName(item) }}</text>
-        <text>{{ item.delivery_date || t('orders.noDelivery') }}</text>
-      </view>
-      <text class="stage">{{ stageLabel(item.current_stage) }}</text>
     </view>
 
     <view v-if="loadingMore" class="footer">{{ t('common.loadingMore') }}</view>
@@ -93,6 +109,7 @@ const loading = ref(false)
 const loadingMore = ref(false)
 const page = ref(1)
 const totalPages = ref(1)
+const coverFailedIds = ref({})
 let searchTimer = null
 
 const userLabel = computed(() => {
@@ -119,6 +136,11 @@ function unreadLabel(count) {
   const n = Number(count) || 0
   if (n <= 0) return ''
   return n > 99 ? '99+' : String(n)
+}
+
+function onCoverError(id) {
+  if (id == null) return
+  coverFailedIds.value = { ...coverFailedIds.value, [id]: true }
 }
 
 function openDetail(item) {
@@ -205,6 +227,9 @@ async function fetchPage(pageNum, append) {
   totalPages.value = pagination.total_pages || 1
   page.value = pagination.page || pageNum
   orders.value = append ? orders.value.concat(rows) : rows
+  if (!append) {
+    coverFailedIds.value = {}
+  }
   if (pageNum === 1 && !append) {
     writeCache(rows)
   }
@@ -334,8 +359,43 @@ onReachBottom(() => {
 .row {
   background: #fff;
   border-radius: 14rpx;
-  padding: 28rpx;
+  padding: 20rpx;
   margin-bottom: 20rpx;
+}
+.row-body {
+  display: flex;
+  gap: 20rpx;
+  align-items: stretch;
+}
+.cover-wrap {
+  width: 140rpx;
+  height: 140rpx;
+  flex-shrink: 0;
+  border-radius: 12rpx;
+  overflow: hidden;
+  background: #eef3f6;
+}
+.cover-img {
+  width: 140rpx;
+  height: 140rpx;
+  display: block;
+}
+.cover-placeholder {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8rpx;
+  box-sizing: border-box;
+  text-align: center;
+  font-size: 20rpx;
+  color: #889;
+  line-height: 1.3;
+}
+.row-info {
+  flex: 1;
+  min-width: 0;
 }
 .row-top {
   display: flex;
@@ -360,20 +420,24 @@ onReachBottom(() => {
 }
 .name {
   display: block;
-  margin-top: 12rpx;
+  margin-top: 8rpx;
   font-size: 28rpx;
   color: #222;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .meta {
   display: flex;
   justify-content: space-between;
-  margin-top: 12rpx;
+  gap: 12rpx;
+  margin-top: 8rpx;
   font-size: 24rpx;
   color: #7a8a94;
 }
 .stage {
   display: inline-block;
-  margin-top: 16rpx;
+  margin-top: 12rpx;
   font-size: 24rpx;
   color: #2a6f7a;
   background: #e8f3f5;

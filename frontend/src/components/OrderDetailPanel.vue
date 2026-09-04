@@ -49,6 +49,114 @@
         </div>
       </div>
 
+      <div class="milestones-block">
+        <div class="milestones-header">
+          <h3 class="milestones-title">{{ t('order.milestones.title') }}</h3>
+          <el-button
+            v-if="!auth.isCustomer"
+            size="small"
+            type="primary"
+            plain
+            @click="openMilestoneCreate"
+          >
+            {{ t('order.milestones.add') }}
+          </el-button>
+        </div>
+        <p class="milestones-delivery muted">
+          {{ t('order.milestones.deliveryLabel') }}
+          · {{ order.delivery_date || '—' }}
+        </p>
+        <p v-if="!milestones.length" class="muted milestones-empty">
+          {{ t('order.milestones.empty') }}
+        </p>
+        <ul v-else class="milestones-list">
+          <li
+            v-for="m in milestones"
+            :key="m.id"
+            class="milestone-row"
+            :class="{ overdue: isMilestoneOverdue(m), done: m.is_done }"
+          >
+            <div class="milestone-main">
+              <span class="milestone-kind">{{ kindLabel(m.kind) }}</span>
+              <span class="milestone-date">{{ m.date }}</span>
+              <span v-if="m.title" class="milestone-note">{{ m.title }}</span>
+              <span v-if="m.quantity != null" class="milestone-qty muted">
+                × {{ m.quantity }}
+              </span>
+              <span v-if="m.is_done" class="milestone-status done-tag">
+                {{ t('order.milestones.done') }}
+                <template v-if="m.done_at"> · {{ m.done_at }}</template>
+              </span>
+              <span v-else-if="isMilestoneOverdue(m)" class="milestone-status overdue-tag">
+                {{ t('order.milestones.overdue') }}
+              </span>
+            </div>
+            <div v-if="!auth.isCustomer" class="milestone-actions">
+              <el-button
+                v-if="!m.is_done"
+                size="small"
+                text
+                type="primary"
+                :loading="milestoneBusyId === m.id"
+                @click="markMilestoneDone(m)"
+              >
+                {{ t('order.milestones.markDone') }}
+              </el-button>
+              <el-button
+                size="small"
+                text
+                type="danger"
+                :loading="milestoneBusyId === m.id"
+                @click="deleteMilestone(m)"
+              >
+                {{ t('common.delete') }}
+              </el-button>
+            </div>
+          </li>
+        </ul>
+      </div>
+
+      <el-dialog
+        v-model="milestoneDialogVisible"
+        :title="t('order.milestones.add')"
+        width="440px"
+        append-to-body
+        @closed="resetMilestoneForm"
+      >
+        <el-form label-width="90px">
+          <el-form-item :label="t('order.milestones.kind')">
+            <el-select v-model="milestoneForm.kind" style="width: 100%">
+              <el-option
+                v-for="opt in milestoneKindOptions"
+                :key="opt.value"
+                :label="opt.label"
+                :value="opt.value"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item :label="t('order.milestones.date')" required>
+            <el-date-picker
+              v-model="milestoneForm.date"
+              type="date"
+              value-format="YYYY-MM-DD"
+              style="width: 100%"
+            />
+          </el-form-item>
+          <el-form-item :label="t('order.milestones.note')">
+            <el-input v-model="milestoneForm.title" maxlength="200" />
+          </el-form-item>
+          <el-form-item :label="t('order.milestones.quantity')">
+            <el-input-number v-model="milestoneForm.quantity" :min="1" controls-position="right" />
+          </el-form-item>
+        </el-form>
+        <template #footer>
+          <el-button @click="milestoneDialogVisible = false">{{ t('common.cancel') }}</el-button>
+          <el-button type="primary" :loading="milestoneSaving" @click="saveMilestone">
+            {{ t('common.create') }}
+          </el-button>
+        </template>
+      </el-dialog>
+
       <div class="stage-bar">
         <button
           v-for="s in stageKeys"
@@ -85,10 +193,10 @@
 </template>
 
 <script setup>
-import { computed, defineAsyncComponent, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { orderAdvanceApi, orderDetailApi, orderRollbackApi } from '@/api'
+import { orderAdvanceApi, orderDetailApi, orderMilestoneCreateApi, orderMilestoneDeleteApi, orderMilestoneListApi, orderMilestoneUpdateApi, orderRollbackApi } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 
 const StageWorkbench = defineAsyncComponent(() => import('@/components/StageWorkbench.vue'))
@@ -110,10 +218,138 @@ const advancing = ref(false)
 const rollingBack = ref(false)
 const stageKeys = ['order', 'purchase', 'warehouse', 'production', 'shipping']
 const activeStage = ref('order')
+const milestones = ref([])
+const milestoneBusyId = ref(null)
+const milestoneDialogVisible = ref(false)
+const milestoneSaving = ref(false)
+const milestoneForm = reactive({
+  kind: 'confirm_sample',
+  date: '',
+  title: '',
+  quantity: null,
+})
+
+const KIND_I18N = {
+  confirm_sample: 'confirmSample',
+  pre_production_sample: 'preProductionSample',
+  bulk_sample: 'bulkSample',
+  checkpoint: 'checkpoint',
+  other: 'other',
+}
+
+const milestoneKindOptions = computed(() =>
+  Object.entries(KIND_I18N).map(([value, key]) => ({
+    value,
+    label: t(`order.milestones.kinds.${key}`),
+  })),
+)
 
 const needsReview = computed(() =>
   ['purchase', 'warehouse', 'production', 'shipping'].includes(activeStage.value),
 )
+
+function todayKey() {
+  const d = new Date()
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
+function kindLabel(kind) {
+  const key = KIND_I18N[kind]
+  return key ? t(`order.milestones.kinds.${key}`) : kind
+}
+
+function isMilestoneOverdue(m) {
+  if (!m || m.is_done || !m.date) return false
+  return m.date < todayKey()
+}
+
+function resetMilestoneForm() {
+  milestoneForm.kind = 'confirm_sample'
+  milestoneForm.date = ''
+  milestoneForm.title = ''
+  milestoneForm.quantity = null
+}
+
+function openMilestoneCreate() {
+  resetMilestoneForm()
+  milestoneDialogVisible.value = true
+}
+
+async function loadMilestones() {
+  if (!props.orderId) {
+    milestones.value = []
+    return
+  }
+  try {
+    const res = await orderMilestoneListApi(props.orderId)
+    milestones.value = res.data || []
+  } catch (e) {
+    milestones.value = []
+    ElMessage.error(e?.message || '加载失败')
+  }
+}
+
+async function saveMilestone() {
+  if (!milestoneForm.date) {
+    ElMessage.warning(t('order.fillRequired'))
+    return
+  }
+  if (milestoneForm.kind === 'other' && !(milestoneForm.title || '').trim()) {
+    ElMessage.warning(t('order.fillRequired'))
+    return
+  }
+  milestoneSaving.value = true
+  try {
+    const payload = {
+      kind: milestoneForm.kind,
+      date: milestoneForm.date,
+      title: (milestoneForm.title || '').trim(),
+    }
+    if (milestoneForm.quantity != null) payload.quantity = milestoneForm.quantity
+    await orderMilestoneCreateApi(props.orderId, payload)
+    ElMessage.success(t('order.milestones.createSuccess'))
+    milestoneDialogVisible.value = false
+    await loadMilestones()
+  } catch (e) {
+    ElMessage.error(e?.message || '创建失败')
+  } finally {
+    milestoneSaving.value = false
+  }
+}
+
+async function markMilestoneDone(m) {
+  milestoneBusyId.value = m.id
+  try {
+    await orderMilestoneUpdateApi(props.orderId, m.id, { is_done: true })
+    ElMessage.success(t('order.milestones.updateSuccess'))
+    await loadMilestones()
+  } catch (e) {
+    ElMessage.error(e?.message || '更新失败')
+  } finally {
+    milestoneBusyId.value = null
+  }
+}
+
+async function deleteMilestone(m) {
+  try {
+    await ElMessageBox.confirm(t('order.milestones.deleteConfirm'), t('common.delete'))
+  } catch {
+    return
+  }
+  milestoneBusyId.value = m.id
+  try {
+    await orderMilestoneDeleteApi(props.orderId, m.id)
+    ElMessage.success(t('order.milestones.deleteSuccess'))
+    await loadMilestones()
+  } catch (e) {
+    ElMessage.error(e?.message || '删除失败')
+  } finally {
+    milestoneBusyId.value = null
+  }
+}
 
 function stageIndex(s) {
   return stageKeys.indexOf(s)
@@ -168,7 +404,10 @@ async function load() {
   if (!props.orderId) return
   loading.value = true
   try {
-    const res = await orderDetailApi(props.orderId)
+    const [res] = await Promise.all([
+      orderDetailApi(props.orderId),
+      loadMilestones(),
+    ])
     order.value = res.data
     activeStage.value = resolveLandingStage()
     emit('loaded', order.value)
@@ -286,6 +525,91 @@ defineExpose({ reload: load })
   font-size: 12px;
   line-height: 1.4;
   text-align: right;
+}
+.milestones-block {
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--erp-border);
+  border-radius: 10px;
+  background: #fafbfc;
+}
+.milestones-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.milestones-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.milestones-delivery {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+.milestones-empty {
+  margin: 0;
+  font-size: 13px;
+}
+.milestones-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.milestone-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #fff;
+  border: 1px solid var(--erp-border);
+}
+.milestone-row.overdue {
+  border-color: #fca5a5;
+  background: #fef2f2;
+}
+.milestone-row.done {
+  opacity: 0.85;
+}
+.milestone-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+  font-size: 13px;
+}
+.milestone-kind {
+  font-weight: 600;
+  color: var(--erp-accent);
+}
+.milestone-date {
+  font-variant-numeric: tabular-nums;
+}
+.milestone-note {
+  color: #374151;
+}
+.milestone-status {
+  font-size: 12px;
+}
+.done-tag {
+  color: #047857;
+}
+.overdue-tag {
+  color: #b91c1c;
+  font-weight: 600;
+}
+.milestone-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 0;
 }
 .stage-bar {
   display: flex;

@@ -68,6 +68,22 @@ export function orderDetailApi(id) {
   return http.get(`/orders/${id}/`)
 }
 
+export function orderMilestoneListApi(orderId) {
+  return http.get(`/orders/${orderId}/milestones/`)
+}
+
+export function orderMilestoneCreateApi(orderId, payload) {
+  return http.post(`/orders/${orderId}/milestones/`, payload)
+}
+
+export function orderMilestoneUpdateApi(orderId, milestoneId, payload) {
+  return http.patch(`/orders/${orderId}/milestones/${milestoneId}/`, payload)
+}
+
+export function orderMilestoneDeleteApi(orderId, milestoneId) {
+  return http.delete(`/orders/${orderId}/milestones/${milestoneId}/`)
+}
+
 export function orderImageContentApi(id, imageHtml) {
   return http.patch(`/orders/${id}/image-content/`, { image_html: imageHtml })
 }
@@ -347,4 +363,22 @@ export function bomUploadImageApi(id, file) {
 
 export function bomGenerateDocumentApi(id) {
   return http.post(`/boms/${id}/generate-document/`)
+}
+
+export function bomDocumentListApi(orderId) {
+  return http.get(`/orders/${orderId}/bom-documents/`)
+}
+
+export function bomDocumentImportApi(orderId, file, onUploadProgress = null) {
+  const form = new FormData()
+  form.append('file', file)
+  const config = uploadRequestConfig()
+  if (typeof onUploadProgress === 'function') {
+    config.onUploadProgress = onUploadProgress
+  }
+  return http.post(`/orders/${orderId}/bom-documents/`, form, config)
+}
+
+export function bomDocumentDeleteApi(attachmentId) {
+  return http.delete(`/bom-documents/${attachmentId}/`)
 }

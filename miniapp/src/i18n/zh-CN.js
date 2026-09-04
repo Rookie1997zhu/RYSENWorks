@@ -78,10 +78,13 @@ export default {
     tabActive: '进行中',
     tabDone: '已完成',
     searchPlaceholder: '单号 / 名称 / 客户 / 阶段',
+    noCover: '暂无封面',
   },
   orderDetail: {
     startDate: '起始日',
     delivery: '交期',
+    images: '图片',
+    noImages: '暂无图片',
     loadingComments: '加载留言…',
     noComments: '暂无留言',
     noSearchResults: '无匹配留言',

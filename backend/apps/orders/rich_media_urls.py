@@ -39,6 +39,14 @@ def _ossObjectExists(storage, name: str) -> bool:
     return found
 
 
+def markOssObjectExists(name: str, exists: bool = True) -> None:
+    """Update process-local OSS exists cache after a known put/delete."""
+    key = (name or "").lstrip("/")
+    if not key:
+        return
+    _OSS_EXISTS_CACHE[key] = bool(exists)
+
+
 def _mediaUrlPrefix() -> str:
     return (getattr(settings, "MEDIA_URL", "/media/") or "/media/").rstrip("/") + "/"
 

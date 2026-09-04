@@ -62,6 +62,24 @@
       </view>
     </view>
 
+    <view v-if="order" class="image-section">
+      <text class="image-section-title">{{ t('orderDetail.images') }}</text>
+      <view v-if="imageHtmlNormalized" class="image-body">
+        <rich-text class="image-rich" :nodes="imageHtmlNormalized" />
+        <scroll-view v-if="imageSrcs.length" scroll-x class="image-thumbs" enable-flex>
+          <image
+            v-for="(src, idx) in imageSrcs"
+            :key="src + '-' + idx"
+            class="image-thumb"
+            :src="src"
+            mode="aspectFill"
+            @click="onPreviewImages(idx)"
+          />
+        </scroll-view>
+      </view>
+      <view v-else class="image-empty">{{ t('orderDetail.noImages') }}</view>
+    </view>
+
     <view v-if="order && canViewAttachmentsSection" class="attachments">
       <view class="attachments-head">
         <text class="attachments-title">{{ t('attachments.title') }}</text>
@@ -301,7 +319,7 @@ import {
   REVIEW_REQUIRED_STAGES,
   viewableStages,
 } from '../../utils/permissions.js'
-import { normalizeRichHtml, STAGE_PROGRESS_KEYS, stripHtml } from '../../utils/richHtml.js'
+import { normalizeRichHtml, extractImageSrcs, STAGE_PROGRESS_KEYS, stripHtml } from '../../utils/richHtml.js'
 
 const { t, locale } = useI18n()
 
@@ -349,6 +367,9 @@ const showRollbackBtn = computed(() => {
 })
 
 const canUploadSelectedStage = computed(() => canUploadOrAdvance(userRole.value, selectedStage.value))
+
+const imageHtmlNormalized = computed(() => normalizeRichHtml(order.value?.image_html || ''))
+const imageSrcs = computed(() => extractImageSrcs(order.value?.image_html || ''))
 
 const stageFolders = computed(() => folderMap.value[selectedStage.value] || [])
 
@@ -446,6 +467,15 @@ function reviewLabel(status) {
   if (status === 'approved') return t('attachments.approved')
   if (status === 'rejected') return t('attachments.rejected')
   return status
+}
+
+function onPreviewImages(index) {
+  const urls = imageSrcs.value
+  if (!urls.length) return
+  uni.previewImage({
+    urls,
+    current: urls[index] || urls[0],
+  })
 }
 
 function canReviewAttachment(item) {
@@ -1230,6 +1260,47 @@ onShow(async () => {
   display: flex;
   gap: 12rpx;
   margin-top: 16rpx;
+}
+.image-section {
+  margin: 16rpx 24rpx 0;
+  padding: 24rpx;
+  background: #fff;
+  border-radius: 12rpx;
+}
+.image-section-title {
+  display: block;
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #1a3a4a;
+  margin-bottom: 16rpx;
+}
+.image-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
+.image-rich {
+  width: 100%;
+  font-size: 26rpx;
+  color: #333;
+  word-break: break-word;
+}
+.image-thumbs {
+  white-space: nowrap;
+}
+.image-thumb {
+  width: 140rpx;
+  height: 140rpx;
+  border-radius: 10rpx;
+  margin-right: 12rpx;
+  background: #eef3f6;
+  display: inline-block;
+  vertical-align: top;
+}
+.image-empty {
+  font-size: 26rpx;
+  color: #889;
+  padding: 12rpx 0;
 }
 .attachments {
   margin: 16rpx 24rpx 0;

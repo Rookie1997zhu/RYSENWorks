@@ -6,7 +6,7 @@ import uuid
 from django.conf import settings
 from django.core.files.storage import default_storage
 from django.db import transaction
-from django.db.models import Count, Exists, F, IntegerField, OuterRef, Q, Value
+from django.db.models import Count, Exists, F, IntegerField, OuterRef, Prefetch, Q, Value
 from django.db.models.functions import Coalesce, TruncDate
 from django.http import Http404
 from django.shortcuts import get_object_or_404
@@ -43,13 +43,20 @@ from apps.notifications.services import (
     create_reply_notification,
 )
 from apps.orders.access import getOrderForUser
-from apps.orders.models import Order, StageAttachment, StageComment, StageFolder
-from apps.orders.rich_media_urls import resignRichMediaHtml
+from apps.orders.models import Order, OrderMilestone, StageAttachment, StageComment, StageFolder
+from apps.orders.rich_media_urls import (
+    markOssObjectExists,
+    resignMediaSrc,
+    resignRichMediaHtml,
+    toStableMediaPath,
+)
 from apps.orders.serializers import (
     AttachmentReviewSerializer,
     OrderCreateSerializer,
     OrderImageContentSerializer,
     OrderListSerializer,
+    OrderMilestoneSerializer,
+    OrderMilestoneWriteSerializer,
     OrderScheduleQuerySerializer,
     OrderScheduleSerializer,
     OrderSerializer,
@@ -261,6 +268,9 @@ class OrderViewSet(viewsets.ModelViewSet):
             )
         from_date = query.validated_data["from_date"]
         to_date = query.validated_data["to_date"]
+        milestone_order_ids = OrderMilestone.objects.filter(
+            date__gte=from_date, date__lte=to_date
+        ).values("order_id")
         qs = (
             self.get_queryset()
             .annotate(
@@ -269,7 +279,18 @@ class OrderViewSet(viewsets.ModelViewSet):
                     TruncDate("created_at"),
                 )
             )
-            .filter(effective_start__lte=to_date, delivery_date__gte=from_date)
+            .filter(
+                Q(effective_start__lte=to_date, delivery_date__gte=from_date)
+                | Q(id__in=milestone_order_ids)
+            )
+            .prefetch_related(
+                Prefetch(
+                    "milestones",
+                    queryset=OrderMilestone.objects.filter(
+                        date__gte=from_date, date__lte=to_date
+                    ).select_related("created_by"),
+                )
+            )
             .order_by("effective_start", "id")
         )
         return ok(
@@ -384,12 +405,10 @@ def _save_rich_upload(request, order_id, upload):
     ext = os.path.splitext(upload.name)[1]
     name = f"rich_files/{order_id}/{uuid.uuid4().hex}{ext}"
     path = default_storage.save(name, upload)
-    # Persist-friendly site path for HTML embedding — never bake OSS signed URLs.
-    media_prefix = (getattr(settings, "MEDIA_URL", "/media/") or "/media/").rstrip("/") + "/"
-    relative = f"{media_prefix}{path.lstrip('/')}"
-    if request is not None:
-        return request.build_absolute_uri(relative)
-    return relative
+    # DB write paths normalize to stable /media/...; response is resigned for Quill preview.
+    markOssObjectExists(path, True)
+    stable = toStableMediaPath(path)
+    return resignMediaSrc(stable, request)
 
 
 def _comment_list_queryset(order, stage=None):
@@ -861,3 +880,98 @@ class CommentTranslateView(APIView):
             message="翻译成功",
             request=request,
         )
+
+
+def _apply_milestone_done_defaults(validated, instance=None):
+    """When marking done without done_at, default to today; clearing done clears done_at."""
+    is_done = validated.get("is_done")
+    if is_done is None and instance is not None:
+        is_done = instance.is_done
+    if is_done is True and "done_at" not in validated:
+        if instance is None or not instance.done_at:
+            validated["done_at"] = timezone.localdate()
+    if is_done is False and "done_at" not in validated:
+        validated["done_at"] = None
+    return validated
+
+
+class OrderMilestoneListCreateView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, order_id):
+        order = getOrderForUser(request.user, order_id)
+        qs = order.milestones.select_related("created_by").all()
+        return ok(OrderMilestoneSerializer(qs, many=True).data, request=request)
+
+    @transaction.atomic
+    def post(self, request, order_id):
+        if isCustomerRole(request.user):
+            return fail("AUTH_FORBIDDEN", "无权管理关键日期", request=request, status=403)
+        order = getOrderForUser(request.user, order_id)
+        serializer = OrderMilestoneWriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = dict(serializer.validated_data)
+        if "date" not in data:
+            return fail(
+                "VALIDATION_ERROR",
+                "校验失败",
+                errors={"date": "必填"},
+                request=request,
+                status=400,
+            )
+        if "kind" not in data:
+            data["kind"] = OrderMilestone.Kind.CONFIRM_SAMPLE
+        data = _apply_milestone_done_defaults(data)
+        milestone = OrderMilestone.objects.create(
+            order=order,
+            created_by=request.user,
+            kind=data.get("kind", OrderMilestone.Kind.CONFIRM_SAMPLE),
+            date=data["date"],
+            title=data.get("title", ""),
+            quantity=data.get("quantity"),
+            is_done=data.get("is_done", False),
+            done_at=data.get("done_at"),
+        )
+        milestone = OrderMilestone.objects.select_related("created_by").get(pk=milestone.pk)
+        return ok(
+            OrderMilestoneSerializer(milestone).data,
+            message="已创建",
+            request=request,
+            status=201,
+        )
+
+
+class OrderMilestoneDetailView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get_milestone(self, user, order_id, milestone_id):
+        order = getOrderForUser(user, order_id)
+        milestone = get_object_or_404(OrderMilestone, pk=milestone_id)
+        if milestone.order_id != order.id:
+            raise Http404
+        return milestone
+
+    @transaction.atomic
+    def patch(self, request, order_id, milestone_id):
+        if isCustomerRole(request.user):
+            return fail("AUTH_FORBIDDEN", "无权管理关键日期", request=request, status=403)
+        milestone = self.get_milestone(request.user, order_id, milestone_id)
+        serializer = OrderMilestoneWriteSerializer(
+            data=request.data, instance=milestone, partial=True
+        )
+        serializer.is_valid(raise_exception=True)
+        data = _apply_milestone_done_defaults(dict(serializer.validated_data), milestone)
+        for field in ("kind", "date", "title", "quantity", "is_done", "done_at"):
+            if field in data:
+                setattr(milestone, field, data[field])
+        milestone.save()
+        milestone = OrderMilestone.objects.select_related("created_by").get(pk=milestone.pk)
+        return ok(OrderMilestoneSerializer(milestone).data, message="已更新", request=request)
+
+    @transaction.atomic
+    def delete(self, request, order_id, milestone_id):
+        if isCustomerRole(request.user):
+            return fail("AUTH_FORBIDDEN", "无权管理关键日期", request=request, status=403)
+        milestone = self.get_milestone(request.user, order_id, milestone_id)
+        milestone.delete()
+        return ok({}, message="已删除", request=request)

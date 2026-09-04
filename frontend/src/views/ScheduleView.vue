@@ -12,11 +12,25 @@
       </div>
     </div>
     <div class="schedule-legend">
-      <span class="legend-hint muted">{{ t('schedule.legendHint') }}</span>
+      <div class="legend-top">
+        <span class="legend-hint muted">{{ t('schedule.legendHint') }}</span>
+        <label class="span-toggle">
+          <el-switch v-model="showSpan" size="small" @change="onShowSpanChange" />
+          <span>{{ t('schedule.showSpan') }}</span>
+        </label>
+      </div>
       <div class="legend-items">
         <span v-for="key in LEGEND_STAGE_KEYS" :key="key" class="legend-item">
           <i class="legend-swatch" :style="{ backgroundColor: STAGE_COLORS[key] }" />
           {{ t(`order.stages.${key}`) }}
+        </span>
+        <span class="legend-item">
+          <i class="legend-swatch delivery-swatch" />
+          {{ t('schedule.legendDelivery') }}
+        </span>
+        <span class="legend-item">
+          <i class="legend-swatch milestone-swatch" />
+          {{ t('schedule.legendMilestone') }}
         </span>
         <span class="legend-item">
           <i class="legend-swatch holiday-off-swatch" />
@@ -29,7 +43,7 @@
       </div>
     </div>
     <div class="panel schedule-panel">
-      <FullCalendar class="schedule-calendar" :options="calendarOptions" />
+      <FullCalendar ref="calendarRef" class="schedule-calendar" :options="calendarOptions" />
     </div>
 
     <el-dialog
@@ -107,6 +121,15 @@ const HOLIDAY_WORKDAY_BORDER = '#dc2626'
 const HOLIDAY_LABEL_ATTR = 'data-holiday-label'
 
 const LEGEND_STAGE_KEYS = ['order', 'purchase', 'warehouse', 'production', 'shipping', 'done']
+const SHOW_SPAN_STORAGE_KEY = 'erp.schedule.showSpan'
+
+const MILESTONE_KIND_I18N = {
+  confirm_sample: 'confirmSample',
+  pre_production_sample: 'preProductionSample',
+  bulk_sample: 'bulkSample',
+  checkpoint: 'checkpoint',
+  other: 'other',
+}
 
 const { t, locale } = useI18n()
 const router = useRouter()
@@ -114,6 +137,8 @@ const auth = useAuthStore()
 
 const fcLocale = computed(() => (locale.value === 'ko-KR' ? koLocale : zhCnLocale))
 const syncing = ref(false)
+const calendarRef = ref(null)
+const showSpan = ref(localStorage.getItem(SHOW_SPAN_STORAGE_KEY) === '1')
 const holidayDialogVisible = ref(false)
 const holidaySaving = ref(false)
 const holidayForm = reactive({
@@ -196,30 +221,108 @@ function splitRangeByHolidays(startStr, endStr, holidayDates) {
   return segments
 }
 
-function mapOrdersToEvents(items, holidayDates) {
+function todayKey() {
+  return formatDate(new Date())
+}
+
+function isDateOverdue(dateStr, isDone) {
+  if (isDone || !dateStr) return false
+  return toDateKey(dateStr) < todayKey()
+}
+
+function milestoneKindLabel(kind) {
+  const key = MILESTONE_KIND_I18N[kind]
+  return key ? t(`order.milestones.kinds.${key}`) : kind
+}
+
+function buildSpanEvents(o, holidayDates) {
   const events = []
-  ;(items || [])
-    .filter((o) => o.start_date && o.delivery_date)
-    .forEach((o) => {
-      const title = o.name ? `${o.order_no} ${o.name}` : o.order_no
-      const color = STAGE_COLORS[o.current_stage] || STAGE_COLORS.order
-      const startKey = toDateKey(o.start_date)
-      const endKey = toDateKey(o.delivery_date)
-      const segments = splitRangeByHolidays(startKey, endKey, holidayDates)
-      segments.forEach(([segStart, segEnd], index) => {
-        events.push({
-          id: `order-${o.id}-${index}`,
-          title,
-          start: segStart,
-          end: addOneDay(segEnd),
-          allDay: true,
-          backgroundColor: color,
-          borderColor: color,
-          extendedProps: { orderId: o.id, isHoliday: false },
-        })
-      })
+  const title = o.name ? `${o.order_no} ${o.name}` : o.order_no
+  const color = STAGE_COLORS[o.current_stage] || STAGE_COLORS.order
+  const startKey = toDateKey(o.start_date)
+  const endKey = toDateKey(o.delivery_date)
+  if (!startKey || !endKey) return events
+  const segments = splitRangeByHolidays(startKey, endKey, holidayDates)
+  segments.forEach(([segStart, segEnd], index) => {
+    events.push({
+      id: `order-span-${o.id}-${index}`,
+      title,
+      start: segStart,
+      end: addOneDay(segEnd),
+      allDay: true,
+      backgroundColor: color,
+      borderColor: color,
+      classNames: ['is-span'],
+      extendedProps: { orderId: o.id, isHoliday: false, kind: 'span' },
     })
+  })
   return events
+}
+
+function buildDeliveryChip(o) {
+  const title = o.name ? `${o.order_no} ${o.name}` : o.order_no
+  const color = STAGE_COLORS[o.current_stage] || STAGE_COLORS.order
+  const dateKey = toDateKey(o.delivery_date)
+  const overdue = isDateOverdue(dateKey, false)
+  const classNames = ['is-delivery']
+  if (overdue) classNames.push('is-overdue')
+  return {
+    id: `order-delivery-${o.id}`,
+    title,
+    start: dateKey,
+    end: addOneDay(dateKey),
+    allDay: true,
+    backgroundColor: color,
+    borderColor: overdue ? '#dc2626' : color,
+    classNames,
+    extendedProps: { orderId: o.id, isHoliday: false, kind: 'delivery' },
+  }
+}
+
+function buildMilestoneChip(o, m) {
+  const color = STAGE_COLORS[o.current_stage] || STAGE_COLORS.order
+  const dateKey = toDateKey(m.date)
+  const kindText = milestoneKindLabel(m.kind)
+  const parts = [kindText, o.order_no]
+  if (m.title) parts.push(m.title)
+  const overdue = isDateOverdue(dateKey, m.is_done)
+  const classNames = ['is-milestone']
+  if (overdue) classNames.push('is-overdue')
+  if (m.is_done) classNames.push('is-done')
+  return {
+    id: `order-milestone-${o.id}-${m.id}`,
+    title: parts.join(' · '),
+    start: dateKey,
+    end: addOneDay(dateKey),
+    allDay: true,
+    backgroundColor: color,
+    borderColor: overdue ? '#dc2626' : color,
+    classNames,
+    extendedProps: { orderId: o.id, isHoliday: false, kind: 'milestone', milestoneId: m.id },
+  }
+}
+
+function mapOrdersToEvents(items, holidayDates, useSpan) {
+  const events = []
+  ;(items || []).forEach((o) => {
+    if (useSpan && o.start_date && o.delivery_date) {
+      events.push(...buildSpanEvents(o, holidayDates))
+    } else if (o.delivery_date) {
+      events.push(buildDeliveryChip(o))
+    }
+    ;(o.milestones || []).forEach((m) => {
+      if (!m?.date) return
+      events.push(buildMilestoneChip(o, m))
+    })
+  })
+  return events
+}
+
+function onShowSpanChange(val) {
+  localStorage.setItem(SHOW_SPAN_STORAGE_KEY, val ? '1' : '0')
+  const api = calendarRef.value?.getApi?.()
+  if (api) api.refetchEvents()
+  else refetchCalendar()
 }
 
 /** 休息日保留黄底；两类节假日均输出单日事件条填入订单断开的空档 */
@@ -313,7 +416,7 @@ function fetchEvents(info, successCallback, failureCallback) {
       const holidayDates = new Set(
         holidays.map((h) => toDateKey(h.date)).filter(Boolean),
       )
-      const orderEvents = mapOrdersToEvents(orderRes.data || [], holidayDates)
+      const orderEvents = mapOrdersToEvents(orderRes.data || [], holidayDates, showSpan.value)
       const holidayEvents = mapHolidaysToEvents(holidays)
       successCallback([...holidayEvents, ...orderEvents])
       // 事件刷新后单元格未必 remount，主动刷新表头标签
@@ -411,6 +514,7 @@ const calendarOptions = reactive({
   height: 'auto',
   contentHeight: 'auto',
   expandRows: true,
+  dayMaxEvents: 4,
   headerToolbar: {
     left: 'prev,next today',
     center: 'title',
@@ -482,10 +586,29 @@ watch(locale, () => {
   border-radius: 10px;
 }
 
+.legend-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
 .legend-hint {
   display: block;
-  margin-bottom: 8px;
+  margin: 0;
   font-size: 13px;
+}
+
+.span-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--erp-text, #334155);
+  cursor: pointer;
+  user-select: none;
 }
 
 .legend-items {
@@ -508,6 +631,15 @@ watch(locale, () => {
   height: 14px;
   border-radius: 3px;
   flex-shrink: 0;
+}
+
+.delivery-swatch {
+  background: #0f766e;
+}
+
+.milestone-swatch {
+  background: transparent;
+  border: 2px dashed #0f766e;
 }
 
 .holiday-off-swatch {
@@ -619,5 +751,28 @@ watch(locale, () => {
 
 :deep(.fc-holiday-workday) {
   border-width: 1px !important;
+}
+
+:deep(.fc-event.is-milestone) {
+  border-style: dashed !important;
+  border-width: 2px !important;
+  background-image: linear-gradient(135deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0));
+}
+
+:deep(.fc-event.is-milestone .fc-event-title)::before {
+  content: '◇ ';
+}
+
+:deep(.fc-event.is-overdue) {
+  box-shadow: inset 0 0 0 1px #dc2626;
+  border-color: #dc2626 !important;
+}
+
+:deep(.fc-event.is-done) {
+  opacity: 0.72;
+}
+
+:deep(.fc-event.is-delivery) {
+  border-style: solid !important;
 }
 </style>

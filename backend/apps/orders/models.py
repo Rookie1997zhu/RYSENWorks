@@ -111,6 +111,7 @@ class StageAttachment(models.Model):
     class DisplayZone(models.TextChoices):
         PANEL = "panel", "文件区"
         CHAT = "chat", "留言区"
+        BOM = "bom", "BOM区"
 
     class ConversionStatus(models.TextChoices):
         NOT_REQUIRED = "not_required", "无需转换"
@@ -237,3 +238,35 @@ class StageComment(models.Model):
         indexes = [
             models.Index(fields=["order", "parent"], name="stagecomment_order_parent"),
         ]
+
+
+class OrderMilestone(models.Model):
+    class Kind(models.TextChoices):
+        CONFIRM_SAMPLE = "confirm_sample", "确认样"
+        PRE_PRODUCTION_SAMPLE = "pre_production_sample", "产前样"
+        BULK_SAMPLE = "bulk_sample", "大货样"
+        CHECKPOINT = "checkpoint", "节点"
+        OTHER = "other", "其他"
+
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="milestones")
+    kind = models.CharField(max_length=32, choices=Kind.choices, default=Kind.CONFIRM_SAMPLE)
+    date = models.DateField()
+    title = models.CharField(max_length=200, blank=True, default="")
+    quantity = models.PositiveIntegerField(null=True, blank=True)
+    is_done = models.BooleanField(default=False)
+    done_at = models.DateField(null=True, blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="created_milestones"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["date", "id"]
+        indexes = [
+            models.Index(fields=["order", "date"], name="order_milestone_order_date"),
+            models.Index(fields=["date"], name="order_milestone_date"),
+        ]
+
+    def __str__(self):
+        return f"{self.order_id}:{self.kind}:{self.date}"

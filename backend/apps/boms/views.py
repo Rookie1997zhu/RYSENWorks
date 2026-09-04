@@ -1,4 +1,5 @@
 from django.core.files.base import ContentFile
+from django.db import transaction
 from django.shortcuts import get_object_or_404
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import BasePermission, IsAuthenticated
@@ -7,9 +8,16 @@ from rest_framework.views import APIView
 from apps.boms.models import Bom, BomImage
 from apps.boms.serializers import BomSerializer, compressUploadedImage
 from apps.boms.tasks import enqueue_bom_document_generation
-from apps.common.permissions import STAGE_PURCHASE, IsNotCustomerRole, canUploadOrAdvance
+from apps.common.gotenberg_convert import is_convertible_filename
+from apps.common.oss_storage import scheduleStorageDeletesAfterCommit
+from apps.common.permissions import STAGE_PURCHASE, IsNotCustomerRole, canUploadOrAdvance, isCustomerRole
 from apps.common.response import fail, ok
-from apps.orders.models import Order
+from apps.orders.access import getOrderForUser
+from apps.orders.models import Order, StageAttachment
+from apps.orders.serializers import StageAttachmentSerializer
+from apps.orders.tasks import enqueue_attachment_pdf_conversion
+
+BOM_DOCUMENT_EXTENSIONS = {".xlsx", ".xls", ".csv"}
 
 
 class CanWritePurchase(BasePermission):
@@ -19,6 +27,14 @@ class CanWritePurchase(BasePermission):
             and request.user.is_authenticated
             and canUploadOrAdvance(request.user, STAGE_PURCHASE)
         )
+
+
+def _bom_document_extension(filename: str) -> str:
+    name = (filename or "").lower()
+    for ext in BOM_DOCUMENT_EXTENSIONS:
+        if name.endswith(ext):
+            return ext
+    return ""
 
 
 class OrderBomListCreateView(APIView):
@@ -202,3 +218,120 @@ class BomGenerateDocumentView(APIView):
             message="已加入生成队列",
             request=request,
         )
+
+
+class BomDocumentListCreateView(APIView):
+    permission_classes = [IsAuthenticated]
+    parser_classes = [MultiPartParser, FormParser]
+
+    def get(self, request, order_id):
+        if isCustomerRole(request.user):
+            return fail("AUTH_FORBIDDEN", "无权查看 BOM 文件", request=request, status=403)
+        order = getOrderForUser(request.user, order_id)
+        qs = (
+            StageAttachment.objects.filter(
+                order=order,
+                stage=Order.Stage.PURCHASE,
+                display_zone=StageAttachment.DisplayZone.BOM,
+            )
+            .select_related("uploaded_by", "reviewed_by")
+            .order_by("-created_at", "-id")
+        )
+        data = StageAttachmentSerializer(qs, many=True, context={"request": request}).data
+        return ok(data, request=request)
+
+    def post(self, request, order_id):
+        if isCustomerRole(request.user):
+            return fail("AUTH_FORBIDDEN", "无权导入 BOM", request=request, status=403)
+        if not canUploadOrAdvance(request.user, STAGE_PURCHASE):
+            return fail("AUTH_FORBIDDEN", "无权在采购阶段导入 BOM", request=request, status=403)
+        order = getOrderForUser(request.user, order_id)
+        upload = request.FILES.get("file")
+        if not upload:
+            return fail(
+                "VALIDATION_ERROR",
+                "请上传文件",
+                errors={"file": "必填"},
+                request=request,
+                status=400,
+            )
+        if not _bom_document_extension(upload.name):
+            return fail(
+                "VALIDATION_ERROR",
+                "仅支持 xlsx / xls / csv",
+                errors={"file": "invalid type"},
+                request=request,
+                status=400,
+            )
+
+        needs_conversion = is_convertible_filename(upload.name)
+        conversion_status = (
+            StageAttachment.ConversionStatus.PENDING
+            if needs_conversion
+            else StageAttachment.ConversionStatus.NOT_REQUIRED
+        )
+        with transaction.atomic():
+            attachment = StageAttachment.objects.create(
+                order=order,
+                stage=Order.Stage.PURCHASE,
+                file=upload,
+                original_name=upload.name,
+                is_image=False,
+                display_zone=StageAttachment.DisplayZone.BOM,
+                conversion_status=conversion_status,
+                review_status=StageAttachment.ReviewStatus.NONE,
+                uploaded_by=request.user,
+            )
+            attachment_id = attachment.pk
+
+            if needs_conversion:
+
+                def _enqueue_conversion():
+                    try:
+                        enqueue_attachment_pdf_conversion(attachment_id)
+                    except Exception:
+                        StageAttachment.objects.filter(pk=attachment_id).update(
+                            conversion_status=StageAttachment.ConversionStatus.FAILED,
+                            conversion_error="预览任务入队失败",
+                        )
+
+                transaction.on_commit(_enqueue_conversion)
+
+        attachment = (
+            StageAttachment.objects.select_related("uploaded_by", "reviewed_by")
+            .filter(pk=attachment_id)
+            .first()
+        )
+        return ok(
+            StageAttachmentSerializer(attachment, context={"request": request}).data,
+            message="已导入",
+            request=request,
+            status=201,
+        )
+
+
+class BomDocumentDetailView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def delete(self, request, attachment_id):
+        if isCustomerRole(request.user):
+            return fail("AUTH_FORBIDDEN", "无权删除 BOM 文件", request=request, status=403)
+        if not canUploadOrAdvance(request.user, STAGE_PURCHASE):
+            return fail("AUTH_FORBIDDEN", "无权删除 BOM 文件", request=request, status=403)
+        attachment = get_object_or_404(StageAttachment, pk=attachment_id)
+        if attachment.display_zone != StageAttachment.DisplayZone.BOM:
+            return fail("NOT_FOUND", "资源不存在", request=request, status=404)
+        # 通过 getOrderForUser 校验订单归属（客户边界；内部角色可通过）
+        getOrderForUser(request.user, attachment.order_id)
+        if attachment.stage != Order.Stage.PURCHASE:
+            return fail("NOT_FOUND", "资源不存在", request=request, status=404)
+
+        storage_names = []
+        if attachment.file:
+            storage_names.append(attachment.file.name)
+        if attachment.preview_pdf:
+            storage_names.append(attachment.preview_pdf.name)
+        with transaction.atomic():
+            attachment.delete()
+            scheduleStorageDeletesAfterCommit(storage_names)
+        return ok({}, message="已删除", request=request)
