@@ -242,3 +242,128 @@ class DocumentBuilderTests(TestCase):
         self.assertTrue(str(pl["A3"].value or "").startswith("="))
         calc = wb["6.계산기"]
         self.assertIn("G25", str(calc["A4"].value or ""))
+
+
+class ConsigneeAutofillTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_user(
+            username="consignee_admin", password="pass12345", role="admin"
+        )
+        self.warehouse = User.objects.create_user(
+            username="consignee_wh", password="pass12345", role="warehouse"
+        )
+        self.customer = Customer.objects.create(
+            name="HELLOMISTERLEE",
+            name_en="HELLOMISTERLEE",
+            name_ko="헬로우리비스 주식회사",
+            address="Old Addr",
+            address_en="Room 2004, NH Seoul Tower",
+            address_ko="서울 강서구 양천로 570",
+            contact="Guk Se Young (국세영팀장님)",
+            phone="+82 10 5788 8041",
+        )
+        from apps.catalog.models import EndCustomer
+
+        self.end = EndCustomer.objects.create(
+            customer=self.customer,
+            name="END CO",
+            name_en="END CO",
+            name_ko="엔드고객",
+            address_en="End EN Addr",
+            address_ko="엔드 주소",
+            contact="End Contact",
+            phone="+82 10 1111 2222",
+        )
+        self.product = Product.objects.create(code="C1", name="ConsigneeProd")
+        self.order = Order.objects.create(
+            order_no="RY-CON-001",
+            name="Consignee Order",
+            customer=self.customer,
+            end_customer=self.end,
+            product=self.product,
+            quantity=1,
+            delivery_date=timezone.localdate(),
+            created_by=self.admin,
+            current_stage=Order.Stage.SHIPPING,
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(self.warehouse)
+
+    def test_create_defaults_from_end_customer(self):
+        resp = self.client.post(
+            f"/api/orders/{self.order.id}/shipments/",
+            {"transport_mode": "air", "payment_type": "collect", "items": []},
+            format="json",
+        )
+        self.assertEqual(resp.status_code, 201, resp.content)
+        data = resp.json()["data"]
+        self.assertEqual(data["consignee_name"], "END CO (엔드고객)")
+        self.assertEqual(data["consignee_address"], "End EN Addr")
+        self.assertEqual(data["consignee_address_ko"], "엔드 주소")
+        self.assertEqual(data["consignee_contact"], "End Contact")
+        self.assertEqual(data["consignee_phone"], "+82 10 1111 2222")
+        self.assertEqual(data["end_customer"], self.end.id)
+
+    def test_create_from_customer_when_selected(self):
+        resp = self.client.post(
+            f"/api/orders/{self.order.id}/shipments/",
+            {
+                "transport_mode": "air",
+                "payment_type": "collect",
+                "customer": self.customer.id,
+                "end_customer": None,
+                "items": [],
+            },
+            format="json",
+        )
+        self.assertEqual(resp.status_code, 201, resp.content)
+        data = resp.json()["data"]
+        # end_customer explicitly null, but backend may still default from order if not in validated properly
+        # When consignee_name empty and end_customer set from order default...
+        # We pass end_customer: None - in DRF, null should clear. Check _applyConsigneeDefaults:
+        # if "end_customer" not in validated - we passed it as None so it IS in validated.
+        # source = end_customer or customer -> customer
+        # But wait: create sets end_customer=None from validated, then _applyConsigneeDefaults:
+        # if "end_customer" not in validated - False since we passed it
+        # source = shipment.end_customer or shipment.customer = customer
+        self.assertIsNone(data["end_customer"])
+        self.assertEqual(data["consignee_name"], "HELLOMISTERLEE (헬로우리비스 주식회사)")
+        self.assertEqual(data["consignee_address"], "Room 2004, NH Seoul Tower")
+        self.assertEqual(data["consignee_address_ko"], "서울 강서구 양천로 570")
+        self.assertEqual(data["consignee_contact"], "Guk Se Young (국세영팀장님)")
+
+    def test_document_consignee_cells(self):
+        from apps.logistics.document_builder import renderShipmentWorkbooks
+        from apps.logistics.models import CompanyProfile
+        import openpyxl
+        from io import BytesIO
+
+        CompanyProfile.getSolo()
+        shipment = Shipment.objects.create(
+            order=self.order,
+            transport_mode="air",
+            payment_type="collect",
+            customer=self.customer,
+            end_customer=self.end,
+            consignee_name="HELLOMISTERLEE (헬로우리비스 주식회사)",
+            consignee_address="Room 2004, NH Seoul Tower",
+            consignee_address_ko="서울 강서구 양천로 570",
+            consignee_contact="Guk Se Young (국세영팀장님)",
+            consignee_phone="+82 10 5788 8041",
+            created_by=self.admin,
+        )
+        ShipmentItem.objects.create(
+            shipment=shipment,
+            line_no=1,
+            description="SAMPLE",
+            quantity=Decimal("1"),
+        )
+        name, content = renderShipmentWorkbooks(shipment)[0]
+        wb = openpyxl.load_workbook(BytesIO(content))
+        ci = wb["2 GPft(CI)"]
+        self.assertEqual(ci["A7"].value, "HELLOMISTERLEE (헬로우리비스 주식회사)")
+        self.assertEqual(ci["A8"].value, "Room 2004, NH Seoul Tower")
+        self.assertEqual(ci["A9"].value, "서울 강서구 양천로 570")
+        self.assertEqual(ci["A10"].value, "Guk Se Young (국세영팀장님)")
+        self.assertIn("TEL", str(ci["A11"].value or ""))
+        self.assertIn("5788", str(ci["A11"].value or ""))

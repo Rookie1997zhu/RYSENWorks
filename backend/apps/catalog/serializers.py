@@ -5,41 +5,141 @@ from rest_framework import serializers
 from apps.catalog.models import Customer, EndCustomer, Product
 
 
+def _strip(value):
+    return (value or "").strip()
+
+
+def normalizeEndCustomerItem(item):
+    """Normalize one end-customer payload; derive name/address from bilingual fields."""
+    if not isinstance(item, dict):
+        return {
+            "id": getattr(item, "id", None),
+            "name": _strip(getattr(item, "name", "")),
+            "name_en": _strip(getattr(item, "name_en", "")),
+            "name_ko": _strip(getattr(item, "name_ko", "")),
+            "address": _strip(getattr(item, "address", "")),
+            "address_en": _strip(getattr(item, "address_en", "")),
+            "address_ko": _strip(getattr(item, "address_ko", "")),
+            "postal_code": _strip(getattr(item, "postal_code", "")),
+            "contact": _strip(getattr(item, "contact", "")),
+            "phone": _strip(getattr(item, "phone", "")),
+        }
+
+    name_en = _strip(item.get("name_en"))
+    name_ko = _strip(item.get("name_ko"))
+    legacy_name = _strip(item.get("name"))
+    if not name_en and not name_ko and legacy_name:
+        name_en = legacy_name
+
+    address_en = _strip(item.get("address_en"))
+    address_ko = _strip(item.get("address_ko"))
+    legacy_address = _strip(item.get("address"))
+    if not address_en and not address_ko and legacy_address:
+        address_en = legacy_address
+
+    primary_name = name_en or name_ko
+    primary_address = address_en or address_ko
+
+    return {
+        "id": item.get("id"),
+        "name": primary_name,
+        "name_en": name_en,
+        "name_ko": name_ko,
+        "address": primary_address,
+        "address_en": address_en,
+        "address_ko": address_ko,
+        "postal_code": _strip(item.get("postal_code")),
+        "contact": _strip(item.get("contact")),
+        "phone": _strip(item.get("phone")),
+    }
+
+
 class EndCustomerSerializer(serializers.ModelSerializer):
     id = serializers.IntegerField(required=False, allow_null=True)
+    display_name = serializers.SerializerMethodField()
 
     class Meta:
         model = EndCustomer
         fields = (
             "id",
             "name",
+            "name_en",
+            "name_ko",
+            "display_name",
             "address",
+            "address_en",
+            "address_ko",
             "postal_code",
+            "contact",
             "phone",
             "created_at",
         )
-        read_only_fields = ("created_at",)
+        read_only_fields = ("created_at", "display_name")
+        extra_kwargs = {
+            "name": {"required": False, "allow_blank": True},
+            "name_en": {"required": False, "allow_blank": True},
+            "name_ko": {"required": False, "allow_blank": True},
+            "address": {"required": False, "allow_blank": True},
+            "address_en": {"required": False, "allow_blank": True},
+            "address_ko": {"required": False, "allow_blank": True},
+            "contact": {"required": False, "allow_blank": True},
+        }
 
-    def validate_name(self, value):
-        value = (value or "").strip()
-        if not value:
-            raise serializers.ValidationError("最终客户公司名称必填")
-        return value
+    def get_display_name(self, obj):
+        return obj.display_name
 
-    def validate_address(self, value):
-        return (value or "").strip()
+    def validate(self, attrs):
+        name_en = _strip(attrs.get("name_en", getattr(self.instance, "name_en", "") if self.instance else ""))
+        name_ko = _strip(attrs.get("name_ko", getattr(self.instance, "name_ko", "") if self.instance else ""))
+        legacy_name = _strip(attrs.get("name"))
 
-    def validate_postal_code(self, value):
-        return (value or "").strip()
+        if self.instance is not None:
+            if "name_en" not in attrs:
+                name_en = _strip(self.instance.name_en)
+            if "name_ko" not in attrs:
+                name_ko = _strip(self.instance.name_ko)
 
-    def validate_phone(self, value):
-        return (value or "").strip()
+        if not name_en and not name_ko:
+            if legacy_name:
+                name_en = legacy_name
+            else:
+                raise serializers.ValidationError(
+                    {"name_en": "请至少填写韩文名称或英文名称"}
+                )
+
+        address_en = _strip(attrs.get("address_en", getattr(self.instance, "address_en", "") if self.instance else ""))
+        address_ko = _strip(attrs.get("address_ko", getattr(self.instance, "address_ko", "") if self.instance else ""))
+        legacy_address = _strip(attrs.get("address"))
+
+        if self.instance is not None:
+            if "address_en" not in attrs:
+                address_en = _strip(self.instance.address_en)
+            if "address_ko" not in attrs:
+                address_ko = _strip(self.instance.address_ko)
+
+        if not address_en and not address_ko and legacy_address:
+            address_en = legacy_address
+
+        attrs["name_en"] = name_en
+        attrs["name_ko"] = name_ko
+        attrs["name"] = name_en or name_ko
+        attrs["address_en"] = address_en
+        attrs["address_ko"] = address_ko
+        attrs["address"] = address_en or address_ko
+        if "postal_code" in attrs:
+            attrs["postal_code"] = _strip(attrs.get("postal_code"))
+        if "contact" in attrs:
+            attrs["contact"] = _strip(attrs.get("contact"))
+        if "phone" in attrs:
+            attrs["phone"] = _strip(attrs.get("phone"))
+        return attrs
 
 
 def validateEndCustomerList(value):
     names = []
-    for item in value or []:
-        name = (item.get("name") or "").strip() if isinstance(item, dict) else getattr(item, "name", "")
+    for raw in value or []:
+        item = normalizeEndCustomerItem(raw)
+        name = item["name"]
         if not name:
             raise serializers.ValidationError("最终客户公司名称必填")
         key = name.casefold()
@@ -53,15 +153,21 @@ def syncEndCustomers(customer, items):
     items = items if items is not None else []
     existing = {ec.pk: ec for ec in customer.end_customers.all()}
     keep_ids = set()
+    update_fields = [
+        "name",
+        "name_en",
+        "name_ko",
+        "address",
+        "address_en",
+        "address_ko",
+        "postal_code",
+        "contact",
+        "phone",
+    ]
 
-    for item in items:
-        payload = {
-            "name": (item.get("name") or "").strip(),
-            "address": (item.get("address") or "").strip(),
-            "postal_code": (item.get("postal_code") or "").strip(),
-            "phone": (item.get("phone") or "").strip(),
-        }
-        ec_id = item.get("id")
+    for raw in items:
+        payload = normalizeEndCustomerItem(raw)
+        ec_id = payload.pop("id", None)
         if ec_id:
             ec = existing.get(ec_id)
             if ec is None:
@@ -70,7 +176,7 @@ def syncEndCustomers(customer, items):
                 )
             for key, val in payload.items():
                 setattr(ec, key, val)
-            ec.save(update_fields=["name", "address", "postal_code", "phone"])
+            ec.save(update_fields=update_fields)
             keep_ids.add(ec.pk)
         else:
             EndCustomer.objects.create(customer=customer, **payload)
@@ -100,6 +206,8 @@ class CustomerSerializer(serializers.ModelSerializer):
             "name_en",
             "display_name",
             "address",
+            "address_en",
+            "address_ko",
             "postal_code",
             "contact",
             "phone",
@@ -107,27 +215,30 @@ class CustomerSerializer(serializers.ModelSerializer):
             "end_customers",
         )
         read_only_fields = ("id", "created_at", "display_name")
-        # name 由 validate 根据 name_ko/name_en（或兼容旧 name）推导
+        # name/address 由 validate 根据双语字段（或兼容旧字段）推导
         extra_kwargs = {
             "name": {"required": False, "allow_blank": True, "validators": []},
             "name_ko": {"required": False, "allow_blank": True},
             "name_en": {"required": False, "allow_blank": True},
+            "address": {"required": False, "allow_blank": True},
+            "address_en": {"required": False, "allow_blank": True},
+            "address_ko": {"required": False, "allow_blank": True},
         }
 
     def get_display_name(self, obj):
         return obj.display_name
 
     def validate(self, attrs):
-        name_ko = (attrs.get("name_ko", getattr(self.instance, "name_ko", "") or "") or "").strip()
-        name_en = (attrs.get("name_en", getattr(self.instance, "name_en", "") or "") or "").strip()
-        legacy_name = (attrs.get("name") or "").strip()
+        name_ko = _strip(attrs.get("name_ko", getattr(self.instance, "name_ko", "") or ""))
+        name_en = _strip(attrs.get("name_en", getattr(self.instance, "name_en", "") or ""))
+        legacy_name = _strip(attrs.get("name"))
 
         # Partial update: if a bilingual field is omitted, keep instance value
         if self.instance is not None:
             if "name_ko" not in attrs:
-                name_ko = (self.instance.name_ko or "").strip()
+                name_ko = _strip(self.instance.name_ko)
             if "name_en" not in attrs:
-                name_en = (self.instance.name_en or "").strip()
+                name_en = _strip(self.instance.name_en)
 
         if not name_ko and not name_en:
             if legacy_name:
@@ -144,9 +255,25 @@ class CustomerSerializer(serializers.ModelSerializer):
         if qs.exists():
             raise serializers.ValidationError({"name": "该公司名称已存在"})
 
+        address_en = _strip(attrs.get("address_en", getattr(self.instance, "address_en", "") or ""))
+        address_ko = _strip(attrs.get("address_ko", getattr(self.instance, "address_ko", "") or ""))
+        legacy_address = _strip(attrs.get("address"))
+
+        if self.instance is not None:
+            if "address_en" not in attrs:
+                address_en = _strip(self.instance.address_en)
+            if "address_ko" not in attrs:
+                address_ko = _strip(self.instance.address_ko)
+
+        if not address_en and not address_ko and legacy_address:
+            address_en = legacy_address
+
         attrs["name_ko"] = name_ko
         attrs["name_en"] = name_en
         attrs["name"] = primary
+        attrs["address_en"] = address_en
+        attrs["address_ko"] = address_ko
+        attrs["address"] = address_en or address_ko
         return attrs
 
     def validate_end_customers(self, value):

@@ -3,7 +3,6 @@ from decimal import Decimal
 from django.db import transaction
 from rest_framework import serializers
 
-from apps.catalog.models import Customer, EndCustomer
 from apps.logistics.freight import deriveItemFields
 from apps.logistics.models import CompanyProfile, FreightRate, Shipment, ShipmentItem
 
@@ -176,12 +175,15 @@ class ShipmentSerializer(serializers.ModelSerializer):
 
         source = shipment.end_customer or shipment.customer
         if source and not (validated.get("consignee_name") or shipment.consignee_name):
-            shipment.consignee_name = source.name
-            shipment.consignee_address = getattr(source, "address", "") or ""
+            shipment.consignee_name = getattr(source, "consignee_name", None) or source.name
+            address_en = (getattr(source, "address_en", "") or "").strip()
+            address_ko = (getattr(source, "address_ko", "") or "").strip()
+            legacy_address = (getattr(source, "address", "") or "").strip()
+            shipment.consignee_address = address_en or legacy_address
+            shipment.consignee_address_ko = address_ko
             shipment.consignee_postal_code = getattr(source, "postal_code", "") or ""
             shipment.consignee_phone = getattr(source, "phone", "") or ""
-            if isinstance(source, Customer):
-                shipment.consignee_contact = source.contact or ""
+            shipment.consignee_contact = getattr(source, "contact", "") or ""
 
     @transaction.atomic
     def create(self, validated_data):

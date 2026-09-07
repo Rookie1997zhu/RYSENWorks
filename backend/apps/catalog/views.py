@@ -42,9 +42,16 @@ class CustomerViewSet(viewsets.ModelViewSet):
                 Q(name__icontains=search)
                 | Q(name_ko__icontains=search)
                 | Q(name_en__icontains=search)
+                | Q(address__icontains=search)
+                | Q(address_en__icontains=search)
+                | Q(address_ko__icontains=search)
                 | Q(contact__icontains=search)
                 | Q(phone__icontains=search)
-            )
+                | Q(end_customers__name__icontains=search)
+                | Q(end_customers__name_en__icontains=search)
+                | Q(end_customers__name_ko__icontains=search)
+                | Q(end_customers__contact__icontains=search)
+            ).distinct()
         return qs
 
     def list(self, request, *args, **kwargs):

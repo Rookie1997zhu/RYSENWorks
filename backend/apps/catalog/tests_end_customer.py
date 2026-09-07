@@ -94,7 +94,72 @@ class EndCustomerNestedTests(TestCase):
             format="json",
         )
         self.assertEqual(res.status_code, 400)
-        self.assertTrue(EndCustomer.objects.filter(pk=end.pk).exists())
+        self.assertEqual(EndCustomer.objects.filter(pk=end.pk).exists(), True)
+
+
+class EndCustomerBilingualTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.admin = User.objects.create_user(username="admin_bi", password="pass123", role="admin")
+        self.client.force_authenticate(user=self.admin)
+
+    def test_create_with_bilingual_fields(self):
+        res = self.client.post(
+            "/api/customers/",
+            {
+                "name_en": "HELLOMISTERLEE",
+                "name_ko": "헬로우리비스",
+                "address_en": "Seoul EN",
+                "address_ko": "서울 KO",
+                "contact": "Guk Se Young",
+                "phone": "+82 10 5788 8041",
+                "end_customers": [
+                    {
+                        "name_en": "HELLO END",
+                        "name_ko": "헬로최종",
+                        "address_en": "Room 2004 EN",
+                        "address_ko": "서울 강서구",
+                        "contact": "Guk Se Young (국세영팀장님)",
+                        "phone": "+82 10 5788 8041",
+                    }
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, 201, res.content)
+        data = res.data["data"]
+        self.assertEqual(data["name"], "HELLOMISTERLEE")
+        self.assertEqual(data["address"], "Seoul EN")
+        self.assertEqual(data["address_en"], "Seoul EN")
+        self.assertEqual(data["address_ko"], "서울 KO")
+        end = data["end_customers"][0]
+        self.assertEqual(end["name"], "HELLO END")
+        self.assertEqual(end["name_en"], "HELLO END")
+        self.assertEqual(end["name_ko"], "헬로최종")
+        self.assertEqual(end["address_en"], "Room 2004 EN")
+        self.assertEqual(end["address_ko"], "서울 강서구")
+        self.assertEqual(end["contact"], "Guk Se Young (국세영팀장님)")
+        self.assertIn("HELLO END", end["display_name"])
+
+    def test_legacy_name_address_still_accepted(self):
+        res = self.client.post(
+            "/api/customers/",
+            {
+                "name": "LEGACY CO",
+                "address": "Legacy Addr",
+                "end_customers": [
+                    {"name": "Legacy End", "address": "End Addr", "phone": "1"},
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, 201, res.content)
+        data = res.data["data"]
+        self.assertEqual(data["name_en"], "LEGACY CO")
+        self.assertEqual(data["address_en"], "Legacy Addr")
+        end = data["end_customers"][0]
+        self.assertEqual(end["name_en"], "Legacy End")
+        self.assertEqual(end["address_en"], "End Addr")
 
 
 class OrderEndCustomerTests(TestCase):

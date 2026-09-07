@@ -115,6 +115,55 @@
 
         <h4 class="sub-title">{{ t('shipment.consignee') }}</h4>
         <div class="form-grid">
+          <el-form-item :label="t('shipment.consigneeSourceType')">
+            <el-radio-group
+              v-model="consigneeSourceType"
+              :disabled="!canWrite"
+              @change="onConsigneeSourceTypeChange"
+            >
+              <el-radio-button value="customer">{{ t('shipment.consigneeFromCustomer') }}</el-radio-button>
+              <el-radio-button value="end_customer">{{ t('shipment.consigneeFromEndCustomer') }}</el-radio-button>
+            </el-radio-group>
+          </el-form-item>
+          <el-form-item :label="t('shipment.consigneeSourceSelect')">
+            <el-select
+              v-if="consigneeSourceType === 'customer'"
+              v-model="selectedCustomerId"
+              filterable
+              remote
+              clearable
+              :remote-method="searchCustomers"
+              :loading="customerSearchLoading"
+              :disabled="!canWrite"
+              :placeholder="t('shipment.consigneeCustomerPlaceholder')"
+              style="width: 100%"
+              @change="onPickCustomer"
+            >
+              <el-option
+                v-for="c in customerOptions"
+                :key="c.id"
+                :label="customerOptionLabel(c)"
+                :value="c.id"
+              />
+            </el-select>
+            <el-select
+              v-else
+              v-model="selectedEndCustomerId"
+              filterable
+              clearable
+              :disabled="!canWrite"
+              :placeholder="t('shipment.consigneeEndCustomerPlaceholder')"
+              style="width: 100%"
+              @change="onPickEndCustomer"
+            >
+              <el-option
+                v-for="ec in endCustomerOptions"
+                :key="ec.id"
+                :label="endCustomerOptionLabel(ec)"
+                :value="ec.id"
+              />
+            </el-select>
+          </el-form-item>
           <el-form-item :label="t('shipment.consigneeName')">
             <el-input v-model="form.consignee_name" :disabled="!canWrite" />
           </el-form-item>
@@ -272,6 +321,7 @@ import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import {
+  customerListApi,
   orderDetailApi,
   shipmentCalculateFreightApi,
   shipmentCreateApi,
@@ -300,9 +350,21 @@ const activeId = ref(null)
 const shipment = ref(null)
 const freightResult = ref(null)
 const orderMeta = ref(null)
+const consigneeSourceType = ref('end_customer')
+const selectedCustomerId = ref(null)
+const selectedEndCustomerId = ref(null)
+const customerOptions = ref([])
+const customerSearchLoading = ref(false)
 let pollTimer = null
 
 const form = reactive(blankForm())
+
+const endCustomerOptions = computed(() => {
+  const fromOrder = orderMeta.value?.customer_detail?.end_customers || []
+  const fromSelected = customerOptions.value.find((c) => c.id === selectedCustomerId.value)?.end_customers
+  const list = fromSelected?.length ? fromSelected : fromOrder
+  return list || []
+})
 
 function blankForm() {
   return {
@@ -332,6 +394,38 @@ function blankForm() {
     end_customer: null,
     items: [],
   }
+}
+
+function formatBilingualLabel(nameEn, nameKo, fallback = '') {
+  const en = (nameEn || '').trim()
+  const ko = (nameKo || '').trim()
+  if (en && ko) return `${en} (${ko})`
+  return en || ko || (fallback || '').trim()
+}
+
+function customerOptionLabel(c) {
+  if (!c) return ''
+  return c.display_name || formatBilingualLabel(c.name_en, c.name_ko, c.name)
+}
+
+function endCustomerOptionLabel(ec) {
+  if (!ec) return ''
+  return ec.display_name || formatBilingualLabel(ec.name_en, ec.name_ko, ec.name)
+}
+
+function applyConsigneeFromSource(source, { customerId = null, endCustomerId = null } = {}) {
+  if (!source) return
+  form.consignee_name = formatBilingualLabel(source.name_en, source.name_ko, source.name)
+  const addressEn = (source.address_en || '').trim()
+  const addressKo = (source.address_ko || '').trim()
+  const legacyAddress = (source.address || '').trim()
+  form.consignee_address = addressEn || legacyAddress
+  form.consignee_address_ko = addressKo
+  form.consignee_contact = (source.contact || '').trim()
+  form.consignee_phone = (source.phone || '').trim()
+  form.consignee_postal_code = (source.postal_code || '').trim()
+  if (customerId != null) form.customer = customerId
+  if (endCustomerId !== undefined) form.end_customer = endCustomerId
 }
 
 function blankItem() {
@@ -441,6 +535,9 @@ function applyShipment(s) {
   const base = blankForm()
   if (!s) {
     Object.assign(form, base)
+    selectedCustomerId.value = null
+    selectedEndCustomerId.value = null
+    consigneeSourceType.value = 'end_customer'
     return
   }
   Object.keys(base).forEach((key) => {
@@ -448,6 +545,96 @@ function applyShipment(s) {
     form[key] = s[key] ?? base[key]
   })
   form.items = (s.items || []).map((it) => ({ ...blankItem(), ...it }))
+  selectedCustomerId.value = s.customer || null
+  selectedEndCustomerId.value = s.end_customer || null
+  consigneeSourceType.value = s.end_customer ? 'end_customer' : 'customer'
+  if (s.customer && orderMeta.value?.customer_detail?.id === s.customer) {
+    ensureCustomerOption(orderMeta.value.customer_detail)
+  }
+}
+
+function ensureCustomerOption(customer) {
+  if (!customer?.id) return
+  if (!customerOptions.value.some((c) => c.id === customer.id)) {
+    customerOptions.value = [customer, ...customerOptions.value]
+  }
+}
+
+async function searchCustomers(query) {
+  customerSearchLoading.value = true
+  try {
+    const res = await customerListApi({
+      search: (query || '').trim() || undefined,
+      page_size: 50,
+    })
+    customerOptions.value = res.data.items || res.data || []
+  } catch (e) {
+    ElMessage.error(e?.message || t('shipment.loadFailed'))
+  } finally {
+    customerSearchLoading.value = false
+  }
+}
+
+function onConsigneeSourceTypeChange() {
+  if (consigneeSourceType.value === 'customer') {
+    selectedEndCustomerId.value = null
+    form.end_customer = null
+    if (selectedCustomerId.value) onPickCustomer(selectedCustomerId.value)
+  } else if (selectedEndCustomerId.value) {
+    onPickEndCustomer(selectedEndCustomerId.value)
+  }
+}
+
+function onPickCustomer(id) {
+  selectedCustomerId.value = id || null
+  form.customer = id || null
+  form.end_customer = null
+  selectedEndCustomerId.value = null
+  if (!id) return
+  const source =
+    customerOptions.value.find((c) => c.id === id)
+    || (orderMeta.value?.customer_detail?.id === id ? orderMeta.value.customer_detail : null)
+  if (source) applyConsigneeFromSource(source, { customerId: id, endCustomerId: null })
+}
+
+function onPickEndCustomer(id) {
+  selectedEndCustomerId.value = id || null
+  form.end_customer = id || null
+  if (!id) return
+  const source = endCustomerOptions.value.find((ec) => ec.id === id)
+    || (orderMeta.value?.end_customer_detail?.id === id ? orderMeta.value.end_customer_detail : null)
+  if (!source) return
+  const customerId =
+    orderMeta.value?.customer
+    || form.customer
+    || orderMeta.value?.customer_detail?.id
+    || null
+  form.customer = customerId
+  selectedCustomerId.value = customerId
+  applyConsigneeFromSource(source, { customerId, endCustomerId: id })
+}
+
+function applyDefaultConsigneeFromOrder() {
+  const end = orderMeta.value?.end_customer_detail
+  const cust = orderMeta.value?.customer_detail
+  if (end) {
+    consigneeSourceType.value = 'end_customer'
+    selectedEndCustomerId.value = end.id
+    selectedCustomerId.value = orderMeta.value?.customer || cust?.id || null
+    if (cust) ensureCustomerOption(cust)
+    applyConsigneeFromSource(end, {
+      customerId: orderMeta.value?.customer || cust?.id || null,
+      endCustomerId: end.id,
+    })
+    return
+  }
+  if (cust) {
+    consigneeSourceType.value = 'customer'
+    selectedCustomerId.value = cust.id
+    selectedEndCustomerId.value = null
+    ensureCustomerOption(cust)
+    applyConsigneeFromSource(cust, { customerId: cust.id, endCustomerId: null })
+  }
 }
 
 async function loadOrderMeta() {
@@ -551,31 +738,21 @@ function buildPayload() {
     consignee_phone: form.consignee_phone,
     consignee_fax: form.consignee_fax,
     consignee_postal_code: form.consignee_postal_code,
-    customer: form.customer || orderMeta.value?.customer || null,
-    end_customer: form.end_customer || orderMeta.value?.end_customer || null,
+    customer: form.customer,
+    end_customer: form.end_customer,
     items,
   }
 }
 
 async function createBlank() {
   await loadOrderMeta()
-  const payload = buildPayload()
-  const end = orderMeta.value?.end_customer_detail
-  const cust = orderMeta.value?.customer_detail
-  payload.customer = orderMeta.value?.customer || null
-  payload.end_customer = orderMeta.value?.end_customer || null
-  if (end) {
-    payload.consignee_name = end.name || ''
-    payload.consignee_address = end.address || ''
-    payload.consignee_phone = end.phone || ''
-    payload.consignee_postal_code = end.postal_code || ''
-  } else if (cust) {
-    payload.consignee_name = cust.name || ''
-    payload.consignee_address = cust.address || ''
-    payload.consignee_phone = cust.phone || ''
-    payload.consignee_contact = cust.contact || ''
-    payload.consignee_postal_code = cust.postal_code || ''
+  if (orderMeta.value?.customer_detail) {
+    ensureCustomerOption(orderMeta.value.customer_detail)
+  } else {
+    await searchCustomers('')
   }
+  applyDefaultConsigneeFromOrder()
+  const payload = buildPayload()
   if (!payload.items.length) {
     const row = {
       ...blankItem(),

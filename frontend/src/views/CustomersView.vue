@@ -45,9 +45,17 @@
           v-loading="loading || saving"
           row-key="_key"
         >
-          <el-table-column prop="name" :label="t('customers.endCustomerName')" min-width="140" />
-          <el-table-column prop="address" :label="t('customers.endCustomerAddress')" min-width="160">
-            <template #default="{ row }">{{ row.address || '—' }}</template>
+          <el-table-column :label="t('customers.endCustomerName')" min-width="160">
+            <template #default="{ row }">{{ endCustomerLabel(row) }}</template>
+          </el-table-column>
+          <el-table-column :label="t('customers.endCustomerAddressEn')" min-width="160">
+            <template #default="{ row }">{{ row.address_en || row.address || '—' }}</template>
+          </el-table-column>
+          <el-table-column :label="t('customers.endCustomerAddressKo')" min-width="160">
+            <template #default="{ row }">{{ row.address_ko || '—' }}</template>
+          </el-table-column>
+          <el-table-column prop="contact" :label="t('customers.endCustomerContact')" width="120">
+            <template #default="{ row }">{{ row.contact || '—' }}</template>
           </el-table-column>
           <el-table-column prop="postal_code" :label="t('customers.endCustomerPostalCode')" width="120">
             <template #default="{ row }">{{ row.postal_code || '—' }}</template>
@@ -87,9 +95,17 @@
                   size="small"
                   class="expand-table"
                 >
-                  <el-table-column prop="name" :label="t('customers.endCustomerName')" min-width="140" />
-                  <el-table-column prop="address" :label="t('customers.endCustomerAddress')" min-width="160">
-                    <template #default="{ row: ec }">{{ ec.address || '—' }}</template>
+                  <el-table-column :label="t('customers.endCustomerName')" min-width="160">
+                    <template #default="{ row: ec }">{{ endCustomerLabel(ec) }}</template>
+                  </el-table-column>
+                  <el-table-column :label="t('customers.endCustomerAddressEn')" min-width="140">
+                    <template #default="{ row: ec }">{{ ec.address_en || ec.address || '—' }}</template>
+                  </el-table-column>
+                  <el-table-column :label="t('customers.endCustomerAddressKo')" min-width="140">
+                    <template #default="{ row: ec }">{{ ec.address_ko || '—' }}</template>
+                  </el-table-column>
+                  <el-table-column prop="contact" :label="t('customers.endCustomerContact')" width="110">
+                    <template #default="{ row: ec }">{{ ec.contact || '—' }}</template>
                   </el-table-column>
                   <el-table-column prop="postal_code" :label="t('customers.endCustomerPostalCode')" width="110">
                     <template #default="{ row: ec }">{{ ec.postal_code || '—' }}</template>
@@ -108,7 +124,12 @@
           <el-table-column :label="t('customers.endCustomerCount')" width="110">
             <template #default="{ row }">{{ row.end_customers?.length || 0 }}</template>
           </el-table-column>
-          <el-table-column prop="address" :label="t('customers.address')" min-width="180" />
+          <el-table-column :label="t('customers.addressEn')" min-width="160">
+            <template #default="{ row }">{{ row.address_en || row.address || '—' }}</template>
+          </el-table-column>
+          <el-table-column :label="t('customers.addressKo')" min-width="160">
+            <template #default="{ row }">{{ row.address_ko || '—' }}</template>
+          </el-table-column>
           <el-table-column prop="postal_code" :label="t('customers.postalCode')" width="120" />
           <el-table-column prop="phone" :label="t('customers.phone')" width="140" />
           <el-table-column prop="contact" :label="t('customers.contact')" width="120" />
@@ -127,9 +148,9 @@
       v-model="dialogVisible"
       :title="editingId ? t('customers.edit') : t('customers.create')"
       class="responsive-dialog"
-      width="560px"
+      width="640px"
     >
-      <el-form class="responsive-form" label-width="100px">
+      <el-form class="responsive-form" label-width="120px">
         <el-form-item :label="t('customers.nameKo')">
           <el-input v-model="form.name_ko" :placeholder="t('customers.nameKoHint')" />
         </el-form-item>
@@ -149,7 +170,7 @@
               <el-option
                 v-for="item in endCustomers"
                 :key="item._key"
-                :label="item.name"
+                :label="endCustomerLabel(item)"
                 :value="item._key"
               />
             </el-select>
@@ -160,9 +181,9 @@
           <ul v-if="endCustomers.length" class="end-customer-list">
             <li v-for="item in endCustomers" :key="item._key">
               <button type="button" class="end-customer-name" @click="openEndCustomerEdit(item)">
-                {{ item.name }}
+                {{ endCustomerLabel(item) }}
               </button>
-              <span class="muted end-customer-meta">{{ item.phone || item.address || '—' }}</span>
+              <span class="muted end-customer-meta">{{ item.contact || item.phone || item.address_en || item.address || '—' }}</span>
               <el-button
                 size="small"
                 type="danger"
@@ -174,8 +195,11 @@
             </li>
           </ul>
         </el-form-item>
-        <el-form-item :label="t('customers.address')">
-          <el-input v-model="form.address" />
+        <el-form-item :label="t('customers.addressEn')">
+          <el-input v-model="form.address_en" />
+        </el-form-item>
+        <el-form-item :label="t('customers.addressKo')">
+          <el-input v-model="form.address_ko" />
         </el-form-item>
         <el-form-item :label="t('customers.postalCode')">
           <el-input v-model="form.postal_code" />
@@ -197,21 +221,30 @@
       v-model="endDialogVisible"
       :title="editingEndKey ? t('customers.editEndCustomer') : t('customers.addEndCustomer')"
       class="responsive-dialog"
-      width="480px"
+      width="560px"
       append-to-body
     >
-      <el-form class="responsive-form" label-width="100px">
-        <el-form-item :label="t('customers.endCustomerName')" required>
-          <el-input v-model="endForm.name" />
+      <el-form class="responsive-form" label-width="120px">
+        <el-form-item :label="t('customers.endCustomerNameEn')">
+          <el-input v-model="endForm.name_en" :placeholder="t('customers.nameEnHint')" />
         </el-form-item>
-        <el-form-item :label="t('customers.endCustomerAddress')">
-          <el-input v-model="endForm.address" />
+        <el-form-item :label="t('customers.endCustomerNameKo')">
+          <el-input v-model="endForm.name_ko" :placeholder="t('customers.nameKoHint')" />
         </el-form-item>
-        <el-form-item :label="t('customers.endCustomerPostalCode')">
-          <el-input v-model="endForm.postal_code" />
+        <el-form-item :label="t('customers.endCustomerAddressEn')">
+          <el-input v-model="endForm.address_en" />
+        </el-form-item>
+        <el-form-item :label="t('customers.endCustomerAddressKo')">
+          <el-input v-model="endForm.address_ko" />
+        </el-form-item>
+        <el-form-item :label="t('customers.endCustomerContact')">
+          <el-input v-model="endForm.contact" />
         </el-form-item>
         <el-form-item :label="t('customers.endCustomerPhone')">
           <el-input v-model="endForm.phone" />
+        </el-form-item>
+        <el-form-item :label="t('customers.endCustomerPostalCode')">
+          <el-input v-model="endForm.postal_code" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -247,7 +280,8 @@ const editingId = ref(null)
 const form = reactive({
   name_ko: '',
   name_en: '',
-  address: '',
+  address_en: '',
+  address_ko: '',
   postal_code: '',
   phone: '',
   contact: '',
@@ -259,8 +293,11 @@ let tempKeySeq = 0
 const endDialogVisible = ref(false)
 const editingEndKey = ref(null)
 const endForm = reactive({
-  name: '',
-  address: '',
+  name_en: '',
+  name_ko: '',
+  address_en: '',
+  address_ko: '',
+  contact: '',
   postal_code: '',
   phone: '',
 })
@@ -290,12 +327,27 @@ function nextTempKey() {
   return `tmp-${tempKeySeq}`
 }
 
+function endCustomerLabel(item) {
+  if (!item) return ''
+  if (item.display_name) return item.display_name
+  const en = (item.name_en || '').trim()
+  const ko = (item.name_ko || '').trim()
+  if (en && ko) return `${en} / ${ko}`
+  return en || ko || item.name || ''
+}
+
 function mapEndCustomers(list) {
   return (list || []).map((item) => ({
     _key: item.id != null ? `id-${item.id}` : nextTempKey(),
     id: item.id ?? null,
     name: item.name || '',
+    name_en: item.name_en || '',
+    name_ko: item.name_ko || '',
+    display_name: item.display_name || '',
     address: item.address || '',
+    address_en: item.address_en || '',
+    address_ko: item.address_ko || '',
+    contact: item.contact || '',
     postal_code: item.postal_code || '',
     phone: item.phone || '',
   }))
@@ -304,8 +356,11 @@ function mapEndCustomers(list) {
 function toEndCustomerPayload(list) {
   return list.map((ec) => {
     const item = {
-      name: ec.name.trim(),
-      address: (ec.address || '').trim(),
+      name_en: (ec.name_en || '').trim(),
+      name_ko: (ec.name_ko || '').trim(),
+      address_en: (ec.address_en || '').trim(),
+      address_ko: (ec.address_ko || '').trim(),
+      contact: (ec.contact || '').trim(),
       postal_code: (ec.postal_code || '').trim(),
       phone: (ec.phone || '').trim(),
     }
@@ -324,8 +379,18 @@ const filteredCustomers = computed(() => {
     const contact = (c.contact || '').toLowerCase()
     const phone = (c.phone || '').toLowerCase()
     const address = (c.address || '').toLowerCase()
+    const addressEn = (c.address_en || '').toLowerCase()
+    const addressKo = (c.address_ko || '').toLowerCase()
     const endNames = (c.end_customers || [])
-      .map((ec) => (ec.name || '').toLowerCase())
+      .map((ec) => [
+        ec.name,
+        ec.name_en,
+        ec.name_ko,
+        ec.display_name,
+        ec.contact,
+        ec.address_en,
+        ec.address_ko,
+      ].join(' ').toLowerCase())
       .join(' ')
     return (
       name.includes(q)
@@ -334,6 +399,8 @@ const filteredCustomers = computed(() => {
       || contact.includes(q)
       || phone.includes(q)
       || address.includes(q)
+      || addressEn.includes(q)
+      || addressKo.includes(q)
       || endNames.includes(q)
     )
   })
@@ -343,11 +410,20 @@ const filteredEndCustomers = computed(() => {
   const q = listSearchQuery.value.trim().toLowerCase()
   if (!q) return endCustomers.value
   return endCustomers.value.filter((ec) => {
-    const name = (ec.name || '').toLowerCase()
+    const name = endCustomerLabel(ec).toLowerCase()
     const phone = (ec.phone || '').toLowerCase()
-    const address = (ec.address || '').toLowerCase()
+    const contact = (ec.contact || '').toLowerCase()
+    const addressEn = (ec.address_en || ec.address || '').toLowerCase()
+    const addressKo = (ec.address_ko || '').toLowerCase()
     const postal = (ec.postal_code || '').toLowerCase()
-    return name.includes(q) || phone.includes(q) || address.includes(q) || postal.includes(q)
+    return (
+      name.includes(q)
+      || phone.includes(q)
+      || contact.includes(q)
+      || addressEn.includes(q)
+      || addressKo.includes(q)
+      || postal.includes(q)
+    )
   })
 })
 
@@ -369,7 +445,8 @@ async function load() {
 function resetForm() {
   form.name_ko = ''
   form.name_en = ''
-  form.address = ''
+  form.address_en = ''
+  form.address_ko = ''
   form.postal_code = ''
   form.phone = ''
   form.contact = ''
@@ -387,7 +464,8 @@ function openEdit(row) {
   editingId.value = row.id
   form.name_ko = row.name_ko || ''
   form.name_en = row.name_en || ''
-  form.address = row.address || ''
+  form.address_en = row.address_en || row.address || ''
+  form.address_ko = row.address_ko || ''
   form.postal_code = row.postal_code || ''
   form.phone = row.phone || ''
   form.contact = row.contact || ''
@@ -397,8 +475,11 @@ function openEdit(row) {
 }
 
 function resetEndForm() {
-  endForm.name = ''
-  endForm.address = ''
+  endForm.name_en = ''
+  endForm.name_ko = ''
+  endForm.address_en = ''
+  endForm.address_ko = ''
+  endForm.contact = ''
   endForm.postal_code = ''
   endForm.phone = ''
 }
@@ -411,8 +492,11 @@ function openEndCustomerCreate() {
 
 function openEndCustomerEdit(item) {
   editingEndKey.value = item._key
-  endForm.name = item.name || ''
-  endForm.address = item.address || ''
+  endForm.name_en = item.name_en || item.name || ''
+  endForm.name_ko = item.name_ko || ''
+  endForm.address_en = item.address_en || item.address || ''
+  endForm.address_ko = item.address_ko || ''
+  endForm.contact = item.contact || ''
   endForm.postal_code = item.postal_code || ''
   endForm.phone = item.phone || ''
   selectedEndCustomerKey.value = item._key
@@ -449,21 +533,30 @@ async function savePortalEndCustomers(nextList) {
 }
 
 async function submitEndCustomer() {
-  const name = endForm.name.trim()
-  if (!name) {
+  const nameEn = endForm.name_en.trim()
+  const nameKo = endForm.name_ko.trim()
+  if (!nameEn && !nameKo) {
     ElMessage.warning(t('customers.endCustomerNameRequired'))
     return
   }
-  const duplicate = endCustomers.value.some(
-    (ec) => ec.name.trim().toLowerCase() === name.toLowerCase() && ec._key !== editingEndKey.value,
-  )
+  const primary = (nameEn || nameKo).toLowerCase()
+  const duplicate = endCustomers.value.some((ec) => {
+    if (ec._key === editingEndKey.value) return false
+    const ecPrimary = ((ec.name_en || ec.name_ko || ec.name || '').trim()).toLowerCase()
+    return ecPrimary && ecPrimary === primary
+  })
   if (duplicate) {
     ElMessage.warning(t('customers.endCustomerDuplicate'))
     return
   }
   const payload = {
-    name,
-    address: endForm.address.trim(),
+    name_en: nameEn,
+    name_ko: nameKo,
+    name: nameEn || nameKo,
+    address_en: endForm.address_en.trim(),
+    address_ko: endForm.address_ko.trim(),
+    address: endForm.address_en.trim() || endForm.address_ko.trim(),
+    contact: endForm.contact.trim(),
     postal_code: endForm.postal_code.trim(),
     phone: endForm.phone.trim(),
   }
@@ -514,7 +607,7 @@ async function removePortalEndCustomer(key) {
   const target = endCustomers.value.find((ec) => ec._key === key)
   if (!target) return
   try {
-    await ElMessageBox.confirm(target.name, t('customers.removeEndCustomer'))
+    await ElMessageBox.confirm(endCustomerLabel(target), t('customers.removeEndCustomer'))
   } catch {
     return
   }
@@ -532,7 +625,8 @@ async function submitForm() {
   const payload = {
     name_ko: nameKo,
     name_en: nameEn,
-    address: form.address.trim(),
+    address_en: form.address_en.trim(),
+    address_ko: form.address_ko.trim(),
     postal_code: form.postal_code.trim(),
     phone: form.phone.trim(),
     contact: form.contact.trim(),
