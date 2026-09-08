@@ -382,3 +382,37 @@ export function bomDocumentImportApi(orderId, file, onUploadProgress = null) {
 export function bomDocumentDeleteApi(attachmentId) {
   return http.delete(`/bom-documents/${attachmentId}/`)
 }
+
+export function proformaListApi(orderId) {
+  return http.get(`/orders/${orderId}/proforma-invoices/`)
+}
+
+export function proformaCreateApi(orderId, payload) {
+  return http.post(`/orders/${orderId}/proforma-invoices/`, payload)
+}
+
+export function proformaUpdateApi(id, payload) {
+  return http.patch(`/proforma-invoices/${id}/`, payload)
+}
+
+export function proformaDeleteApi(id) {
+  return http.delete(`/proforma-invoices/${id}/`)
+}
+
+export function proformaGenerateDocumentApi(id) {
+  return http.post(`/proforma-invoices/${id}/generate-document/`)
+}
+
+export function proformaUploadImageApi(id, file) {
+  const form = new FormData()
+  form.append('file', file)
+  return http.post(`/proforma-invoices/${id}/images/`, form, uploadRequestConfig())
+}
+
+export function proformaDocumentListApi(orderId) {
+  return http.get(`/orders/${orderId}/proforma-documents/`)
+}
+
+export function proformaDocumentDeleteApi(attachmentId) {
+  return http.delete(`/proforma-documents/${attachmentId}/`)
+}

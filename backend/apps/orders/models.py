@@ -112,6 +112,7 @@ class StageAttachment(models.Model):
         PANEL = "panel", "文件区"
         CHAT = "chat", "留言区"
         BOM = "bom", "BOM区"
+        PROFORMA = "proforma", "PI区"
 
     class ConversionStatus(models.TextChoices):
         NOT_REQUIRED = "not_required", "无需转换"

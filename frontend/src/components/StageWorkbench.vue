@@ -31,6 +31,13 @@
 
     
 
+    <!-- 一键PI：仅订单阶段 -->
+    <ProformaInvoicePanel
+      v-if="stage === 'order' && !auth.isCustomer"
+      :order-id="orderId"
+      @changed="emit('changed')"
+    />
+
     <!-- 一键BOM：仅采购阶段 -->
     <BomPanel
       v-if="stage === 'purchase' && !auth.isCustomer"
@@ -209,6 +216,7 @@ import SearchCapsule from '@/components/SearchCapsule.vue'
 import StageFileTree from '@/components/StageFileTree.vue'
 import ShipmentPanel from '@/components/ShipmentPanel.vue'
 import BomPanel from '@/components/BomPanel.vue'
+import ProformaInvoicePanel from '@/components/ProformaInvoicePanel.vue'
 import { useAuthStore } from '@/stores/auth'
 
 const RichTextEditor = defineAsyncComponent(() => import('@/components/RichTextEditor.vue'))

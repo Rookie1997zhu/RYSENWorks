@@ -510,7 +510,16 @@ class StageAttachmentListCreateView(APIView):
         if not canViewStageFiles(request.user, stage):
             return fail("AUTH_FORBIDDEN", "无权查看该阶段文件", request=request, status=403)
         order = getOrderForUser(request.user, order_id)
-        qs = order.attachments.filter(stage=stage).select_related("uploaded_by", "reviewed_by")
+        qs = (
+            order.attachments.filter(stage=stage)
+            .exclude(
+                display_zone__in=[
+                    StageAttachment.DisplayZone.BOM,
+                    StageAttachment.DisplayZone.PROFORMA,
+                ]
+            )
+            .select_related("uploaded_by", "reviewed_by")
+        )
         data = StageAttachmentSerializer(qs, many=True, context={"request": request}).data
         return ok(data, request=request)
 

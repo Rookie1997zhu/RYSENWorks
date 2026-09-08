@@ -30,6 +30,7 @@ INSTALLED_APPS = [
     "apps.inventory",
     "apps.logistics",
     "apps.boms",
+    "apps.proformas",
     "apps.notifications",
     "apps.calendar_events",
 ]
