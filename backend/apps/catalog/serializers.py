@@ -193,6 +193,34 @@ def syncEndCustomers(customer, items):
                 ) from exc
 
 
+class EndCustomerBriefSerializer(serializers.ModelSerializer):
+    """订单列表等轻量场景：只返回展示所需字段。"""
+
+    display_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = EndCustomer
+        fields = ("id", "name", "display_name")
+        read_only_fields = fields
+
+    def get_display_name(self, obj):
+        return obj.display_name
+
+
+class CustomerBriefSerializer(serializers.ModelSerializer):
+    """订单列表等轻量场景：只返回展示所需字段，不含终端客户明细。"""
+
+    display_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Customer
+        fields = ("id", "name", "display_name")
+        read_only_fields = fields
+
+    def get_display_name(self, obj):
+        return obj.display_name
+
+
 class CustomerSerializer(serializers.ModelSerializer):
     end_customers = EndCustomerSerializer(many=True, required=False)
     display_name = serializers.SerializerMethodField()

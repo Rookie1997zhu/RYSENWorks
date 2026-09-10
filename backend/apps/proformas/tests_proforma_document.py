@@ -204,6 +204,49 @@ class ProformaDocumentBuilderTests(TestCase):
         wb = load_workbook(BytesIO(content))
         self.assertEqual(len(wb.active._images), 1)
 
+    def test_title_rich_text_preserves_newline(self):
+        """A1 must keep EN/CN split via xml:space on the newline run (sample layout)."""
+        import re
+        import zipfile
+
+        from openpyxl.cell.rich_text import CellRichText, TextBlock
+
+        pi = self._make_proforma(1)
+        _, content = renderProformaWorkbook(pi)
+
+        with zipfile.ZipFile(BytesIO(content)) as zf:
+            sheet_xml = zf.read("xl/worksheets/sheet1.xml").decode("utf-8")
+        bare_ws = [
+            m.group(0)
+            for m in re.finditer(r"<t>([^<]*)</t>", sheet_xml)
+            if m.group(1) and m.group(1) != m.group(1).strip()
+        ]
+        self.assertEqual(
+            bare_ws,
+            [],
+            f"whitespace text nodes missing xml:space: {bare_ws!r}",
+        )
+
+        wb = load_workbook(BytesIO(content), rich_text=True)
+        a1 = wb.active["A1"].value
+        self.assertIsInstance(a1, CellRichText)
+        parts = list(a1)
+        self.assertGreaterEqual(len(parts), 3)
+        texts = [getattr(p, "text", str(p)) for p in parts]
+        self.assertEqual(texts[0], "DONGGUAN RYSEN ELECTRONIC TECHNOLOGY CO., LTD.")
+        self.assertEqual(texts[1], "\n")
+        self.assertEqual(texts[2], "东莞市瑞蕴电子科技有限公司")
+        sizes = []
+        for p in parts[:3]:
+            if isinstance(p, TextBlock) and p.font is not None:
+                sizes.append(p.font.sz)
+            else:
+                sizes.append(None)
+        # first and third runs carry sz; newline run is TextBlock with sz=28
+        self.assertEqual(sizes[0], 36.0)
+        self.assertEqual(sizes[1], 28.0)
+        self.assertEqual(sizes[2], 18.0)
+
     def test_workbook_one_item(self):
         self._assert_workbook(1)
 

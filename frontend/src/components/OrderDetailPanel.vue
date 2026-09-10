@@ -193,7 +193,7 @@
 </template>
 
 <script setup>
-import { computed, defineAsyncComponent, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, provide, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { orderAdvanceApi, orderDetailApi, orderMilestoneCreateApi, orderMilestoneDeleteApi, orderMilestoneListApi, orderMilestoneUpdateApi, orderRollbackApi } from '@/api'
@@ -213,6 +213,8 @@ const emit = defineEmits(['close', 'changed', 'loaded'])
 const { t, locale } = useI18n()
 const auth = useAuthStore()
 const order = ref(null)
+// 共享给子面板（如出货单），避免它们重复请求同一份订单详情
+provide('orderDetail', order)
 const loading = ref(false)
 const advancing = ref(false)
 const rollingBack = ref(false)
@@ -624,16 +626,42 @@ defineExpose({ reload: load })
   padding: 8px 14px;
   cursor: pointer;
   color: var(--erp-muted);
+  font-weight: 500;
+  line-height: 1.2;
+  transition:
+    background-color 0.18s ease,
+    border-color 0.18s ease,
+    color 0.18s ease,
+    box-shadow 0.18s ease,
+    transform 0.18s ease;
 }
-.stage-chip.active {
-  border-color: var(--erp-accent);
+.stage-chip:hover:not(.active) {
+  border-color: color-mix(in srgb, var(--erp-accent) 45%, var(--erp-border));
   color: var(--erp-accent);
 }
-.stage-chip.current {
+/* 业务当前阶段（未选中查看时）：浅绿底 + 描边，与未来阶段区分 */
+.stage-chip.current:not(.active) {
   background: var(--erp-accent-soft);
+  border-color: color-mix(in srgb, var(--erp-accent) 55%, var(--erp-border));
+  color: var(--erp-accent);
+  font-weight: 600;
 }
-.stage-chip.done {
+.stage-chip.done:not(.active) {
   color: #047857;
+  border-color: color-mix(in srgb, #047857 28%, var(--erp-border));
+  background: #f0fdf4;
+}
+/* 正在查看的阶段：实心强调，切换时一眼能看出 */
+.stage-chip.active {
+  border-color: var(--erp-accent);
+  background: var(--erp-accent);
+  color: #fff;
+  font-weight: 700;
+  box-shadow: 0 0 0 3px var(--erp-accent-soft);
+  transform: translateY(-1px);
+}
+.stage-chip.active .mark {
+  color: #fff;
 }
 .mark {
   margin-right: 4px;

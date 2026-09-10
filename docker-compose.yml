@@ -76,6 +76,18 @@ services:
     image: redis:7-alpine
     container_name: erp-redis
     restart: unless-stopped
+    # volatile-lru 只淘汰带 TTL 的键（Django 缓存），不会丢掉 DB2 中无 TTL 的 RQ 任务
+    command:
+      - redis-server
+      - --maxmemory
+      - 256mb
+      - --maxmemory-policy
+      - volatile-lru
+      - --save
+      - "60 1"
+    # 持久化到卷：容器重建后缓存与排队中的任务不丢失
+    volumes:
+      - redis_data:/data
 
   caddy:
     image: caddy:2-alpine
@@ -102,3 +114,4 @@ volumes:
   caddy_config:
   media_data:
   static_data:
+  redis_data:

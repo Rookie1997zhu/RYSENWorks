@@ -38,14 +38,51 @@ def _cache_key(html: str, target_lang: str) -> str:
     return f"gemini:translate:{digest}"
 
 
+_CIRCUIT_OPEN_KEY = "gemini:circuit:open"
+_CIRCUIT_FAILURE_KEY = "gemini:circuit:failures"
+
+
+def _incr_counter(key: str, timeout: int) -> int:
+    """原子自增计数器；key 不存在时先以 add 建立，避免读改写竞态。"""
+    cache.add(key, 0, timeout=timeout)
+    try:
+        return cache.incr(key)
+    except ValueError:
+        # key 在 add 与 incr 之间过期，按首次计数处理
+        cache.set(key, 1, timeout=timeout)
+        return 1
+
+
 def _check_rate_limit(user_id: int) -> None:
     limit = getattr(settings, "GEMINI_TRANSLATE_RATE_LIMIT", 10)
     window = getattr(settings, "GEMINI_TRANSLATE_RATE_WINDOW", 60)
     key = f"gemini:rate:{user_id}"
-    count = cache.get(key, 0)
-    if count >= limit:
+    if _incr_counter(key, window) > limit:
         raise GeminiRateLimitError("rate limit exceeded")
-    cache.set(key, count + 1, timeout=window)
+
+
+def _check_circuit() -> None:
+    """熔断期内直接失败，避免连续外部故障时逐个请求占满线程。"""
+    if cache.get(_CIRCUIT_OPEN_KEY):
+        raise GeminiTranslateError("translate service temporarily unavailable")
+
+
+def _record_success() -> None:
+    cache.delete(_CIRCUIT_FAILURE_KEY)
+
+
+def _record_failure() -> None:
+    threshold = getattr(settings, "GEMINI_CIRCUIT_FAILURE_THRESHOLD", 3)
+    cooldown = getattr(settings, "GEMINI_CIRCUIT_COOLDOWN", 60)
+    failures = _incr_counter(_CIRCUIT_FAILURE_KEY, cooldown)
+    if failures >= threshold:
+        cache.set(_CIRCUIT_OPEN_KEY, "1", timeout=cooldown)
+        cache.delete(_CIRCUIT_FAILURE_KEY)
+        logger.warning(
+            "Gemini translate circuit opened after %s consecutive failures, cooldown=%ss",
+            failures,
+            cooldown,
+        )
 
 
 def translate_html(html: str, target_lang: str, *, user_id: int | None = None) -> str:
@@ -68,6 +105,8 @@ def translate_html(html: str, target_lang: str, *, user_id: int | None = None) -
         logger.info("Gemini translate cache hit target_lang=%s user_id=%s", target_lang, user_id)
         return cached
 
+    _check_circuit()
+
     import google.generativeai as genai
 
     genai.configure(api_key=settings.GEMINI_API_KEY)
@@ -85,7 +124,7 @@ def translate_html(html: str, target_lang: str, *, user_id: int | None = None) -
         f"HTML:\n{html}"
     )
 
-    timeout = getattr(settings, "GEMINI_TRANSLATE_TIMEOUT", 30)
+    timeout = getattr(settings, "GEMINI_TRANSLATE_TIMEOUT", 8)
     started = time.perf_counter()
     try:
         response = model.generate_content(prompt, request_options={"timeout": timeout})
@@ -104,6 +143,7 @@ def translate_html(html: str, target_lang: str, *, user_id: int | None = None) -
         )
         cache_ttl = getattr(settings, "GEMINI_TRANSLATE_CACHE_TTL", 3600)
         cache.set(cache_key, translated, timeout=cache_ttl)
+        _record_success()
         return translated
     except GeminiRateLimitError:
         raise
@@ -116,4 +156,5 @@ def translate_html(html: str, target_lang: str, *, user_id: int | None = None) -
             user_id,
             exc,
         )
+        _record_failure()
         raise GeminiTranslateError(str(exc)) from exc

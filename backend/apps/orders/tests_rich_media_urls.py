@@ -1,5 +1,6 @@
 from unittest.mock import MagicMock, patch
 
+from django.core.cache import cache
 from django.test import RequestFactory, SimpleTestCase, override_settings
 
 from apps.orders.cover_image import extractFirstImageSrc
@@ -13,7 +14,18 @@ from apps.orders.rich_media_urls import (
 from apps.orders.views import _save_rich_upload
 
 
+# 对象存在性带共享缓存，测试用本地缓存隔离，避免读写真实 Redis
+@override_settings(
+    CACHES={
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "rich-media-tests",
+        }
+    }
+)
 class RichMediaUrlHelperTests(SimpleTestCase):
+    def setUp(self):
+        cache.clear()
     def test_extract_from_oss_signed_url(self):
         url = (
             "https://rysenworks-erp-media.oss-cn-hongkong.aliyuncs.com/"

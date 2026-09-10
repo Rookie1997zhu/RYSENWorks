@@ -6,6 +6,7 @@ import re
 from copy import copy
 from io import BytesIO
 from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile
 
 from django.core.files.base import ContentFile
 from django.db import transaction
@@ -49,6 +50,29 @@ TOTAL_FMT = '_ [$¥-804]* #,##0.0_ ;_ [$¥-804]* \\-#,##0.0_ ;_ [$¥-804]* "-"??
 MONEY2_FMT = '_ [$¥-804]* #,##0.00_ ;_ [$¥-804]* \\-#,##0.00_ ;_ [$¥-804]* "-"??_ ;_ @_ '
 TOTAL_SUM_FMT = '_ [$¥-804]* #,##0_ ;_ [$¥-804]* \\-#,##0_ ;_ [$¥-804]* "-"??_ ;_ @_ '
 PCT_FMT = "0.000%"
+
+# openpyxl omits xml:space on rich-text runs that have rPr; Excel then strips the newline
+# run in A1 (company EN + CN title). Match bare <t> only so already-preserved nodes stay intact.
+_TEXT_NODE_RE = re.compile(r"<t>([^<]*)</t>")
+
+
+def _restoreWhitespacePreserve(xlsx_bytes: bytes) -> bytes:
+    """Restore xml:space=\"preserve\" on text nodes that need leading/trailing whitespace."""
+
+    def _fix(match):
+        text = match.group(1)
+        if text and text != text.strip():
+            return f'<t xml:space="preserve">{text}</t>'
+        return match.group(0)
+
+    out = BytesIO()
+    with ZipFile(BytesIO(xlsx_bytes)) as zin, ZipFile(out, "w", ZIP_DEFLATED) as zout:
+        for item in zin.infolist():
+            data = zin.read(item.filename)
+            if item.filename.startswith("xl/worksheets/sheet") or item.filename == "xl/sharedStrings.xml":
+                data = _TEXT_NODE_RE.sub(_fix, data.decode("utf-8")).encode("utf-8")
+            zout.writestr(item, data)
+    return out.getvalue()
 
 
 def _safeName(text: str, max_len: int = 40) -> str:
@@ -386,7 +410,7 @@ def renderProformaWorkbook(proforma: ProformaInvoice) -> tuple[str, bytes]:
     finally:
         for path, is_temp in temps:
             cleanupTempPath(path, is_temp)
-    return buildDocumentFilename(proforma), buf.getvalue()
+    return buildDocumentFilename(proforma), _restoreWhitespacePreserve(buf.getvalue())
 
 
 def _deletePreviousGenerated(proforma: ProformaInvoice):

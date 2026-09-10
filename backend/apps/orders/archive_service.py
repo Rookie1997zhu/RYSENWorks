@@ -1,10 +1,23 @@
+import logging
 import os
 import re
 import zipfile
 from collections.abc import Iterator
-from io import BytesIO
 
+from django.conf import settings
+
+from apps.common.streaming import CHUNK_SIZE
 from apps.orders.models import StageAttachment, StageFolder
+
+logger = logging.getLogger(__name__)
+
+
+def archiveMaxFiles() -> int:
+    return int(getattr(settings, "FOLDER_ARCHIVE_MAX_FILES", 500))
+
+
+def archiveMaxBytes() -> int:
+    return int(getattr(settings, "FOLDER_ARCHIVE_MAX_BYTES", 500 * 1024 * 1024))
 
 
 def sanitizeZipPath(name: str) -> str:
@@ -96,24 +109,104 @@ def buildFolderArchiveEntries(
     return empty_dirs, files
 
 
+class _ZipStreamSink:
+    """ZipFile 的只写目标：仅暂存待发送字节，按写入量维护 offset。
+
+    不提供 seek，ZipFile 因此会以 data descriptor 方式写入条目，
+    无需回填头部，从而支持边压缩边输出。
+    """
+
+    def __init__(self):
+        self._chunks: list[bytes] = []
+        self._offset = 0
+
+    def write(self, data) -> int:
+        if not data:
+            return 0
+        payload = bytes(data)
+        self._chunks.append(payload)
+        self._offset += len(payload)
+        return len(payload)
+
+    def tell(self) -> int:
+        return self._offset
+
+    def flush(self) -> None:
+        return None
+
+    def drain(self) -> bytes:
+        if not self._chunks:
+            return b""
+        payload = b"".join(self._chunks)
+        self._chunks.clear()
+        return payload
+
+
 def iterZipStream(empty_dirs: list[str], files: list[tuple[str, StageAttachment]]) -> Iterator[bytes]:
-    buffer = BytesIO()
-    with zipfile.ZipFile(buffer, mode="w", compression=zipfile.ZIP_DEFLATED, allowZip64=True) as zf:
+    """边读边压边发：内存占用为单个分块，而非整个归档。"""
+    sink = _ZipStreamSink()
+    max_bytes = archiveMaxBytes()
+    written_bytes = 0
+    truncated_at = ""
+
+    with zipfile.ZipFile(sink, mode="w", compression=zipfile.ZIP_DEFLATED, allowZip64=True) as zf:
         for path in empty_dirs:
             zf.writestr(path, b"")
+            chunk = sink.drain()
+            if chunk:
+                yield chunk
+
         for archive_path, attachment in files:
             if not attachment.file or not attachment.file.name:
                 continue
+            if written_bytes >= max_bytes:
+                truncated_at = archive_path
+                break
             try:
-                with attachment.file.open("rb") as fh:
-                    zf.writestr(archive_path, fh.read())
+                with attachment.file.open("rb") as source, zf.open(archive_path, "w") as target:
+                    while True:
+                        block = source.read(CHUNK_SIZE)
+                        if not block:
+                            break
+                        target.write(block)
+                        written_bytes += len(block)
+                        chunk = sink.drain()
+                        if chunk:
+                            yield chunk
+                        if written_bytes >= max_bytes:
+                            truncated_at = archive_path
+                            break
             except Exception:
-                continue
-    buffer.seek(0)
-    while True:
-        chunk = buffer.read(1024 * 256)
-        if not chunk:
-            break
+                logger.warning(
+                    "folder archive skipped entry attachment_id=%s path=%s",
+                    attachment.pk,
+                    archive_path,
+                    exc_info=True,
+                )
+            chunk = sink.drain()
+            if chunk:
+                yield chunk
+            if truncated_at:
+                break
+
+        if truncated_at:
+            logger.warning(
+                "folder archive truncated at %s after %s bytes (limit %s)",
+                truncated_at,
+                written_bytes,
+                max_bytes,
+            )
+            zf.writestr(
+                "_ARCHIVE_TRUNCATED.txt",
+                (
+                    "归档已达到单次下载体积上限，未包含全部文件。\n"
+                    f"上限：{max_bytes} 字节\n"
+                    "请进入子文件夹分批下载。\n"
+                ).encode("utf-8"),
+            )
+
+    chunk = sink.drain()
+    if chunk:
         yield chunk
 
 

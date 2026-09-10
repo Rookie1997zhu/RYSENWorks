@@ -46,6 +46,7 @@ from apps.orders.access import getOrderForUser
 from apps.orders.models import Order, OrderMilestone, StageAttachment, StageComment, StageFolder
 from apps.orders.rich_media_urls import (
     markOssObjectExists,
+    prefetchCoverImageExistence,
     resignMediaSrc,
     resignRichMediaHtml,
     toStableMediaPath,
@@ -126,9 +127,12 @@ REVIEW_REQUIRED_STAGES = {
 class OrderViewSet(viewsets.ModelViewSet):
     queryset = Order.objects.select_related(
         "customer", "end_customer", "product", "created_by"
-    ).prefetch_related("customer__end_customers").all()
+    ).all()
     permission_classes = [IsAuthenticated]
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]
+
+    # 列表与排程只展示客户名称，无需为每行拉取终端客户明细
+    LIGHT_CUSTOMER_ACTIONS = {"list", "schedule"}
 
     def get_permissions(self):
         if self.action in ("partial_update", "update", "destroy"):
@@ -139,6 +143,8 @@ class OrderViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         qs = super().get_queryset()
+        if self.action not in self.LIGHT_CUSTOMER_ACTIONS:
+            qs = qs.prefetch_related("customer__end_customers")
         user = self.request.user
         if user.is_authenticated:
             unread_base = (
@@ -211,9 +217,13 @@ class OrderViewSet(viewsets.ModelViewSet):
         page = self.paginate_queryset(queryset)
         ctx = self.get_serializer_context()
         if page is not None:
+            # 封面图存在性并发预热，避免序列化时逐行串行 HEAD
+            prefetchCoverImageExistence(page)
             serializer = OrderListSerializer(page, many=True, context=ctx)
             return self.get_paginated_response(serializer.data)
-        return ok(OrderListSerializer(queryset, many=True, context=ctx).data, request=request)
+        rows = list(queryset)
+        prefetchCoverImageExistence(rows)
+        return ok(OrderListSerializer(rows, many=True, context=ctx).data, request=request)
 
     def retrieve(self, request, *args, **kwargs):
         return ok(

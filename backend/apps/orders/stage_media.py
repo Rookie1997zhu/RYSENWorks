@@ -14,7 +14,11 @@ from apps.common.response import fail, ok
 from apps.common.signed_access import unsignPayload
 from apps.common.streaming import resolveFieldSource, streamFileResponse
 from apps.orders.access import getOrderForUser
-from apps.orders.archive_service import buildFolderArchiveEntries, streamFolderZipResponse
+from apps.orders.archive_service import (
+    archiveMaxFiles,
+    buildFolderArchiveEntries,
+    streamFolderZipResponse,
+)
 from apps.orders.models import StageAttachment, StageFolder
 from apps.orders.stage_media_urls import buildFolderArchiveSignedUrl
 
@@ -156,6 +160,15 @@ class StageFolderArchiveView(APIView):
         empty_dirs, files = buildFolderArchiveEntries(folders, attachments, resolved_folder_id)
         if not empty_dirs and not files:
             return fail("FOLDER_ARCHIVE_EMPTY", "当前目录没有可下载的内容", request=request, status=400)
+
+        max_files = archiveMaxFiles()
+        if len(files) > max_files:
+            return fail(
+                "FOLDER_ARCHIVE_TOO_MANY_FILES",
+                f"当前目录文件过多（{len(files)} 个，上限 {max_files} 个），请进入子文件夹分批下载",
+                request=request,
+                status=400,
+            )
 
         archive_label = f"{order.order_no}_{stage}_{folder_name}"
         return streamFolderZipResponse(archive_label, empty_dirs, files)

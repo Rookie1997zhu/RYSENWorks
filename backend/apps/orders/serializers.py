@@ -1,7 +1,13 @@
 from django.utils import timezone
 from rest_framework import serializers
 
-from apps.catalog.serializers import CustomerSerializer, EndCustomerSerializer, ProductSerializer
+from apps.catalog.serializers import (
+    CustomerBriefSerializer,
+    CustomerSerializer,
+    EndCustomerBriefSerializer,
+    EndCustomerSerializer,
+    ProductSerializer,
+)
 from apps.common.html_sanitize import html_has_content, sanitize_html
 from apps.orders.cover_image import extractFirstImageSrc
 from apps.orders.models import Order, OrderMilestone, StageAttachment, StageComment, StageFolder
@@ -217,8 +223,9 @@ class OrderImageContentSerializer(serializers.Serializer):
 
 
 class OrderListSerializer(serializers.ModelSerializer):
-    customer_detail = CustomerSerializer(source="customer", read_only=True)
-    end_customer_detail = EndCustomerSerializer(source="end_customer", read_only=True)
+    # 列表只展示名称，客户档案与终端客户明细由详情接口或客户列表接口提供
+    customer_detail = CustomerBriefSerializer(source="customer", read_only=True)
+    end_customer_detail = EndCustomerBriefSerializer(source="end_customer", read_only=True)
     product_detail = ProductSerializer(source="product", read_only=True)
     created_by_name = serializers.SerializerMethodField()
     current_stage_label = serializers.CharField(source="get_current_stage_display", read_only=True)
@@ -287,6 +294,10 @@ class OrderListSerializer(serializers.ModelSerializer):
 
 
 class OrderSerializer(OrderListSerializer):
+    # 详情需要完整客户档案：出货单据据此带出收货方与终端客户选项
+    customer_detail = CustomerSerializer(source="customer", read_only=True)
+    end_customer_detail = EndCustomerSerializer(source="end_customer", read_only=True)
+
     class Meta(OrderListSerializer.Meta):
         fields = OrderListSerializer.Meta.fields + ("image_html",)
         read_only_fields = OrderListSerializer.Meta.read_only_fields + ("image_html",)
