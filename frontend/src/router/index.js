@@ -91,6 +91,13 @@ router.beforeEach((to) => {
   if (to.meta.denyCustomer && auth.isCustomer) {
     return { name: 'orders' }
   }
+  // 客户仅允许白名单路由，避免后续新增内部页误暴露
+  if (auth.isCustomer && !to.meta.public) {
+    const name = to.name
+    if (name && !auth.customerNavNames.includes(name)) {
+      return { name: 'orders' }
+    }
+  }
   return true
 })
 

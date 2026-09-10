@@ -1,18 +1,23 @@
 <template>
   <div class="layout">
     <header class="topbar">
-      <div class="brand">{{ t('appName') }}</div>
+      <div class="brand">
+        <span>{{ t('appName') }}</span>
+        <span v-if="auth.isCustomer" class="brand-sub">{{ t('nav.customerWorkspace') }}</span>
+      </div>
 
       <nav class="nav desktop-nav">
-        <router-link to="/orders">{{ t('nav.orders') }}</router-link>
-        <router-link to="/schedule">{{ t('nav.schedule') }}</router-link>
+        <router-link to="/orders">{{ auth.isCustomer ? t('nav.myOrders') : t('nav.orders') }}</router-link>
+        <router-link to="/schedule">{{ auth.isCustomer ? t('nav.mySchedule') : t('nav.schedule') }}</router-link>
         <router-link v-if="auth.canViewInventory" to="/inventory">{{ t('nav.inventory') }}</router-link>
         <router-link to="/notifications" class="notif-link">
           {{ t('nav.notifications') }}
           <span v-if="unread > 0" class="badge">{{ unread }}</span>
         </router-link>
         <router-link to="/help">{{ t('nav.help') }}</router-link>
-        <router-link v-if="auth.canAccessCustomers" to="/customers">{{ t('nav.customers') }}</router-link>
+        <router-link v-if="auth.canAccessCustomers" to="/customers">
+          {{ auth.isCustomer ? t('nav.myEndCustomers') : t('nav.customers') }}
+        </router-link>
         <router-link v-if="auth.isAdmin" to="/users">{{ t('nav.users') }}</router-link>
       </nav>
 
@@ -33,15 +38,21 @@
 
     <el-drawer v-model="drawerOpen" direction="rtl" size="280px" :title="t('nav.menu')">
       <nav class="drawer-nav">
-        <router-link to="/orders" @click="drawerOpen = false">{{ t('nav.orders') }}</router-link>
-        <router-link to="/schedule" @click="drawerOpen = false">{{ t('nav.schedule') }}</router-link>
+        <router-link to="/orders" @click="drawerOpen = false">
+          {{ auth.isCustomer ? t('nav.myOrders') : t('nav.orders') }}
+        </router-link>
+        <router-link to="/schedule" @click="drawerOpen = false">
+          {{ auth.isCustomer ? t('nav.mySchedule') : t('nav.schedule') }}
+        </router-link>
         <router-link v-if="auth.canViewInventory" to="/inventory" @click="drawerOpen = false">{{ t('nav.inventory') }}</router-link>
         <router-link to="/notifications" class="notif-link" @click="drawerOpen = false">
           {{ t('nav.notifications') }}
           <span v-if="unread > 0" class="badge">{{ unread }}</span>
         </router-link>
         <router-link to="/help" @click="drawerOpen = false">{{ t('nav.help') }}</router-link>
-        <router-link v-if="auth.canAccessCustomers" to="/customers" @click="drawerOpen = false">{{ t('nav.customers') }}</router-link>
+        <router-link v-if="auth.canAccessCustomers" to="/customers" @click="drawerOpen = false">
+          {{ auth.isCustomer ? t('nav.myEndCustomers') : t('nav.customers') }}
+        </router-link>
         <router-link v-if="auth.isAdmin" to="/users" @click="drawerOpen = false">{{ t('nav.users') }}</router-link>
       </nav>
       <div class="drawer-user">
@@ -125,6 +136,15 @@ defineExpose({ loadUnread })
   font-weight: 700;
   color: var(--erp-accent);
   white-space: nowrap;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.2;
+}
+.brand-sub {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--erp-muted);
 }
 .nav {
   display: flex;

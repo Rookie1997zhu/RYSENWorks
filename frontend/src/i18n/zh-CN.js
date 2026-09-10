@@ -2,11 +2,15 @@ export default {
   appName: 'RYSEN Works',
   nav: {
     orders: '订单管理',
+    myOrders: '我的订单',
     schedule: '日程管理',
+    mySchedule: '我的日程',
     inventory: '物料管理',
     notifications: '通知',
     help: '使用说明',
     customers: '客户管理',
+    myEndCustomers: '我的最终客户',
+    customerWorkspace: '客户工作台',
     users: '人员权限',
     logout: '退出登录',
     language: '语言',
@@ -218,6 +222,7 @@ export default {
   },
   schedule: {
     title: '日程管理',
+    customerReadonlyHint: '仅显示贵司订单的交货日期与关键节点，不可编辑。',
     today: '今天',
     month: '月',
     week: '周',

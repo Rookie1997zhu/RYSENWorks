@@ -30,6 +30,8 @@ export const useAuthStore = defineStore('auth', {
     canOperateInventory: (s) => ['warehouse', 'admin'].includes(s.user?.role),
     canViewInventory: (s) => Boolean(s.user?.role) && s.user?.role !== 'customer',
     canManageOrders: (s) => Boolean(s.user?.role) && s.user?.role !== 'customer',
+    /** 客户工作台允许的导航名（与路由 name 对齐） */
+    customerNavNames: () => ['orders', 'order-detail', 'schedule', 'notifications', 'help', 'profile', 'customers'],
     fileViewStages: (s) => s.user?.file_view_stages || {},
     hasAnyFileView: (s) => {
       const map = s.user?.file_view_stages || {}

@@ -1,7 +1,7 @@
 <template>
   <div class="page">
     <div class="header-row">
-      <h2 class="page-title">{{ t('order.list') }}</h2>
+      <h2 class="page-title">{{ auth.isCustomer ? t('nav.myOrders') : t('order.list') }}</h2>
       <div class="header-tools">
         <el-select
           v-model="listSortField"
@@ -11,7 +11,7 @@
           @change="onToolbarSortChange"
         >
           <el-option :label="t('order.sortOrderNo')" value="order_no" />
-          <el-option :label="t('order.sortCustomer')" value="customer" />
+          <el-option v-if="!auth.isCustomer" :label="t('order.sortCustomer')" value="customer" />
           <el-option :label="t('order.sortDeliveryDate')" value="delivery_date" />
         </el-select>
         <SearchCapsule
@@ -92,7 +92,13 @@
             >
               <template #default="{ row }">{{ row.requirement || '—' }}</template>
             </el-table-column>
-            <el-table-column prop="customer" sortable="custom" :label="t('order.orderingCustomer')" min-width="120">
+            <el-table-column
+              v-if="!auth.isCustomer"
+              prop="customer"
+              sortable="custom"
+              :label="t('order.orderingCustomer')"
+              min-width="120"
+            >
               <template #default="{ row }">{{ row.customer_detail?.name || '—' }}</template>
             </el-table-column>
             <el-table-column prop="end_customer" sortable="custom" :label="t('order.endCustomer')" min-width="120">
@@ -153,10 +159,12 @@
                   <span v-if="row.name"> · {{ row.name }}</span>
                 </p>
                 <p class="cover-meta muted">
-                  <span>{{ row.customer_detail?.name || '—' }}</span>
-                  <span v-if="row.end_customer_detail?.name">·</span>
+                  <template v-if="!auth.isCustomer">
+                    <span>{{ row.customer_detail?.name || '—' }}</span>
+                    <span v-if="row.end_customer_detail?.name">·</span>
+                  </template>
                   <span v-if="row.end_customer_detail?.name">{{ row.end_customer_detail.name }}</span>
-                  <span>·</span>
+                  <span v-if="row.end_customer_detail?.name">·</span>
                   <span>{{ row.delivery_date || '—' }}</span>
                   <span>·</span>
                   <span>{{ t(`order.stages.${row.current_stage}`) }}</span>

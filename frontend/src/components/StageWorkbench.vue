@@ -5,7 +5,7 @@
       <div class="section-head">
         <h3>{{ t('order.images') }}</h3>
         <el-button v-if="canEditImage && !imageEditing" size="small" @click="startImageEdit">{{ t('order.editContent') }}</el-button>
-        <template v-else>
+        <template v-else-if="canEditImage && imageEditing">
           <el-button size="small" @click="cancelImageEdit">{{ t('common.cancel') }}</el-button>
           <el-button size="small" type="primary" :loading="imageSaving" @click="saveImageContent">
             {{ t('order.saveContent') }}

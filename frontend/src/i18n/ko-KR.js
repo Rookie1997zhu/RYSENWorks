@@ -2,11 +2,15 @@ export default {
   appName: 'RYSEN Works',
   nav: {
     orders: '주문 관리',
+    myOrders: '내 주문',
     schedule: '일정 관리',
+    mySchedule: '내 일정',
     inventory: '자재 관리',
     notifications: '알림',
     help: '사용 안내',
     customers: '고객 관리',
+    myEndCustomers: '내 최종 고객',
+    customerWorkspace: '고객 워크스페이스',
     users: '인원 권한',
     logout: '로그아웃',
     language: '언어',
@@ -217,6 +221,7 @@ export default {
   },
   schedule: {
     title: '일정 관리',
+    customerReadonlyHint: '귀사 주문의 납기일과 핵심 노드만 표시되며 편집할 수 없습니다.',
     today: '오늘',
     month: '월',
     week: '주',

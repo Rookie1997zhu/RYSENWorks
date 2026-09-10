@@ -1,7 +1,7 @@
 <template>
   <div class="page schedule-page">
     <div class="schedule-header">
-      <h2 class="page-title">{{ t('schedule.title') }}</h2>
+      <h2 class="page-title">{{ auth.isCustomer ? t('nav.mySchedule') : t('schedule.title') }}</h2>
       <div v-if="auth.isAdmin" class="admin-actions">
         <el-button size="small" :loading="syncing" @click="syncCurrentYear">
           {{ t('schedule.syncHolidays') }}
@@ -11,6 +11,7 @@
         </el-button>
       </div>
     </div>
+    <p v-if="auth.isCustomer" class="muted customer-schedule-hint">{{ t('schedule.customerReadonlyHint') }}</p>
     <div class="schedule-legend">
       <div class="legend-top">
         <span class="legend-hint muted">{{ t('schedule.legendHint') }}</span>
@@ -570,6 +571,11 @@ watch(locale, () => {
   gap: 12px;
   flex-wrap: wrap;
   margin-bottom: 8px;
+}
+
+.customer-schedule-hint {
+  margin: 0 0 12px;
+  font-size: 13px;
 }
 
 .admin-actions {
