@@ -43,6 +43,14 @@ from apps.notifications.services import (
     create_reply_notification,
 )
 from apps.orders.access import getOrderForUser
+from apps.orders.attention import (
+    attentionLevel,
+    countDeliveryByLevel,
+    countMilestoneByLevel,
+    deliveryAttentionQuerySet,
+    milestoneAttentionQuerySet,
+    offsetDays,
+)
 from apps.orders.models import Order, OrderMilestone, StageAttachment, StageComment, StageFolder
 from apps.orders.rich_media_urls import (
     markOssObjectExists,
@@ -53,6 +61,7 @@ from apps.orders.rich_media_urls import (
 )
 from apps.orders.serializers import (
     AttachmentReviewSerializer,
+    OrderAttentionQuerySerializer,
     OrderCreateSerializer,
     OrderImageContentSerializer,
     OrderListSerializer,
@@ -130,14 +139,13 @@ class OrderViewSet(viewsets.ModelViewSet):
     ).all()
     permission_classes = [IsAuthenticated]
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]
-
     # 列表与排程只展示客户名称，无需为每行拉取终端客户明细
-    LIGHT_CUSTOMER_ACTIONS = {"list", "schedule"}
+    LIGHT_CUSTOMER_ACTIONS = {"list", "schedule", "attention"}
 
     def get_permissions(self):
         if self.action in ("partial_update", "update", "destroy"):
             return [IsAuthenticated(), IsAdminRole()]
-        if self.action in ("create", "image_content", "rich_media", "rich_file"):
+        if self.action in ("create", "image_content", "rich_media", "rich_file", "attention"):
             return [IsAuthenticated(), IsNotCustomerRole()]
         return [IsAuthenticated()]
 
@@ -305,6 +313,108 @@ class OrderViewSet(viewsets.ModelViewSet):
         )
         return ok(
             OrderScheduleSerializer(qs, many=True).data,
+            request=request,
+        )
+
+    @action(detail=False, methods=["get"], url_path="attention")
+    def attention(self, request):
+        query = OrderAttentionQuerySerializer(data=request.query_params)
+        if not query.is_valid():
+            return fail(
+                "VALIDATION_ERROR",
+                "校验失败",
+                errors=query.errors,
+                request=request,
+                status=400,
+            )
+        today = timezone.localdate()
+        ahead = query.validated_data.get(
+            "ahead",
+            int(getattr(settings, "REMINDER_ATTENTION_AHEAD_DAYS", 7)),
+        )
+        overdue = query.validated_data.get(
+            "overdue",
+            int(getattr(settings, "REMINDER_ATTENTION_OVERDUE_DAYS", 30)),
+        )
+        limit = query.validated_data.get("limit", 50)
+        base_qs = self.get_queryset()
+
+        delivery_counts = countDeliveryByLevel(today, ahead, overdue, base_qs=base_qs)
+        milestone_counts = countMilestoneByLevel(today, ahead, overdue, base_qs=base_qs)
+        summary = {**delivery_counts, **milestone_counts}
+
+        stage_rows = (
+            base_qs.exclude(current_stage=Order.Stage.DONE)
+            .values("current_stage")
+            .annotate(count=Count("id"))
+            .order_by("current_stage")
+        )
+        stage_labels = dict(Order.Stage.choices)
+        stage_backlog = [
+            {
+                "stage": row["current_stage"],
+                "stage_label": stage_labels.get(row["current_stage"], row["current_stage"]),
+                "count": row["count"],
+            }
+            for row in stage_rows
+        ]
+
+        delivery_items = []
+        if limit > 0:
+            delivery_qs = deliveryAttentionQuerySet(today, ahead, overdue, base_qs=base_qs)
+            scored = []
+            for order in delivery_qs:
+                offset = offsetDays(order.delivery_date, today)
+                scored.append((offset, order))
+            scored.sort(key=lambda item: (item[0], item[1].id))
+            for offset, order in scored[:limit]:
+                customer = order.customer
+                delivery_items.append(
+                    {
+                        "order_id": order.id,
+                        "order_no": order.order_no,
+                        "name": order.name,
+                        "customer_name": customer.display_name if customer else "",
+                        "delivery_date": order.delivery_date.isoformat(),
+                        "offset_days": offset,
+                        "level": attentionLevel(offset),
+                        "current_stage": order.current_stage,
+                        "current_stage_label": order.get_current_stage_display(),
+                    }
+                )
+
+        milestone_items = []
+        if limit > 0:
+            milestone_qs = milestoneAttentionQuerySet(today, ahead, overdue, base_qs=base_qs)
+            scored = []
+            for milestone in milestone_qs:
+                offset = offsetDays(milestone.date, today)
+                scored.append((offset, milestone))
+            scored.sort(key=lambda item: (item[0], item[1].id))
+            for offset, milestone in scored[:limit]:
+                order = milestone.order
+                milestone_items.append(
+                    {
+                        "order_id": order.id,
+                        "order_no": order.order_no,
+                        "milestone_id": milestone.id,
+                        "kind": milestone.kind,
+                        "kind_label": milestone.get_kind_display(),
+                        "title": milestone.title,
+                        "date": milestone.date.isoformat(),
+                        "offset_days": offset,
+                        "level": attentionLevel(offset),
+                    }
+                )
+
+        return ok(
+            {
+                "as_of": today.isoformat(),
+                "summary": summary,
+                "stage_backlog": stage_backlog,
+                "delivery": delivery_items,
+                "milestone": milestone_items,
+            },
             request=request,
         )
 
@@ -520,16 +630,7 @@ class StageAttachmentListCreateView(APIView):
         if not canViewStageFiles(request.user, stage):
             return fail("AUTH_FORBIDDEN", "无权查看该阶段文件", request=request, status=403)
         order = getOrderForUser(request.user, order_id)
-        qs = (
-            order.attachments.filter(stage=stage)
-            .exclude(
-                display_zone__in=[
-                    StageAttachment.DisplayZone.BOM,
-                    StageAttachment.DisplayZone.PROFORMA,
-                ]
-            )
-            .select_related("uploaded_by", "reviewed_by")
-        )
+        qs = order.attachments.filter(stage=stage).select_related("uploaded_by", "reviewed_by")
         data = StageAttachmentSerializer(qs, many=True, context={"request": request}).data
         return ok(data, request=request)
 

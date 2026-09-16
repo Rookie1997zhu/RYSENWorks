@@ -16,6 +16,12 @@ const router = createRouter({
       children: [
         { path: '', redirect: '/orders' },
         {
+          path: 'dashboard',
+          name: 'dashboard',
+          component: () => import('@/views/ScheduleDashboardView.vue'),
+          meta: { denyCustomer: true },
+        },
+        {
           path: 'orders',
           name: 'orders',
           component: () => import('@/views/OrderListView.vue'),

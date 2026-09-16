@@ -223,6 +223,29 @@ STAGE_MEDIA_SIGNED_MAX_AGE = int(os.getenv("STAGE_MEDIA_SIGNED_MAX_AGE", "3600")
 LARGE_PDF_PREVIEW_BYTES = int(os.getenv("LARGE_PDF_PREVIEW_BYTES", str(5 * 1024 * 1024)))
 
 
+def _parseIntList(raw: str, default: list[int]) -> list[int]:
+    text = (raw or "").strip()
+    if not text:
+        return list(default)
+    values = []
+    for part in text.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        values.append(int(part))
+    return values if values else list(default)
+
+
+# 订单交期 / 节点日期提醒与看板
+REMINDER_ENABLED = os.getenv("REMINDER_ENABLED", "1") == "1"
+REMINDER_RUN_AT = os.getenv("REMINDER_RUN_AT", "09:00").strip() or "09:00"
+REMINDER_DELIVERY_OFFSETS = _parseIntList(os.getenv("REMINDER_DELIVERY_OFFSETS", "7,3,1,0"), [7, 3, 1, 0])
+REMINDER_MILESTONE_OFFSETS = _parseIntList(os.getenv("REMINDER_MILESTONE_OFFSETS", "3,1,0"), [3, 1, 0])
+REMINDER_OVERDUE_DAYS = int(os.getenv("REMINDER_OVERDUE_DAYS", "3"))
+REMINDER_ATTENTION_AHEAD_DAYS = int(os.getenv("REMINDER_ATTENTION_AHEAD_DAYS", "7"))
+REMINDER_ATTENTION_OVERDUE_DAYS = int(os.getenv("REMINDER_ATTENTION_OVERDUE_DAYS", "30"))
+
+
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,

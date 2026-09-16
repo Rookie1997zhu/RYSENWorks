@@ -24,6 +24,28 @@
       </div>
     </div>
 
+    <div
+      v-if="showAttentionBanner"
+      class="attention-banner"
+      role="button"
+      tabindex="0"
+      @click="goDashboard"
+      @keydown.enter.prevent="goDashboard"
+    >
+      <span class="attention-banner-text">
+        {{
+          t('dashboard.bannerText', {
+            overdue: attentionSummary.delivery_overdue || 0,
+            today: attentionSummary.delivery_today || 0,
+          })
+        }}
+      </span>
+      <span class="attention-banner-cta">{{ t('dashboard.bannerCta') }}</span>
+      <button type="button" class="attention-banner-close" @click.stop="dismissAttentionBanner">
+        {{ t('dashboard.bannerDismiss') }}
+      </button>
+    </div>
+
     <div ref="splitRef" class="split" :class="{ open: !!selectedOrderId, resizing: isResizing }" :style="splitStyle">
       <div class="list-pane panel" :style="listPaneStyle">
         <div class="tabs-row">
@@ -284,6 +306,7 @@ import { Grid, List } from '@element-plus/icons-vue'
 import {
   customerListApi,
   notificationReadOrderApi,
+  orderAttentionApi,
   orderCreateApi,
   orderDeleteApi,
   orderListApi,
@@ -297,6 +320,7 @@ import { extractFirstImageSrc } from '@/utils/orderCover'
 const SPLIT_RATIO_KEY = 'erp.orderSplitRatio'
 const VIEW_MODE_KEY = 'erp.orderListViewMode'
 const SORT_KEY = 'erp.orderListSort'
+const ATTENTION_BANNER_DISMISS_KEY = 'erp.attention.banner.dismissed'
 const TOOLBAR_SORT_FIELDS = new Set(['order_no', 'customer', 'delivery_date'])
 const SPLIT_MIN = 0.28
 const SPLIT_MAX = 0.7
@@ -375,6 +399,14 @@ const splitHeight = ref(null)
 const isResizing = ref(false)
 const splitRatio = ref(loadSplitRatio())
 const detailPanelRef = ref(null)
+const attentionSummary = ref({ delivery_overdue: 0, delivery_today: 0 })
+const attentionBannerDismissedToday = ref(isAttentionBannerDismissedToday())
+const showAttentionBanner = computed(() => {
+  if (auth.isCustomer) return false
+  if (attentionBannerDismissedToday.value) return false
+  const overdue = Number(attentionSummary.value.delivery_overdue || 0)
+  return overdue > 0
+})
 const form = reactive({
   customer: null,
   end_customer: null,
@@ -383,6 +415,50 @@ const form = reactive({
   name: '',
   delivery_date: '',
 })
+
+function todayLocalKey() {
+  const d = new Date()
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
+function isAttentionBannerDismissedToday() {
+  try {
+    return localStorage.getItem(ATTENTION_BANNER_DISMISS_KEY) === todayLocalKey()
+  } catch {
+    return false
+  }
+}
+
+async function loadAttentionBanner() {
+  if (auth.isCustomer) return
+  try {
+    const res = await orderAttentionApi({ ahead: 7, overdue: 30, limit: 0 })
+    const summary = res.data?.summary || {}
+    attentionSummary.value = {
+      delivery_overdue: Number(summary.delivery_overdue || 0),
+      delivery_today: Number(summary.delivery_today || 0),
+    }
+  } catch {
+    /* 横幅失败不影响主列表 */
+  }
+}
+
+function dismissAttentionBanner() {
+  const key = todayLocalKey()
+  try {
+    localStorage.setItem(ATTENTION_BANNER_DISMISS_KEY, key)
+  } catch {
+    /* ignore */
+  }
+  attentionBannerDismissedToday.value = true
+}
+
+function goDashboard() {
+  router.push({ name: 'dashboard' })
+}
 
 function setListViewMode(mode) {
   if (mode !== 'table' && mode !== 'cover') return
@@ -795,7 +871,7 @@ onMounted(async () => {
   if (savedSort) {
     applySort(savedSort.field, savedSort.order, { persist: false })
   }
-  await load()
+  await Promise.all([load(), loadAttentionBanner()])
   applyQuerySelection()
   await nextTick()
   syncTableSortIndicator()
@@ -818,6 +894,36 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+.attention-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid #fecaca;
+  background: linear-gradient(90deg, #fef2f2 0%, #fff7ed 100%);
+  color: #7f1d1d;
+  cursor: pointer;
+}
+.attention-banner-text {
+  font-weight: 650;
+  flex: 1 1 auto;
+}
+.attention-banner-cta {
+  font-size: 13px;
+  color: #b91c1c;
+  text-decoration: underline;
+}
+.attention-banner-close {
+  border: none;
+  background: transparent;
+  color: #9a3412;
+  cursor: pointer;
+  font-size: 13px;
+  padding: 2px 6px;
+}
 .header-row {
   display: flex;
   justify-content: space-between;

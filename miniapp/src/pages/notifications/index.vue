@@ -70,6 +70,10 @@ const EVENT_KEYS = {
   upload: 'notifications.eventUpload',
   advance: 'notifications.eventAdvance',
   rollback: 'notifications.eventRollback',
+  mention: 'notifications.eventMention',
+  reply: 'notifications.eventReply',
+  delivery_due: 'notifications.eventDeliveryDue',
+  milestone_due: 'notifications.eventMilestoneDue',
 }
 
 function stageLabel(stage) {

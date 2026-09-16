@@ -164,6 +164,10 @@ export default {
     eventUpload: '첨부 업로드',
     eventAdvance: '단계 진행',
     eventRollback: '단계 되돌리기',
+    eventMention: '멘션',
+    eventReply: '답글',
+    eventDeliveryDue: '납기 임박',
+    eventMilestoneDue: '노드 임박',
   },
   profile: {
     name: '이름',

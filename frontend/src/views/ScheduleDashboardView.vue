@@ -1,0 +1,308 @@
+<template>
+  <div class="page dashboard-page">
+    <div class="header-row">
+      <h2 class="page-title">{{ t('dashboard.title') }}</h2>
+      <div class="header-tools">
+        <el-button @click="router.push({ name: 'schedule' })">{{ t('dashboard.openCalendar') }}</el-button>
+        <el-button :loading="loading" @click="load">{{ t('common.refresh') }}</el-button>
+      </div>
+    </div>
+
+    <p class="muted as-of" v-if="payload.as_of">{{ t('dashboard.asOf', { date: payload.as_of }) }}</p>
+
+    <div class="metric-grid" v-loading="loading">
+      <button
+        v-for="card in metricCards"
+        :key="card.key"
+        type="button"
+        class="metric-card"
+        :class="card.tone"
+        @click="scrollTo(card.anchor)"
+      >
+        <div class="metric-value">{{ card.value }}</div>
+        <div class="metric-label">{{ card.label }}</div>
+      </button>
+    </div>
+
+    <div v-if="payload.stage_backlog?.length" class="panel backlog-panel">
+      <h3 class="section-title">{{ t('dashboard.stageBacklog') }}</h3>
+      <div class="backlog-chips">
+        <span v-for="row in payload.stage_backlog" :key="row.stage" class="backlog-chip">
+          {{ row.stage_label || t(`order.stages.${row.stage}`) }} · {{ row.count }}
+        </span>
+      </div>
+    </div>
+
+    <div ref="deliverySection" class="panel">
+      <h3 class="section-title">{{ t('dashboard.deliverySection') }}</h3>
+      <el-table
+        :data="payload.delivery || []"
+        v-loading="loading"
+        empty-text="—"
+        highlight-current-row
+        style="cursor: pointer"
+        @row-click="openOrder"
+      >
+        <el-table-column prop="order_no" :label="t('order.orderNo')" min-width="120" />
+        <el-table-column prop="name" :label="t('order.name')" min-width="160" show-overflow-tooltip />
+        <el-table-column prop="customer_name" :label="t('order.customer')" min-width="140" show-overflow-tooltip />
+        <el-table-column :label="t('order.stage')" min-width="100">
+          <template #default="{ row }">
+            {{ row.current_stage_label || t(`order.stages.${row.current_stage}`) }}
+          </template>
+        </el-table-column>
+        <el-table-column prop="delivery_date" :label="t('order.deliveryDate')" min-width="120" />
+        <el-table-column :label="t('dashboard.urgency')" min-width="120">
+          <template #default="{ row }">
+            <span class="level-tag" :class="row.level">{{ formatAttentionOffset(t, row.offset_days) }}</span>
+          </template>
+        </el-table-column>
+      </el-table>
+      <div v-if="!loading && !(payload.delivery || []).length" class="muted empty-hint">
+        {{ t('dashboard.deliveryEmpty') }}
+      </div>
+    </div>
+
+    <div ref="milestoneSection" class="panel">
+      <h3 class="section-title">{{ t('dashboard.milestoneSection') }}</h3>
+      <el-table
+        :data="payload.milestone || []"
+        v-loading="loading"
+        empty-text="—"
+        highlight-current-row
+        style="cursor: pointer"
+        @row-click="openOrder"
+      >
+        <el-table-column prop="order_no" :label="t('order.orderNo')" min-width="120" />
+        <el-table-column :label="t('dashboard.milestoneKind')" min-width="140">
+          <template #default="{ row }">
+            {{ row.kind_label || row.title || row.kind }}
+          </template>
+        </el-table-column>
+        <el-table-column prop="date" :label="t('dashboard.milestoneDate')" min-width="120" />
+        <el-table-column :label="t('dashboard.urgency')" min-width="120">
+          <template #default="{ row }">
+            <span class="level-tag" :class="row.level">{{ formatAttentionOffset(t, row.offset_days) }}</span>
+          </template>
+        </el-table-column>
+      </el-table>
+      <div v-if="!loading && !(payload.milestone || []).length" class="muted empty-hint">
+        {{ t('dashboard.milestoneEmpty') }}
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { computed, onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
+import { ElMessage } from 'element-plus'
+import { orderAttentionApi } from '@/api'
+import { ATTENTION_AHEAD_DAYS, formatAttentionOffset } from '@/utils/attention'
+
+const { t } = useI18n()
+const router = useRouter()
+const loading = ref(false)
+const deliverySection = ref(null)
+const milestoneSection = ref(null)
+const payload = reactive({
+  as_of: '',
+  summary: {},
+  stage_backlog: [],
+  delivery: [],
+  milestone: [],
+})
+
+const metricCards = computed(() => {
+  const s = payload.summary || {}
+  return [
+    {
+      key: 'delivery_overdue',
+      value: s.delivery_overdue || 0,
+      label: t('dashboard.metricDeliveryOverdue'),
+      tone: 'tone-danger',
+      anchor: 'delivery',
+    },
+    {
+      key: 'delivery_today',
+      value: s.delivery_today || 0,
+      label: t('dashboard.metricDeliveryToday'),
+      tone: 'tone-warn',
+      anchor: 'delivery',
+    },
+    {
+      key: 'delivery_soon',
+      value: s.delivery_soon || 0,
+      label: t('dashboard.metricDeliverySoon', { days: ATTENTION_AHEAD_DAYS }),
+      tone: 'tone-info',
+      anchor: 'delivery',
+    },
+    {
+      key: 'milestone_overdue',
+      value: s.milestone_overdue || 0,
+      label: t('dashboard.metricMilestoneOverdue'),
+      tone: 'tone-danger',
+      anchor: 'milestone',
+    },
+    {
+      key: 'milestone_soon',
+      value: s.milestone_soon || 0,
+      label: t('dashboard.metricMilestoneSoon'),
+      tone: 'tone-info',
+      anchor: 'milestone',
+    },
+  ]
+})
+
+async function load() {
+  loading.value = true
+  try {
+    const res = await orderAttentionApi({
+      ahead: ATTENTION_AHEAD_DAYS,
+      overdue: 30,
+      limit: 50,
+    })
+    const data = res.data || {}
+    payload.as_of = data.as_of || ''
+    payload.summary = data.summary || {}
+    payload.stage_backlog = data.stage_backlog || []
+    payload.delivery = data.delivery || []
+    payload.milestone = data.milestone || []
+  } catch (e) {
+    ElMessage.error(e?.message || t('common.loadFailed'))
+  } finally {
+    loading.value = false
+  }
+}
+
+function scrollTo(anchor) {
+  const el = anchor === 'milestone' ? milestoneSection.value : deliverySection.value
+  el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+
+function openOrder(row) {
+  if (!row?.order_id) return
+  router.push({ name: 'orders', query: { order: String(row.order_id) } })
+}
+
+onMounted(load)
+</script>
+
+<style scoped>
+.header-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.header-tools {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.as-of {
+  margin: 0 0 12px;
+  font-size: 13px;
+}
+.metric-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.metric-card {
+  border: 1px solid var(--erp-border, #e2e8f0);
+  border-radius: 12px;
+  background: #fff;
+  padding: 14px 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: box-shadow 0.15s ease, transform 0.15s ease;
+}
+.metric-card:hover {
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.08);
+  transform: translateY(-1px);
+}
+.metric-value {
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.1;
+  color: #0f172a;
+}
+.metric-label {
+  margin-top: 6px;
+  font-size: 13px;
+  color: #64748b;
+}
+.tone-danger {
+  border-color: #fecaca;
+  background: linear-gradient(180deg, #fff5f5 0%, #fff 70%);
+}
+.tone-danger .metric-value {
+  color: #dc2626;
+}
+.tone-warn {
+  border-color: #fed7aa;
+  background: linear-gradient(180deg, #fff7ed 0%, #fff 70%);
+}
+.tone-warn .metric-value {
+  color: #ea580c;
+}
+.tone-info {
+  border-color: #bfdbfe;
+  background: linear-gradient(180deg, #eff6ff 0%, #fff 70%);
+}
+.tone-info .metric-value {
+  color: #2563eb;
+}
+.panel {
+  margin-bottom: 16px;
+}
+.section-title {
+  margin: 0 0 12px;
+  font-size: 16px;
+  font-weight: 650;
+}
+.backlog-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.backlog-chip {
+  display: inline-flex;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #334155;
+  font-size: 13px;
+}
+.level-tag {
+  font-weight: 600;
+}
+.level-tag.overdue {
+  color: #dc2626;
+}
+.level-tag.today {
+  color: #ea580c;
+}
+.level-tag.soon {
+  color: #2563eb;
+}
+.empty-hint {
+  margin-top: 8px;
+  font-size: 13px;
+}
+@media (max-width: 1100px) {
+  .metric-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 768px) {
+  .metric-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+</style>

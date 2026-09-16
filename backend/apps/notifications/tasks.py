@@ -48,10 +48,11 @@ def push_subscribe_message(notification_id: int) -> None:
 
     recipients = (
         User.objects.filter(is_active=True, wechat_binding__isnull=False)
-        .exclude(pk=notification.actor_id)
         .filter(Q(customer__isnull=True) | Q(customer_id=notification.order.customer_id))
         .select_related("wechat_binding")
     )
+    if notification.actor_id:
+        recipients = recipients.exclude(pk=notification.actor_id)
     if notification.recipient_id:
         recipients = recipients.filter(pk=notification.recipient_id)
 

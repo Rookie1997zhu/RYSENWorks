@@ -164,6 +164,10 @@ export default {
     eventUpload: '上传附件',
     eventAdvance: '推进阶段',
     eventRollback: '回档',
+    eventMention: '提及',
+    eventReply: '回复',
+    eventDeliveryDue: '交期临近',
+    eventMilestoneDue: '节点临近',
   },
   profile: {
     name: '姓名',

@@ -12,8 +12,14 @@ from apps.notifications.models import Notification, NotificationRead
 from apps.orders.models import Order
 
 
+REMINDER_EVENT_TYPES = (
+    Notification.EventType.DELIVERY_DUE,
+    Notification.EventType.MILESTONE_DUE,
+)
+
+
 class NotificationSerializer(serializers.ModelSerializer):
-    actor_name = serializers.CharField(source="actor.username", read_only=True)
+    actor_name = serializers.SerializerMethodField()
     order_no = serializers.CharField(source="order.order_no", read_only=True)
     event_type_label = serializers.CharField(source="get_event_type_display", read_only=True)
     is_read = serializers.BooleanField(read_only=True)
@@ -35,6 +41,11 @@ class NotificationSerializer(serializers.ModelSerializer):
             "is_read",
         )
 
+    def get_actor_name(self, obj):
+        if obj.actor_id and obj.actor:
+            return obj.actor.username
+        return "系统"
+
     def to_representation(self, instance):
         data = super().to_representation(instance)
         # Legacy comment summaries may still store raw HTML
@@ -46,6 +57,7 @@ def notificationsForUser(user):
     """Broadcast (recipient null) or directed to this user."""
     qs = Notification.objects.filter(Q(recipient__isnull=True) | Q(recipient_id=user.id))
     if isCustomerRole(user):
+        qs = qs.exclude(event_type__in=REMINDER_EVENT_TYPES)
         qs = qs.filter(order__customer_id=user.customer_id) if user.customer_id else qs.none()
     return qs
 

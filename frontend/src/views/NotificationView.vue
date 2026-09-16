@@ -51,6 +51,8 @@ function eventLabel(type) {
   if (type === 'rollback') return t('notification.rollback')
   if (type === 'mention') return t('notification.mention')
   if (type === 'reply') return t('notification.reply')
+  if (type === 'delivery_due') return t('notification.deliveryDue')
+  if (type === 'milestone_due') return t('notification.milestoneDue')
   return t('notification.upload')
 }
 

@@ -7,6 +7,7 @@
       </div>
 
       <nav class="nav desktop-nav">
+        <router-link v-if="!auth.isCustomer" to="/dashboard">{{ t('nav.dashboard') }}</router-link>
         <router-link to="/orders">{{ auth.isCustomer ? t('nav.myOrders') : t('nav.orders') }}</router-link>
         <router-link to="/schedule">{{ auth.isCustomer ? t('nav.mySchedule') : t('nav.schedule') }}</router-link>
         <router-link v-if="auth.canViewInventory" to="/inventory">{{ t('nav.inventory') }}</router-link>
@@ -38,6 +39,9 @@
 
     <el-drawer v-model="drawerOpen" direction="rtl" size="280px" :title="t('nav.menu')">
       <nav class="drawer-nav">
+        <router-link v-if="!auth.isCustomer" to="/dashboard" @click="drawerOpen = false">
+          {{ t('nav.dashboard') }}
+        </router-link>
         <router-link to="/orders" @click="drawerOpen = false">
           {{ auth.isCustomer ? t('nav.myOrders') : t('nav.orders') }}
         </router-link>

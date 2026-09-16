@@ -19,6 +19,10 @@
           <el-switch v-model="showSpan" size="small" @change="onShowSpanChange" />
           <span>{{ t('schedule.showSpan') }}</span>
         </label>
+        <label class="span-toggle">
+          <el-switch v-model="onlyAttention" size="small" @change="onOnlyAttentionChange" />
+          <span>{{ t('schedule.onlyAttention') }}</span>
+        </label>
       </div>
       <div class="legend-items">
         <span v-for="key in LEGEND_STAGE_KEYS" :key="key" class="legend-item">
@@ -32,6 +36,18 @@
         <span class="legend-item">
           <i class="legend-swatch milestone-swatch" />
           {{ t('schedule.legendMilestone') }}
+        </span>
+        <span class="legend-item">
+          <i class="legend-swatch overdue-swatch" />
+          {{ t('schedule.legendOverdue') }}
+        </span>
+        <span class="legend-item">
+          <i class="legend-swatch today-swatch" />
+          {{ t('schedule.legendToday') }}
+        </span>
+        <span class="legend-item">
+          <i class="legend-swatch soon-swatch" />
+          {{ t('schedule.legendSoon') }}
         </span>
         <span class="legend-item">
           <i class="legend-swatch holiday-off-swatch" />
@@ -107,6 +123,12 @@ import {
   orderScheduleApi,
 } from '@/api'
 import { useAuthStore } from '@/stores/auth'
+import {
+  ATTENTION_AHEAD_DAYS,
+  ATTENTION_LEVEL,
+  attentionLevelFromOffset,
+  attentionOffsetDays,
+} from '@/utils/attention'
 
 const STAGE_COLORS = {
   order: '#0f766e',
@@ -123,6 +145,7 @@ const HOLIDAY_LABEL_ATTR = 'data-holiday-label'
 
 const LEGEND_STAGE_KEYS = ['order', 'purchase', 'warehouse', 'production', 'shipping', 'done']
 const SHOW_SPAN_STORAGE_KEY = 'erp.schedule.showSpan'
+const ONLY_ATTENTION_STORAGE_KEY = 'erp.schedule.onlyAttention'
 
 const MILESTONE_KIND_I18N = {
   confirm_sample: 'confirmSample',
@@ -140,6 +163,7 @@ const fcLocale = computed(() => (locale.value === 'ko-KR' ? koLocale : zhCnLocal
 const syncing = ref(false)
 const calendarRef = ref(null)
 const showSpan = ref(localStorage.getItem(SHOW_SPAN_STORAGE_KEY) === '1')
+const onlyAttention = ref(localStorage.getItem(ONLY_ATTENTION_STORAGE_KEY) === '1')
 const holidayDialogVisible = ref(false)
 const holidaySaving = ref(false)
 const holidayForm = reactive({
@@ -226,9 +250,21 @@ function todayKey() {
   return formatDate(new Date())
 }
 
-function isDateOverdue(dateStr, isDone) {
-  if (isDone || !dateStr) return false
-  return toDateKey(dateStr) < todayKey()
+function urgencyClassNames(dateKey, isDone = false) {
+  if (isDone || !dateKey) return []
+  const offset = attentionOffsetDays(dateKey, todayKey())
+  const level = attentionLevelFromOffset(offset, ATTENTION_AHEAD_DAYS)
+  if (!level) return []
+  if (level === ATTENTION_LEVEL.OVERDUE) return ['is-overdue']
+  if (level === ATTENTION_LEVEL.TODAY) return ['is-today']
+  return ['is-soon']
+}
+
+function isAttentionEvent(event) {
+  const kind = event?.extendedProps?.kind
+  if (kind !== 'delivery' && kind !== 'milestone') return false
+  const classes = event.classNames || []
+  return classes.includes('is-overdue') || classes.includes('is-today') || classes.includes('is-soon')
 }
 
 function milestoneKindLabel(kind) {
@@ -264,9 +300,12 @@ function buildDeliveryChip(o) {
   const title = o.name ? `${o.order_no} ${o.name}` : o.order_no
   const color = STAGE_COLORS[o.current_stage] || STAGE_COLORS.order
   const dateKey = toDateKey(o.delivery_date)
-  const overdue = isDateOverdue(dateKey, false)
-  const classNames = ['is-delivery']
-  if (overdue) classNames.push('is-overdue')
+  const urgency = urgencyClassNames(dateKey, false)
+  const classNames = ['is-delivery', ...urgency]
+  let borderColor = color
+  if (urgency.includes('is-overdue')) borderColor = '#dc2626'
+  else if (urgency.includes('is-today')) borderColor = '#ea580c'
+  else if (urgency.includes('is-soon')) borderColor = '#2563eb'
   return {
     id: `order-delivery-${o.id}`,
     title,
@@ -274,7 +313,7 @@ function buildDeliveryChip(o) {
     end: addOneDay(dateKey),
     allDay: true,
     backgroundColor: color,
-    borderColor: overdue ? '#dc2626' : color,
+    borderColor,
     classNames,
     extendedProps: { orderId: o.id, isHoliday: false, kind: 'delivery' },
   }
@@ -286,10 +325,13 @@ function buildMilestoneChip(o, m) {
   const kindText = milestoneKindLabel(m.kind)
   const parts = [kindText, o.order_no]
   if (m.title) parts.push(m.title)
-  const overdue = isDateOverdue(dateKey, m.is_done)
-  const classNames = ['is-milestone']
-  if (overdue) classNames.push('is-overdue')
+  const urgency = urgencyClassNames(dateKey, m.is_done)
+  const classNames = ['is-milestone', ...urgency]
   if (m.is_done) classNames.push('is-done')
+  let borderColor = color
+  if (urgency.includes('is-overdue')) borderColor = '#dc2626'
+  else if (urgency.includes('is-today')) borderColor = '#ea580c'
+  else if (urgency.includes('is-soon')) borderColor = '#2563eb'
   return {
     id: `order-milestone-${o.id}-${m.id}`,
     title: parts.join(' · '),
@@ -297,23 +339,30 @@ function buildMilestoneChip(o, m) {
     end: addOneDay(dateKey),
     allDay: true,
     backgroundColor: color,
-    borderColor: overdue ? '#dc2626' : color,
+    borderColor,
     classNames,
     extendedProps: { orderId: o.id, isHoliday: false, kind: 'milestone', milestoneId: m.id },
   }
 }
 
-function mapOrdersToEvents(items, holidayDates, useSpan) {
+function mapOrdersToEvents(items, holidayDates, useSpan, attentionOnly) {
   const events = []
   ;(items || []).forEach((o) => {
-    if (useSpan && o.start_date && o.delivery_date) {
-      events.push(...buildSpanEvents(o, holidayDates))
+    if (!attentionOnly) {
+      if (useSpan && o.start_date && o.delivery_date) {
+        events.push(...buildSpanEvents(o, holidayDates))
+      } else if (o.delivery_date) {
+        events.push(buildDeliveryChip(o))
+      }
     } else if (o.delivery_date) {
-      events.push(buildDeliveryChip(o))
+      const chip = buildDeliveryChip(o)
+      if (isAttentionEvent(chip)) events.push(chip)
     }
     ;(o.milestones || []).forEach((m) => {
       if (!m?.date) return
-      events.push(buildMilestoneChip(o, m))
+      const chip = buildMilestoneChip(o, m)
+      if (attentionOnly && !isAttentionEvent(chip)) return
+      events.push(chip)
     })
   })
   return events
@@ -321,6 +370,13 @@ function mapOrdersToEvents(items, holidayDates, useSpan) {
 
 function onShowSpanChange(val) {
   localStorage.setItem(SHOW_SPAN_STORAGE_KEY, val ? '1' : '0')
+  const api = calendarRef.value?.getApi?.()
+  if (api) api.refetchEvents()
+  else refetchCalendar()
+}
+
+function onOnlyAttentionChange(val) {
+  localStorage.setItem(ONLY_ATTENTION_STORAGE_KEY, val ? '1' : '0')
   const api = calendarRef.value?.getApi?.()
   if (api) api.refetchEvents()
   else refetchCalendar()
@@ -417,7 +473,12 @@ function fetchEvents(info, successCallback, failureCallback) {
       const holidayDates = new Set(
         holidays.map((h) => toDateKey(h.date)).filter(Boolean),
       )
-      const orderEvents = mapOrdersToEvents(orderRes.data || [], holidayDates, showSpan.value)
+      const orderEvents = mapOrdersToEvents(
+        orderRes.data || [],
+        holidayDates,
+        showSpan.value,
+        onlyAttention.value,
+      )
       const holidayEvents = mapHolidaysToEvents(holidays)
       successCallback([...holidayEvents, ...orderEvents])
       // 事件刷新后单元格未必 remount，主动刷新表头标签
@@ -648,6 +709,18 @@ watch(locale, () => {
   border: 2px dashed #0f766e;
 }
 
+.overdue-swatch {
+  background: #dc2626;
+}
+
+.today-swatch {
+  background: #ea580c;
+}
+
+.soon-swatch {
+  background: #2563eb;
+}
+
 .holiday-off-swatch {
   background: #fde68a;
 }
@@ -772,6 +845,16 @@ watch(locale, () => {
 :deep(.fc-event.is-overdue) {
   box-shadow: inset 0 0 0 1px #dc2626;
   border-color: #dc2626 !important;
+}
+
+:deep(.fc-event.is-today) {
+  box-shadow: inset 0 0 0 1px #ea580c;
+  border-color: #ea580c !important;
+}
+
+:deep(.fc-event.is-soon) {
+  box-shadow: inset 0 0 0 1px #2563eb;
+  border-color: #2563eb !important;
 }
 
 :deep(.fc-event.is-done) {

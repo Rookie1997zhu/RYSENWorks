@@ -44,6 +44,22 @@ services:
       gotenberg:
         condition: service_started
 
+  scheduler:
+    build: ./backend
+    container_name: erp-scheduler
+    restart: unless-stopped
+    env_file:
+      - .env
+    entrypoint: ["python", "manage.py", "run_daily_scheduler"]
+    volumes:
+      - ./backend:/app
+      - media_data:/app/media
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+
   gotenberg:
     image: gotenberg/gotenberg:8
     container_name: erp-gotenberg
