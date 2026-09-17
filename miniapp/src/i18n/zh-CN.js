@@ -18,6 +18,8 @@ export default {
     cancel: '取消',
     confirm: '确认',
     noPermission: '无权执行此操作',
+    parseFailed: '响应解析失败',
+    uploadFailed: '上传失败',
   },
   tabBar: {
     orders: '订单',

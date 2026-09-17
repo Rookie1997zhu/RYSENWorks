@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <div class="workbench">
     <!-- 图片区：订单级富文本 -->
     <section class="panel-inner image-section">
@@ -70,10 +70,8 @@
       width="760px"
       class="files-dialog"
       destroy-on-close
-      @opened="onFilesDialogOpened"
     >
       <StageFileTree
-        ref="stageFileTreeRef"
         :order-id="orderId"
         :stage="stage"
         :can-review="canReview"
@@ -218,6 +216,7 @@ import ShipmentPanel from '@/components/ShipmentPanel.vue'
 import BomPanel from '@/components/BomPanel.vue'
 import ProformaInvoicePanel from '@/components/ProformaInvoicePanel.vue'
 import { useAuthStore } from '@/stores/auth'
+import { formatDateTime } from '@/utils/formatDateTime'
 
 const RichTextEditor = defineAsyncComponent(() => import('@/components/RichTextEditor.vue'))
 
@@ -247,7 +246,6 @@ const imageEditorRef = ref(null)
 const commentEditorRef = ref(null)
 const translationMap = ref({})
 const filesDialogVisible = ref(false)
-const stageFileTreeRef = ref(null)
 const filesSummary = ref('')
 
 const replyTarget = computed(() => {
@@ -278,10 +276,6 @@ function onFilesChanged(payload) {
   if (payload?.summary) {
     onFilesLoaded(payload.summary)
   }
-}
-
-function onFilesDialogOpened() {
-  stageFileTreeRef.value?.reload?.()
 }
 
 async function loadFilesSummary() {
@@ -351,8 +345,7 @@ function cancelReply() {
 }
 
 function formatTime(v) {
-  if (!v) return ''
-  return new Date(v).toLocaleString(locale.value === 'ko-KR' ? 'ko-KR' : 'zh-CN')
+  return formatDateTime(v, locale.value)
 }
 
 async function uploadRichImage(file) {
@@ -423,7 +416,7 @@ async function saveImageContent() {
     imageEditing.value = false
     ElMessage.success(t('order.saveContent'))
   } catch (e) {
-    ElMessage.error(e?.message || 'error')
+    ElMessage.error(e?.message || t('common.error'))
   } finally {
     imageSaving.value = false
   }
@@ -459,7 +452,7 @@ async function sendComment() {
     commentDraft.value = ''
     replyToId.value = null
   } catch (e) {
-    ElMessage.error(e?.message || 'error')
+    ElMessage.error(e?.message || t('common.error'))
   } finally {
     sending.value = false
   }

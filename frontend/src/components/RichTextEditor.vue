@@ -544,7 +544,7 @@ async function insertFile(file) {
     const isImage = isImageFile(file)
     const res = isImage ? await props.uploadImage(file) : await props.uploadFile(file)
     const url = res?.data?.url
-    if (!url) throw new Error(res?.message || 'upload failed')
+    if (!url) throw new Error(res?.message || t('common.uploadFailed'))
     const range = quillInstance.getSelection(true)
     const index = range?.index ?? quillInstance.getLength()
     if (isImage) {
@@ -571,7 +571,7 @@ async function insertFile(file) {
       insertFileLink(index, name, url)
     }
   } catch (e) {
-    ElMessage.error(e?.message || 'upload failed')
+    ElMessage.error(e?.message || t('common.uploadFailed'))
   }
 }
 

@@ -1,4 +1,5 @@
 import { ElMessage } from 'element-plus'
+import i18n from '@/i18n'
 
 const MIME_BY_EXT = {
   pdf: 'application/pdf',
@@ -99,7 +100,7 @@ export async function downloadFile(url, filename) {
     triggerNativeDownload(url, filename)
   } catch (e) {
     if (e?.name === 'AbortError') return
-    ElMessage.error(e?.message || 'download failed')
+    ElMessage.error(e?.message || i18n.global.t('common.downloadFailed'))
   }
 }
 

@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <div class="page">
     <div class="header-row">
       <h2 class="page-title">{{ auth.isCustomer ? t('nav.myOrders') : t('order.list') }}</h2>
@@ -11,7 +11,6 @@
           @change="onToolbarSortChange"
         >
           <el-option :label="t('order.sortOrderNo')" value="order_no" />
-          <el-option v-if="!auth.isCustomer" :label="t('order.sortCustomer')" value="customer" />
           <el-option :label="t('order.sortDeliveryDate')" value="delivery_date" />
         </el-select>
         <SearchCapsule
@@ -49,7 +48,7 @@
     <div ref="splitRef" class="split" :class="{ open: !!selectedOrderId, resizing: isResizing }" :style="splitStyle">
       <div class="list-pane panel" :style="listPaneStyle">
         <div class="tabs-row">
-          <el-tabs v-model="listTab" class="order-tabs">
+          <el-tabs v-model="query.tab" class="order-tabs" @tab-change="onTabChange">
             <el-tab-pane :label="t('order.tabActive')" name="active" />
             <el-tab-pane :label="t('order.tabDone')" name="done" />
           </el-tabs>
@@ -78,7 +77,7 @@
           <el-table
             v-if="listViewMode === 'table'"
             ref="orderTableRef"
-            :data="filteredOrders"
+            :data="orders"
             highlight-current-row
             :row-class-name="rowClassName"
             @row-click="selectOrder"
@@ -117,13 +116,12 @@
             <el-table-column
               v-if="!auth.isCustomer"
               prop="customer"
-              sortable="custom"
               :label="t('order.orderingCustomer')"
               min-width="120"
             >
               <template #default="{ row }">{{ row.customer_detail?.name || '—' }}</template>
             </el-table-column>
-            <el-table-column prop="end_customer" sortable="custom" :label="t('order.endCustomer')" min-width="120">
+            <el-table-column prop="end_customer" :label="t('order.endCustomer')" min-width="120">
               <template #default="{ row }">{{ row.end_customer_detail?.name || '—' }}</template>
             </el-table-column>
             <el-table-column prop="name" sortable="custom" :label="t('order.name')" min-width="140">
@@ -148,7 +146,7 @@
 
           <div v-else class="cover-grid">
             <article
-              v-for="row in filteredOrders"
+              v-for="row in orders"
               :key="row.id"
               class="cover-card"
               :class="{ selected: row.id === selectedOrderId }"
@@ -198,6 +196,16 @@
               </div>
             </article>
           </div>
+        </div>
+        <div v-if="pagination.total_pages > 1" class="pager">
+          <el-pagination
+            background
+            layout="prev, pager, next"
+            :current-page="query.page"
+            :page-size="query.page_size"
+            :total="pagination.count"
+            @current-change="onPageChange"
+          />
         </div>
       </div>
 
@@ -316,17 +324,28 @@ import { useAuthStore } from '@/stores/auth'
 import OrderDetailPanel from '@/components/OrderDetailPanel.vue'
 import SearchCapsule from '@/components/SearchCapsule.vue'
 import { extractFirstImageSrc } from '@/utils/orderCover'
+import {
+  fromOrderingParam,
+  toOrderingParam,
+  useListQuerySync,
+} from '@/composables/useListQuerySync'
 
 const SPLIT_RATIO_KEY = 'erp.orderSplitRatio'
 const VIEW_MODE_KEY = 'erp.orderListViewMode'
 const SORT_KEY = 'erp.orderListSort'
 const ATTENTION_BANNER_DISMISS_KEY = 'erp.attention.banner.dismissed'
-const TOOLBAR_SORT_FIELDS = new Set(['order_no', 'customer', 'delivery_date'])
+const TOOLBAR_SORT_FIELDS = new Set(['order_no', 'delivery_date'])
+const ORDER_SORT_FIELDS = new Set([
+  'order_no',
+  'name',
+  'delivery_date',
+  'requirement',
+  'current_stage',
+  'created_at',
+])
 const SPLIT_MIN = 0.28
 const SPLIT_MAX = 0.7
 const SPLIT_DEFAULT = 0.4
-const STAGE_SORT_ORDER = ['order', 'purchase', 'warehouse', 'production', 'shipping', 'done']
-const STAGE_SORT_INDEX = Object.fromEntries(STAGE_SORT_ORDER.map((stage, index) => [stage, index]))
 
 function loadViewMode() {
   try {
@@ -342,51 +361,70 @@ function defaultOrderForField(field) {
   return field === 'delivery_date' ? 'descending' : 'ascending'
 }
 
-function loadSortPreference() {
+/** Migrate legacy JSON sort preference into ordering string once. */
+function migrateLegacySortStorage() {
   try {
     const raw = localStorage.getItem(SORT_KEY)
-    if (!raw) return null
+    if (!raw || raw.startsWith('-') || (!raw.includes('{') && ORDER_SORT_FIELDS.has(raw))) return
     const parsed = JSON.parse(raw)
     const field = parsed?.field
     const order = parsed?.order
-    if (!TOOLBAR_SORT_FIELDS.has(field)) return null
-    if (order !== 'ascending' && order !== 'descending') return null
-    return { field, order }
+    if (!ORDER_SORT_FIELDS.has(field)) {
+      localStorage.removeItem(SORT_KEY)
+      return
+    }
+    if (order !== 'ascending' && order !== 'descending') {
+      localStorage.removeItem(SORT_KEY)
+      return
+    }
+    localStorage.setItem(SORT_KEY, toOrderingParam(field, order, ORDER_SORT_FIELDS))
   } catch {
-    return null
-  }
-}
-
-function saveSortPreference(field, order) {
-  if (!field || !order) {
     try {
       localStorage.removeItem(SORT_KEY)
     } catch {
       /* ignore */
     }
-    return
-  }
-  try {
-    localStorage.setItem(SORT_KEY, JSON.stringify({ field, order }))
-  } catch {
-    /* ignore */
   }
 }
 
-const { t, locale } = useI18n()
+migrateLegacySortStorage()
+
+const { t } = useI18n()
 const auth = useAuthStore()
 const route = useRoute()
 const router = useRouter()
+const { state: query, patchReserved } = useListQuerySync({
+  keys: {
+    q: { type: 'string', default: '' },
+    tab: { type: 'enum', values: ['active', 'done'], default: 'active' },
+    sort: { type: 'string', default: '', storageKey: SORT_KEY },
+    page: { type: 'number', default: 1 },
+    page_size: { type: 'number', default: 20 },
+  },
+  reservedKeys: ['order', 'stage', 'focusStage'],
+})
 const orders = ref([])
 const customers = ref([])
-const listTab = ref('active')
-const listSearch = ref('')
-const listSearchQuery = ref('')
+const listSearch = ref(query.q || '')
 const listViewMode = ref(loadViewMode())
-const sortProp = ref('')
-const sortOrder = ref('')
-const listSortField = ref('')
 const orderTableRef = ref(null)
+const pagination = reactive({
+  count: 0,
+  total_pages: 1,
+})
+const listSortField = computed({
+  get() {
+    const { prop } = fromOrderingParam(query.sort)
+    return TOOLBAR_SORT_FIELDS.has(prop) ? prop : ''
+  },
+  set(field) {
+    if (!field) {
+      query.sort = ''
+      return
+    }
+    query.sort = toOrderingParam(field, defaultOrderForField(field), ORDER_SORT_FIELDS)
+  },
+})
 const loading = ref(false)
 const saving = ref(false)
 const dialogVisible = ref(false)
@@ -490,102 +528,41 @@ const availableEndCustomers = computed(() => {
 function onOrderingCustomerChange() {
   form.end_customer = null
 }
-function compareStrings(a, b) {
-  const sa = (a ?? '').trim()
-  const sb = (b ?? '').trim()
-  if (!sa && !sb) return 0
-  if (!sa) return 1
-  if (!sb) return -1
-  return sa.localeCompare(sb, locale.value === 'ko-KR' ? 'ko-KR' : 'zh-CN')
-}
-
-function compareOrderName(rowA, rowB) {
-  return compareStrings(rowA.name || rowA.order_no, rowB.name || rowB.order_no)
-}
-
-function compareCustomer(rowA, rowB) {
-  return compareStrings(rowA.customer_detail?.name, rowB.customer_detail?.name)
-}
-
-function compareStage(rowA, rowB) {
-  const indexA = STAGE_SORT_INDEX[rowA.current_stage] ?? STAGE_SORT_ORDER.length
-  const indexB = STAGE_SORT_INDEX[rowB.current_stage] ?? STAGE_SORT_ORDER.length
-  return indexA - indexB
-}
-
-function sortOrders(rows) {
-  if (!sortProp.value || !sortOrder.value) return rows
-  const dir = sortOrder.value === 'ascending' ? 1 : -1
-  return [...rows].sort((rowA, rowB) => {
-    let cmp = 0
-    switch (sortProp.value) {
-      case 'order_no':
-        cmp = compareStrings(rowA.order_no, rowB.order_no)
-        break
-      case 'name':
-        cmp = compareOrderName(rowA, rowB)
-        break
-      case 'delivery_date':
-        cmp = compareStrings(rowA.delivery_date, rowB.delivery_date)
-        break
-      case 'customer':
-        cmp = compareCustomer(rowA, rowB)
-        break
-      case 'requirement':
-        cmp = compareStrings(rowA.requirement, rowB.requirement)
-        break
-      case 'end_customer':
-        cmp = compareStrings(rowA.end_customer_detail?.name, rowB.end_customer_detail?.name)
-        break
-      case 'current_stage':
-        cmp = compareStage(rowA, rowB)
-        break
-      default:
-        return 0
-    }
-    return cmp * dir
-  })
-}
 
 function syncTableSortIndicator() {
   if (listViewMode.value !== 'table') return
   nextTick(() => {
-    if (!sortProp.value || !sortOrder.value) {
+    const { prop, order } = fromOrderingParam(query.sort)
+    if (!prop || !order || !ORDER_SORT_FIELDS.has(prop)) {
       orderTableRef.value?.clearSort()
       return
     }
-    orderTableRef.value?.sort(sortProp.value, sortOrder.value)
+    orderTableRef.value?.sort(prop, order)
   })
 }
 
-function applySort(prop, order, { persist = true, syncToolbar = true } = {}) {
-  sortProp.value = prop || ''
-  sortOrder.value = order || ''
-  if (syncToolbar) {
-    listSortField.value = prop && TOOLBAR_SORT_FIELDS.has(prop) ? prop : ''
-  }
-  if (persist) {
-    saveSortPreference(sortProp.value, sortOrder.value)
-  }
-  syncTableSortIndicator()
-}
-
 function onToolbarSortChange(field) {
-  if (!field) {
-    applySort('', '')
-    return
-  }
-  applySort(field, defaultOrderForField(field))
+  listSortField.value = field || ''
+  query.page = 1
 }
 
 function onSortChange({ prop, order }) {
-  sortProp.value = prop || ''
-  sortOrder.value = order || ''
-  listSortField.value = prop && TOOLBAR_SORT_FIELDS.has(prop) && order ? prop : ''
-  saveSortPreference(sortProp.value, sortOrder.value)
+  query.sort = toOrderingParam(prop, order, ORDER_SORT_FIELDS)
+  query.page = 1
 }
 
-const filteredOrders = computed(() => sortOrders(orders.value))
+function onTabChange() {
+  query.page = 1
+}
+
+function onPageChange(page) {
+  query.page = page
+}
+
+function onOrderSearch(searchQuery) {
+  query.q = searchQuery
+  query.page = 1
+}
 
 const listPaneStyle = computed(() => {
   if (!selectedOrderId.value) return undefined
@@ -654,28 +631,36 @@ watch(selectedOrderId, async () => {
   updateSplitHeight()
 })
 
-watch(listTab, () => {
-  load()
-})
-
-function onOrderSearch(query) {
-  listSearchQuery.value = query
-  load()
-}
+let listQueryReady = false
+watch(
+  () => [query.q, query.tab, query.sort, query.page, query.page_size],
+  () => {
+    listSearch.value = query.q || ''
+    if (!listQueryReady) return
+    load()
+    syncTableSortIndicator()
+  },
+)
 
 async function load() {
   loading.value = true
   try {
     const params = {
-      page_size: 100,
-      stage: listTab.value,
+      page: query.page,
+      page_size: query.page_size,
+      stage: query.tab,
     }
-    const q = listSearchQuery.value.trim()
+    const q = (query.q || '').trim()
     if (q) params.search = q
+    if (query.sort) params.ordering = query.sort
     const res = await orderListApi(params)
-    orders.value = res.data.items || res.data
+    const payload = res.data || {}
+    orders.value = payload.items || payload
+    const meta = payload.pagination || {}
+    pagination.count = Number(meta.count || orders.value.length || 0)
+    pagination.total_pages = Number(meta.total_pages || 1)
   } catch (e) {
-    ElMessage.error(e?.message || 'error')
+    ElMessage.error(e?.message || t('common.error'))
   } finally {
     loading.value = false
   }
@@ -704,7 +689,7 @@ async function openCreate() {
   try {
     await ensureCustomersLoaded(true)
   } catch (e) {
-    ElMessage.error(e?.message || 'error')
+    ElMessage.error(e?.message || t('common.error'))
     return
   }
   dialogVisible.value = true
@@ -734,10 +719,7 @@ function rowClassName({ row }) {
 async function selectOrder(row) {
   selectedOrderId.value = row.id
   selectedStage.value = 'order'
-  await router.replace({
-    name: 'orders',
-    query: { order: String(row.id), stage: 'order' },
-  })
+  await patchReserved({ order: String(row.id), stage: 'order' })
   try {
     await notificationReadOrderApi(row.id)
     const target = orders.value.find((o) => o.id === row.id)
@@ -755,7 +737,7 @@ async function selectOrder(row) {
 function closeDetail() {
   selectedOrderId.value = null
   selectedStage.value = ''
-  router.replace({ name: 'orders', query: {} })
+  patchReserved({ order: '', stage: '', focusStage: '' })
 }
 
 async function onDetailChanged(payload) {
@@ -832,7 +814,7 @@ async function submitForm() {
       await selectOrder(res.data)
     }
   } catch (e) {
-    const msg = e?.errors?.order_no?.[0] || e?.errors?.customer?.[0] || e?.message || 'error'
+    const msg = e?.errors?.order_no?.[0] || e?.errors?.customer?.[0] || e?.message || t('common.error')
     ElMessage.error(msg)
   } finally {
     saving.value = false
@@ -846,7 +828,7 @@ async function removeOrder(row) {
     if (selectedOrderId.value === row.id) closeDetail()
     await load()
   } catch (e) {
-    if (e !== 'cancel') ElMessage.error(e?.message || 'error')
+    if (e !== 'cancel') ElMessage.error(e?.message || t('common.error'))
   }
 }
 
@@ -867,11 +849,8 @@ watch(
 
 onMounted(async () => {
   window.addEventListener('resize', updateSplitHeight)
-  const savedSort = loadSortPreference()
-  if (savedSort) {
-    applySort(savedSort.field, savedSort.order, { persist: false })
-  }
   await Promise.all([load(), loadAttentionBanner()])
+  listQueryReady = true
   applyQuerySelection()
   await nextTick()
   syncTableSortIndicator()
@@ -881,11 +860,11 @@ onMounted(async () => {
       await notificationReadOrderApi(selectedOrderId.value)
       const target = orders.value.find((o) => o.id === selectedOrderId.value)
       if (target) {
-      target.has_unread = false
-      target.unread_count = 0
-      target.has_unread_mention = false
-      target.has_unread_reply = false
-    }
+        target.has_unread = false
+        target.unread_count = 0
+        target.has_unread_mention = false
+        target.has_unread_reply = false
+      }
     } catch {
       /* ignore */
     }
@@ -944,6 +923,12 @@ onMounted(async () => {
 }
 .sort-select {
   width: 150px;
+  flex-shrink: 0;
+}
+.pager {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
   flex-shrink: 0;
 }
 .split {

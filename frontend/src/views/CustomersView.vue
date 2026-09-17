@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <div class="page">
     <div class="header-row">
       <div class="header-titles">
@@ -17,7 +17,7 @@
           v-model="listSearch"
           :placeholder="auth.isCustomer ? t('customers.endCustomerSearchPlaceholder') : t('customers.searchPlaceholder')"
           :button-label="t('common.search')"
-          @search="listSearchQuery = $event"
+          @search="onCustomerSearch"
         />
         <el-button
           v-if="auth.isAdmin"
@@ -81,7 +81,7 @@
         <!-- 管理员：客户表 + 展开最终客户 -->
         <el-table
           v-else
-          :data="filteredCustomers"
+          :data="customers"
           v-loading="loading"
           row-key="id"
         >
@@ -140,6 +140,16 @@
             </template>
           </el-table-column>
         </el-table>
+      </div>
+      <div v-if="!auth.isCustomer && pagination.total_pages > 1" class="pager">
+        <el-pagination
+          background
+          layout="prev, pager, next"
+          :current-page="query.page"
+          :page-size="query.page_size"
+          :total="pagination.count"
+          @current-change="onPageChange"
+        />
       </div>
     </div>
 
@@ -256,7 +266,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
@@ -267,16 +277,28 @@ import {
 } from '@/api'
 import SearchCapsule from '@/components/SearchCapsule.vue'
 import { useAuthStore } from '@/stores/auth'
+import { useListQuerySync } from '@/composables/useListQuerySync'
 
 const { t } = useI18n()
 const auth = useAuthStore()
+const { state: query } = useListQuerySync({
+  keys: {
+    q: { type: 'string', default: '' },
+    page: { type: 'number', default: 1 },
+    page_size: { type: 'number', default: 20 },
+  },
+})
 const customers = ref([])
-const listSearch = ref('')
-const listSearchQuery = ref('')
+const listSearch = ref(query.q || '')
+const endCustomerSearchQuery = ref('')
 const loading = ref(false)
 const saving = ref(false)
 const dialogVisible = ref(false)
 const editingId = ref(null)
+const pagination = reactive({
+  count: 0,
+  total_pages: 1,
+})
 const form = reactive({
   name_ko: '',
   name_en: '',
@@ -319,7 +341,7 @@ function formatApiError(e) {
     })
     if (parts.length) return parts.join('；')
   }
-  return e.message || 'error'
+  return e.message || t('common.error')
 }
 
 function nextTempKey() {
@@ -369,45 +391,8 @@ function toEndCustomerPayload(list) {
   })
 }
 
-const filteredCustomers = computed(() => {
-  const q = listSearchQuery.value.trim().toLowerCase()
-  if (!q) return customers.value
-  return customers.value.filter((c) => {
-    const name = (c.name || '').toLowerCase()
-    const nameKo = (c.name_ko || '').toLowerCase()
-    const nameEn = (c.name_en || '').toLowerCase()
-    const contact = (c.contact || '').toLowerCase()
-    const phone = (c.phone || '').toLowerCase()
-    const address = (c.address || '').toLowerCase()
-    const addressEn = (c.address_en || '').toLowerCase()
-    const addressKo = (c.address_ko || '').toLowerCase()
-    const endNames = (c.end_customers || [])
-      .map((ec) => [
-        ec.name,
-        ec.name_en,
-        ec.name_ko,
-        ec.display_name,
-        ec.contact,
-        ec.address_en,
-        ec.address_ko,
-      ].join(' ').toLowerCase())
-      .join(' ')
-    return (
-      name.includes(q)
-      || nameKo.includes(q)
-      || nameEn.includes(q)
-      || contact.includes(q)
-      || phone.includes(q)
-      || address.includes(q)
-      || addressEn.includes(q)
-      || addressKo.includes(q)
-      || endNames.includes(q)
-    )
-  })
-})
-
 const filteredEndCustomers = computed(() => {
-  const q = listSearchQuery.value.trim().toLowerCase()
+  const q = endCustomerSearchQuery.value.trim().toLowerCase()
   if (!q) return endCustomers.value
   return endCustomers.value.filter((ec) => {
     const name = endCustomerLabel(ec).toLowerCase()
@@ -427,11 +412,38 @@ const filteredEndCustomers = computed(() => {
   })
 })
 
+function onCustomerSearch(searchQuery) {
+  if (auth.isCustomer) {
+    endCustomerSearchQuery.value = searchQuery
+    return
+  }
+  query.q = searchQuery
+  query.page = 1
+}
+
+function onPageChange(page) {
+  query.page = page
+}
+
 async function load() {
   loading.value = true
   try {
-    const res = await customerListApi({ page_size: 100 })
-    customers.value = res.data.items || res.data
+    const params = auth.isCustomer
+      ? { page_size: 100 }
+      : {
+          page: query.page,
+          page_size: query.page_size,
+        }
+    const q = (query.q || '').trim()
+    if (!auth.isCustomer && q) params.search = q
+    const res = await customerListApi(params)
+    const payload = res.data || {}
+    customers.value = payload.items || payload
+    if (!auth.isCustomer) {
+      const meta = payload.pagination || {}
+      pagination.count = Number(meta.count || customers.value.length || 0)
+      pagination.total_pages = Number(meta.total_pages || 1)
+    }
     if (auth.isCustomer) {
       endCustomers.value = mapEndCustomers(customers.value[0]?.end_customers)
     }
@@ -441,6 +453,16 @@ async function load() {
     loading.value = false
   }
 }
+
+let listQueryReady = false
+watch(
+  () => [query.q, query.page, query.page_size],
+  () => {
+    listSearch.value = query.q || ''
+    if (!listQueryReady || auth.isCustomer) return
+    load()
+  },
+)
 
 function resetForm() {
   form.name_ko = ''
@@ -522,7 +544,7 @@ async function savePortalEndCustomers(nextList) {
     const updated = res.data
     customers.value = [updated]
     endCustomers.value = mapEndCustomers(updated.end_customers)
-    ElMessage.success('OK')
+    ElMessage.success(t('common.ok'))
     return true
   } catch (e) {
     ElMessage.error(formatApiError(e))
@@ -639,7 +661,7 @@ async function submitForm() {
     } else {
       await customerCreateApi(payload)
     }
-    ElMessage.success('OK')
+    ElMessage.success(t('common.ok'))
     dialogVisible.value = false
     await load()
   } catch (e) {
@@ -659,7 +681,10 @@ async function removeCustomer(row) {
   }
 }
 
-onMounted(load)
+onMounted(async () => {
+  await load()
+  listQueryReady = true
+})
 </script>
 
 <style scoped>
@@ -668,8 +693,13 @@ onMounted(load)
   justify-content: space-between;
   align-items: center;
   gap: 12px;
+  margin-bottom: 12px;
   flex-wrap: wrap;
-  margin-bottom: 8px;
+}
+.pager {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
 }
 
 .header-titles {

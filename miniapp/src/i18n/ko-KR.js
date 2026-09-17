@@ -18,6 +18,8 @@ export default {
     cancel: '취소',
     confirm: '확인',
     noPermission: '권한이 없습니다',
+    parseFailed: '응답 파싱 실패',
+    uploadFailed: '업로드 실패',
   },
   tabBar: {
     orders: '주문',

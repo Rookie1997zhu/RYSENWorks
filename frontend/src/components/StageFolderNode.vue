@@ -86,6 +86,7 @@ import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
 import AttachmentFileRow from '@/components/AttachmentFileRow.vue'
 import StageFolderNode from '@/components/StageFolderNode.vue'
+import { formatDateTime } from '@/utils/formatDateTime'
 
 const props = defineProps({
   folder: { type: Object, required: true },
@@ -123,9 +124,7 @@ const childFolders = computed(() =>
 const folderFiles = computed(() => props.filesByFolder[props.folder.id] || [])
 
 function metaOf(f) {
-  const time = f.created_at
-    ? new Date(f.created_at).toLocaleString(locale.value === 'ko-KR' ? 'ko-KR' : 'zh-CN')
-    : ''
+  const time = f.created_at ? formatDateTime(f.created_at, locale.value) : ''
   return `${f.uploaded_by_name || ''} · ${time}`
 }
 </script>

@@ -198,6 +198,7 @@ import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { orderAdvanceApi, orderDetailApi, orderMilestoneCreateApi, orderMilestoneDeleteApi, orderMilestoneListApi, orderMilestoneUpdateApi, orderRollbackApi } from '@/api'
 import { useAuthStore } from '@/stores/auth'
+import { formatDateTime } from '@/utils/formatDateTime'
 
 const StageWorkbench = defineAsyncComponent(() => import('@/components/StageWorkbench.vue'))
 
@@ -290,7 +291,7 @@ async function loadMilestones() {
     milestones.value = res.data || []
   } catch (e) {
     milestones.value = []
-    ElMessage.error(e?.message || '加载失败')
+    ElMessage.error(e?.message || t('common.loadFailed'))
   }
 }
 
@@ -316,7 +317,7 @@ async function saveMilestone() {
     milestoneDialogVisible.value = false
     await loadMilestones()
   } catch (e) {
-    ElMessage.error(e?.message || '创建失败')
+    ElMessage.error(e?.message || t('order.createFailed'))
   } finally {
     milestoneSaving.value = false
   }
@@ -329,7 +330,7 @@ async function markMilestoneDone(m) {
     ElMessage.success(t('order.milestones.updateSuccess'))
     await loadMilestones()
   } catch (e) {
-    ElMessage.error(e?.message || '更新失败')
+    ElMessage.error(e?.message || t('order.updateFailed'))
   } finally {
     milestoneBusyId.value = null
   }
@@ -347,7 +348,7 @@ async function deleteMilestone(m) {
     ElMessage.success(t('order.milestones.deleteSuccess'))
     await loadMilestones()
   } catch (e) {
-    ElMessage.error(e?.message || '删除失败')
+    ElMessage.error(e?.message || t('order.deleteFailed'))
   } finally {
     milestoneBusyId.value = null
   }
@@ -388,8 +389,7 @@ function onImageUpdated(html) {
 }
 
 function formatTime(value) {
-  if (!value) return ''
-  return new Date(value).toLocaleString(locale.value === 'ko-KR' ? 'ko-KR' : 'zh-CN')
+  return formatDateTime(value, locale.value)
 }
 
 function printDetail() {
@@ -414,7 +414,7 @@ async function load() {
     activeStage.value = resolveLandingStage()
     emit('loaded', order.value)
   } catch (e) {
-    ElMessage.error(e?.message || '加载失败')
+    ElMessage.error(e?.message || t('common.loadFailed'))
   } finally {
     loading.value = false
   }
@@ -436,7 +436,7 @@ async function advance() {
     ElMessage.success(t('order.advanceSuccess'))
     emit('changed', { order: order.value, refreshList: true })
   } catch (e) {
-    ElMessage.error(e?.message || '推进失败')
+    ElMessage.error(e?.message || t('order.advanceFailed'))
   } finally {
     advancing.value = false
   }
@@ -460,7 +460,7 @@ async function rollback() {
     ElMessage.success(t('order.rollbackSuccess'))
     emit('changed', { order: order.value, refreshList: true })
   } catch (e) {
-    ElMessage.error(e?.message || '回档失败')
+    ElMessage.error(e?.message || t('order.rollbackFailed'))
   } finally {
     rollingBack.value = false
   }

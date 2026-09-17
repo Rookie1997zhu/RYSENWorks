@@ -1,5 +1,10 @@
 import { API_BASE_URL } from '../config.js'
 import { clearAuth, getAccessToken } from '../stores/auth.js'
+import i18n from '../i18n/index.js'
+
+function t(key) {
+  return i18n.global.t(key)
+}
 
 function buildUrl(path) {
   const base = API_BASE_URL.replace(/\/$/, '')
@@ -51,7 +56,7 @@ export function request({ url, method = 'GET', data, header = {}, auth = true })
         if (res.statusCode === 401) {
           clearAuth()
           uni.reLaunch({ url: '/pages/login/index' })
-          reject(payload || { code: 'AUTH_UNAUTHORIZED', message: '未登录' })
+          reject(payload || { code: 'AUTH_UNAUTHORIZED', message: t('common.unauthorized') })
           return
         }
         if (payload && typeof payload === 'object' && 'code' in payload) {
@@ -66,10 +71,10 @@ export function request({ url, method = 'GET', data, header = {}, auth = true })
           resolve({ code: 'OK', data: payload })
           return
         }
-        reject(payload || { code: 'REQUEST_FAILED', message: '请求失败' })
+        reject(payload || { code: 'REQUEST_FAILED', message: t('common.requestFailed') })
       },
       fail(err) {
-        reject({ code: 'NETWORK_ERROR', message: err.errMsg || '网络异常' })
+        reject({ code: 'NETWORK_ERROR', message: err.errMsg || t('common.networkError') })
       },
     })
   })
@@ -101,13 +106,13 @@ export function uploadFile({ url, filePath, name = 'file', formData = {}, auth =
           try {
             payload = JSON.parse(payload)
           } catch {
-            payload = { code: 'REQUEST_FAILED', message: '响应解析失败' }
+            payload = { code: 'REQUEST_FAILED', message: t('common.parseFailed') }
           }
         }
         if (res.statusCode === 401) {
           clearAuth()
           uni.reLaunch({ url: '/pages/login/index' })
-          reject(payload || { code: 'AUTH_UNAUTHORIZED', message: '未登录' })
+          reject(payload || { code: 'AUTH_UNAUTHORIZED', message: t('common.unauthorized') })
           return
         }
         if (payload && typeof payload === 'object' && 'code' in payload) {
@@ -122,10 +127,10 @@ export function uploadFile({ url, filePath, name = 'file', formData = {}, auth =
           resolve({ code: 'OK', data: payload })
           return
         }
-        reject(payload || { code: 'REQUEST_FAILED', message: '上传失败' })
+        reject(payload || { code: 'REQUEST_FAILED', message: t('common.uploadFailed') })
       },
       fail(err) {
-        reject({ code: 'NETWORK_ERROR', message: err.errMsg || '网络异常' })
+        reject({ code: 'NETWORK_ERROR', message: err.errMsg || t('common.networkError') })
       },
     })
   })

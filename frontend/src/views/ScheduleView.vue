@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <div class="page schedule-page">
     <div class="schedule-header">
       <h2 class="page-title">{{ auth.isCustomer ? t('nav.mySchedule') : t('schedule.title') }}</h2>
@@ -534,7 +534,7 @@ async function saveHoliday() {
     holidayDialogVisible.value = false
     refetchCalendar()
   } catch (e) {
-    ElMessage.error(e?.message || 'error')
+    ElMessage.error(e?.message || t('common.error'))
   } finally {
     holidaySaving.value = false
   }
@@ -549,7 +549,7 @@ async function hideHoliday() {
     holidayDialogVisible.value = false
     refetchCalendar()
   } catch (e) {
-    ElMessage.error(e?.message || 'error')
+    ElMessage.error(e?.message || t('common.error'))
   } finally {
     holidaySaving.value = false
   }
@@ -563,7 +563,7 @@ async function syncCurrentYear() {
     ElMessage.success(t('schedule.syncDone'))
     refetchCalendar()
   } catch (e) {
-    ElMessage.error(e?.message || 'error')
+    ElMessage.error(e?.message || t('common.error'))
   } finally {
     syncing.value = false
   }

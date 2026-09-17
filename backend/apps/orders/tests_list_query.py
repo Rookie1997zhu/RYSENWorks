@@ -63,3 +63,43 @@ class OrderListQueryTests(TestCase):
         self.assertEqual(res.status_code, 200)
         ids = {item["id"] for item in res.data["data"]["items"]}
         self.assertEqual(ids, {self.active_order.id, self.done_order.id})
+
+    def test_ordering_by_order_no_asc(self):
+        res = self.client.get("/api/orders/", {"ordering": "order_no"})
+        self.assertEqual(res.status_code, 200)
+        nos = [item["order_no"] for item in res.data["data"]["items"]]
+        self.assertEqual(nos, ["RY-ACTIVE", "RY-DONE"])
+
+    def test_ordering_by_order_no_desc(self):
+        res = self.client.get("/api/orders/", {"ordering": "-order_no"})
+        self.assertEqual(res.status_code, 200)
+        nos = [item["order_no"] for item in res.data["data"]["items"]]
+        self.assertEqual(nos, ["RY-DONE", "RY-ACTIVE"])
+
+    def test_ordering_invalid_field_ignored(self):
+        res = self.client.get("/api/orders/", {"ordering": "customer__name"})
+        self.assertEqual(res.status_code, 200)
+        ids = {item["id"] for item in res.data["data"]["items"]}
+        self.assertEqual(ids, {self.active_order.id, self.done_order.id})
+
+    def test_customer_role_cannot_see_others(self):
+        other = Customer.objects.create(name="OTHER")
+        Order.objects.create(
+            order_no="RY-OTHER",
+            name="他人订单",
+            customer=other,
+            created_by=self.user,
+            delivery_date=timezone.localdate(),
+            current_stage=Order.Stage.ORDER,
+        )
+        customer_user = User.objects.create_user(
+            username="cust",
+            password="pass123",
+            role="customer",
+            customer=self.customer,
+        )
+        self.client.force_authenticate(user=customer_user)
+        res = self.client.get("/api/orders/", {"search": "OTHER"})
+        self.assertEqual(res.status_code, 200)
+        ids = [item["id"] for item in res.data["data"]["items"]]
+        self.assertEqual(ids, [])

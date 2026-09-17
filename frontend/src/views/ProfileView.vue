@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <div class="page">
     <h2 class="page-title">{{ t('profile.title') }}</h2>
 
@@ -97,7 +97,7 @@ async function saveProfile() {
     syncProfileForm()
     ElMessage.success(t('profile.saveSuccess'))
   } catch (e) {
-    ElMessage.error(e?.message || 'error')
+    ElMessage.error(e?.message || t('common.error'))
   } finally {
     savingProfile.value = false
   }
@@ -127,7 +127,7 @@ async function changePassword() {
     passwordForm.confirm = ''
     ElMessage.success(t('profile.passwordSuccess'))
   } catch (e) {
-    ElMessage.error(e?.message || 'error')
+    ElMessage.error(e?.message || t('common.error'))
   } finally {
     savingPassword.value = false
   }

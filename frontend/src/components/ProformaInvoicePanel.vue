@@ -50,12 +50,18 @@
             <el-button
               size="small"
               plain
-              :disabled="!canPreviewActiveDocument"
+              :disabled="generating || !canPreviewActiveDocument"
               @click="openDocumentPreview"
             >
               {{ t('proforma.preview') }}
             </el-button>
-            <el-button size="small" plain :loading="downloadingDoc" @click="downloadActiveDocument">
+            <el-button
+              size="small"
+              plain
+              :disabled="generating"
+              :loading="downloadingDoc"
+              @click="downloadActiveDocument"
+            >
               {{ t('order.download') }}
             </el-button>
             <el-button
@@ -63,6 +69,7 @@
               size="small"
               plain
               type="danger"
+              :disabled="generating"
               :loading="deletingDoc"
               @click="deleteActiveDocument"
             >
@@ -119,7 +126,13 @@
             <el-button size="small" @click="openDocumentPreviewInNewTab">
               {{ t('order.openInNewTab') }}
             </el-button>
-            <el-button size="small" type="primary" :loading="downloadingDoc" @click="downloadActiveDocument">
+            <el-button
+              size="small"
+              type="primary"
+              :disabled="generating"
+              :loading="downloadingDoc"
+              @click="downloadActiveDocument"
+            >
               {{ t('order.download') }}
             </el-button>
           </div>
@@ -353,7 +366,7 @@
 </template>
 
 <script setup>
-import { computed, defineAsyncComponent, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, inject, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import StockItemPicker from '@/components/StockItemPicker.vue'
@@ -370,6 +383,7 @@ import {
 } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 import { downloadFile } from '@/utils/fileDownload'
+import { registerPoll, unregisterPoll } from '@/utils/pollScheduler'
 
 const PdfViewer = defineAsyncComponent(() => import('@/components/PdfViewer.vue'))
 
@@ -382,6 +396,7 @@ const emit = defineEmits(['changed'])
 const { t } = useI18n()
 const auth = useAuthStore()
 const canWrite = computed(() => auth.canUploadOrAdvance('order'))
+const sharedOrderDetail = inject('orderDetail', null)
 
 const loading = ref(false)
 const saving = ref(false)
@@ -393,8 +408,6 @@ const activeId = ref(null)
 const proforma = ref(null)
 const customers = ref([])
 const snapshotDirty = ref(false)
-let pollTimer = null
-let documentPollTimer = null
 
 const documents = ref([])
 const documentsLoading = ref(false)
@@ -647,11 +660,16 @@ async function loadList() {
   }
 }
 
+function piDocPollKey() {
+  return `pi-doc:${props.orderId}`
+}
+
+function piGenPollKey() {
+  return `pi-gen:${props.orderId}`
+}
+
 function stopDocumentPoll() {
-  if (documentPollTimer) {
-    clearInterval(documentPollTimer)
-    documentPollTimer = null
-  }
+  unregisterPoll(piDocPollKey())
 }
 
 function startDocumentPollIfNeeded() {
@@ -660,18 +678,20 @@ function startDocumentPollIfNeeded() {
     ['pending', 'processing'].includes(d.conversion_status),
   )
   if (!needsPoll) return
-  let ticks = 0
-  documentPollTimer = setInterval(async () => {
-    ticks += 1
-    await loadDocuments({ silent: true })
-    const stillPending = documents.value.some((d) =>
-      ['pending', 'processing'].includes(d.conversion_status),
-    )
-    if (!stillPending || ticks >= 40) stopDocumentPoll()
-  }, 3000)
+  registerPoll(
+    piDocPollKey(),
+    async () => {
+      await loadDocuments({ silent: true })
+      const stillPending = documents.value.some((d) =>
+        ['pending', 'processing'].includes(d.conversion_status),
+      )
+      if (!stillPending) stopDocumentPoll()
+    },
+    { maxTicks: 40 },
+  )
 }
 
-async function loadDocuments({ silent = false } = {}) {
+async function loadDocuments({ silent = false, preferNewest = false } = {}) {
   if (!silent) documentsLoading.value = true
   try {
     const res = await proformaDocumentListApi(props.orderId)
@@ -681,8 +701,9 @@ async function loadDocuments({ silent = false } = {}) {
       closeDocumentPreview()
       return
     }
-    const keep =
-      documents.value.find((d) => d.id === activeDocumentId.value) || documents.value[0]
+    const keep = preferNewest
+      ? documents.value[0]
+      : documents.value.find((d) => d.id === activeDocumentId.value) || documents.value[0]
     activeDocumentId.value = keep.id
     startDocumentPollIfNeeded()
   } catch (e) {
@@ -759,19 +780,25 @@ async function openDocumentPreview() {
 }
 
 async function downloadActiveDocument() {
-  const doc = activeDocument.value
-  if (!doc?.file_url) return
+  if (generating.value) return
   downloadingDoc.value = true
   try {
+    await loadDocuments({ silent: true })
+    const doc = activeDocument.value
+    if (!doc?.file_url) {
+      ElMessage.error(t('proforma.documentLoadFailed'))
+      return
+    }
     await downloadFile(doc.file_url, doc.original_name)
   } catch (e) {
-    ElMessage.error(e?.message || 'download failed')
+    ElMessage.error(e?.message || t('common.downloadFailed'))
   } finally {
     downloadingDoc.value = false
   }
 }
 
 async function deleteActiveDocument() {
+  if (generating.value) return
   const doc = activeDocument.value
   if (!doc) return
   try {
@@ -786,7 +813,13 @@ async function deleteActiveDocument() {
     await loadDocuments()
     emit('changed')
   } catch (e) {
-    ElMessage.error(e?.message || t('proforma.saveFailed'))
+    if (e?.code === 'NOT_FOUND') {
+      await loadDocuments({ preferNewest: true })
+      ElMessage.success(t('proforma.documentDeleted'))
+      emit('changed')
+    } else {
+      ElMessage.error(e?.message || t('proforma.saveFailed'))
+    }
   } finally {
     deletingDoc.value = false
   }
@@ -814,8 +847,13 @@ async function createBlank() {
   try {
     let customerId = null
     try {
-      const orderRes = await orderDetailApi(props.orderId)
-      customerId = orderRes.data?.customer || orderRes.data?.customer_detail?.id || null
+      const shared = sharedOrderDetail?.value
+      if (shared && shared.id === props.orderId) {
+        customerId = shared.customer || shared.customer_detail?.id || null
+      } else {
+        const orderRes = await orderDetailApi(props.orderId)
+        customerId = orderRes.data?.customer || orderRes.data?.customer_detail?.id || null
+      }
     } catch {
       customerId = null
     }
@@ -956,34 +994,36 @@ function clearRowImage(row) {
 }
 
 function stopPoll() {
-  if (pollTimer) {
-    clearInterval(pollTimer)
-    pollTimer = null
-  }
+  unregisterPoll(piGenPollKey())
 }
 
 function startPoll() {
   stopPoll()
   let ticks = 0
-  pollTimer = setInterval(async () => {
-    ticks += 1
-    await loadList()
-    const status = proforma.value?.generation_status
-    if (status === 'done') {
-      ElMessage.success(t('proforma.generateDone'))
-      stopPoll()
-      generating.value = false
-      await loadDocuments()
-      emit('changed')
-    } else if (status === 'failed') {
-      ElMessage.error(proforma.value?.generation_error || t('proforma.generateFailed'))
-      stopPoll()
-      generating.value = false
-    } else if (ticks >= 40) {
-      stopPoll()
-      generating.value = false
-    }
-  }, 3000)
+  registerPoll(
+    piGenPollKey(),
+    async () => {
+      ticks += 1
+      await loadList()
+      const status = proforma.value?.generation_status
+      if (status === 'done') {
+        ElMessage.success(t('proforma.generateDone'))
+        stopPoll()
+        generating.value = false
+        closeDocumentPreview()
+        await loadDocuments({ preferNewest: true })
+        emit('changed')
+      } else if (status === 'failed') {
+        ElMessage.error(proforma.value?.generation_error || t('proforma.generateFailed'))
+        stopPoll()
+        generating.value = false
+      } else if (ticks >= 40) {
+        stopPoll()
+        generating.value = false
+      }
+    },
+    { maxTicks: 40 },
+  )
 }
 
 async function generateDocument() {
@@ -998,6 +1038,7 @@ async function generateDocument() {
   await save(form.status || 'draft')
   if (!proforma.value?.id) return
   generating.value = true
+  closeDocumentPreview()
   try {
     const res = await proformaGenerateDocumentApi(proforma.value.id)
     ElMessage.success(t('proforma.generateQueued'))

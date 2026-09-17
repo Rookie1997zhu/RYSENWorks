@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <section class="panel-inner file-tree-section" :class="{ 'in-dialog': inDialog }">
     <div class="section-head">
       <h3 v-if="!inDialog">{{ t('order.filesOnly') }}</h3>
@@ -236,6 +236,8 @@ import { useAuthStore } from '@/stores/auth'
 import AttachmentFileRow from '@/components/AttachmentFileRow.vue'
 import { downloadFile } from '@/utils/fileDownload'
 import { collectDropFileEntries, segmentsFromRelativePath } from '@/utils/folderUpload'
+import { formatDateTime } from '@/utils/formatDateTime'
+import { registerPoll, unregisterPoll } from '@/utils/pollScheduler'
 
 const props = defineProps({
   orderId: { type: [Number, String], required: true },
@@ -283,10 +285,7 @@ const folderDownloadState = ref({})
 const deletingFileId = ref(null)
 const deletingFolderId = ref(null)
 
-const CONVERSION_POLL_INTERVAL_MS = 3000
 const CONVERSION_POLL_MAX_TIMES = 20
-let conversionPollTimer = null
-let conversionPollCount = 0
 
 const canUpload = computed(() => auth.canUploadOrAdvance(props.stage))
 const canManageFolders = computed(() => canUpload.value)
@@ -434,8 +433,7 @@ function updateUploadProgressFromEvent(completedCount, totalCount, event) {
 }
 
 function formatTime(value) {
-  if (!value) return ''
-  return new Date(value).toLocaleString(locale.value === 'ko-KR' ? 'ko-KR' : 'zh-CN')
+  return formatDateTime(value, locale.value)
 }
 
 function metaOf(f) {
@@ -489,12 +487,12 @@ function hasPendingConversion() {
   )
 }
 
+function stageConvPollKey() {
+  return `stage-conv:${props.orderId}:${props.stage}`
+}
+
 function stopConversionPoll() {
-  if (conversionPollTimer) {
-    clearInterval(conversionPollTimer)
-    conversionPollTimer = null
-  }
-  conversionPollCount = 0
+  unregisterPoll(stageConvPollKey())
 }
 
 function scheduleConversionPoll() {
@@ -502,21 +500,20 @@ function scheduleConversionPoll() {
     stopConversionPoll()
     return
   }
-  if (conversionPollTimer) return
-  conversionPollCount = 0
-  conversionPollTimer = setInterval(async () => {
-    conversionPollCount += 1
-    try {
-      const a = await stageAttachmentsApi(props.orderId, props.stage)
-      attachments.value = a.data || []
-      emitSummary()
-    } catch {
-      /* keep previous list; stop after max attempts */
-    }
-    if (!hasPendingConversion() || conversionPollCount >= CONVERSION_POLL_MAX_TIMES) {
-      stopConversionPoll()
-    }
-  }, CONVERSION_POLL_INTERVAL_MS)
+  registerPoll(
+    stageConvPollKey(),
+    async () => {
+      try {
+        const a = await stageAttachmentsApi(props.orderId, props.stage)
+        attachments.value = a.data || []
+        emitSummary()
+      } catch {
+        /* keep previous list; stop after max attempts */
+      }
+      if (!hasPendingConversion()) stopConversionPoll()
+    },
+    { maxTicks: CONVERSION_POLL_MAX_TIMES },
+  )
 }
 
 function enterFolder(id) {
@@ -623,7 +620,7 @@ async function uploadFilesWithPaths(entries) {
     } catch {
       /* ignore */
     }
-    ElMessage.error(e?.message || 'error')
+    ElMessage.error(e?.message || t('common.error'))
   } finally {
     folderUploading.value = false
     uploadProgress.value = 0
@@ -667,7 +664,7 @@ async function confirmFolderDialog() {
     folderDialogVisible.value = false
     await load()
   } catch (e) {
-    ElMessage.error(e?.message || 'error')
+    ElMessage.error(e?.message || t('common.error'))
   } finally {
     folderSaving.value = false
   }
@@ -701,7 +698,7 @@ async function removeFolder(folder) {
     await load()
     ElMessage.success(t('order.deleteFolderSuccess'))
   } catch (e) {
-    if (e !== 'cancel') ElMessage.error(e?.message || 'error')
+    if (e !== 'cancel') ElMessage.error(e?.message || t('common.error'))
   } finally {
     deletingFolderId.value = null
   }
@@ -729,7 +726,7 @@ async function doUpload(file) {
     } catch {
       /* ignore reload failure */
     }
-    ElMessage.error(e?.message || 'error')
+    ElMessage.error(e?.message || t('common.error'))
   } finally {
     fileUploading.value = false
     uploadProgress.value = 0
@@ -788,7 +785,7 @@ async function onReview(id, action, reason = '') {
     })
     await load()
   } catch (e) {
-    ElMessage.error(e?.message || 'error')
+    ElMessage.error(e?.message || t('common.error'))
   }
 }
 
@@ -815,7 +812,7 @@ async function removeFile(f) {
     await stageAttachmentDeleteApi(props.orderId, props.stage, f.id)
     await load()
   } catch (e) {
-    if (e !== 'cancel') ElMessage.error(e?.message || 'error')
+    if (e !== 'cancel') ElMessage.error(e?.message || t('common.error'))
   } finally {
     deletingFileId.value = null
   }
@@ -840,7 +837,7 @@ async function confirmMoveFile() {
     moveVisible.value = false
     await load()
   } catch (e) {
-    ElMessage.error(e?.message || 'error')
+    ElMessage.error(e?.message || t('common.error'))
   } finally {
     moving.value = false
   }

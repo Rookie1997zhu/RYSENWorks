@@ -1,9 +1,9 @@
-<template>
+﻿<template>
   <div class="page">
     <h2 class="page-title">{{ t('inventory.title') }}</h2>
 
     <div class="panel">
-      <el-tabs v-model="activeTab">
+      <el-tabs v-model="query.tab">
         <el-tab-pane :label="t('inventory.materials')" name="materials">
           <div class="toolbar">
             <el-button v-if="auth.canOperateInventory" type="primary" @click="openCreate">
@@ -103,8 +103,8 @@
             <el-pagination
               background
               layout="prev, pager, next"
-              :current-page="pagination.page"
-              :page-size="pagination.page_size"
+              :current-page="query.mpage"
+              :page-size="query.mpage_size"
               :total="pagination.count"
               @current-change="onPageChange"
             />
@@ -185,8 +185,8 @@
             <el-pagination
               background
               layout="prev, pager, next"
-              :current-page="movementPagination.page"
-              :page-size="movementPagination.page_size"
+              :current-page="query.vpage"
+              :page-size="query.vpage_size"
               :total="movementPagination.count"
               @current-change="onMovementPageChange"
             />
@@ -322,10 +322,35 @@ import {
 } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 import SearchCapsule from '@/components/SearchCapsule.vue'
+import {
+  toOrderingParam,
+  useListQuerySync,
+} from '@/composables/useListQuerySync'
+import { formatDateTime } from '@/utils/formatDateTime'
+
+const STOCK_SORT_FIELDS = new Set([
+  'code',
+  'name',
+  'model_no',
+  'quantity',
+  'shelf_location',
+  'supplier_name',
+])
 
 const { t, locale } = useI18n()
 const auth = useAuthStore()
-const activeTab = ref('materials')
+const { state: query } = useListQuerySync({
+  keys: {
+    tab: { type: 'enum', values: ['materials', 'movements'], default: 'materials' },
+    mq: { type: 'string', default: '' },
+    mpage: { type: 'number', default: 1 },
+    mpage_size: { type: 'number', default: 20 },
+    msort: { type: 'string', default: '' },
+    vq: { type: 'string', default: '' },
+    vpage: { type: 'number', default: 1 },
+    vpage_size: { type: 'number', default: 20 },
+  },
+})
 const stocks = ref([])
 const movements = ref([])
 const loading = ref(false)
@@ -339,21 +364,13 @@ const editVisible = ref(false)
 const deleteVisible = ref(false)
 const selectedProductId = ref(null)
 const selectedLabel = ref('')
-const listSearch = ref('')
-const listSearchQuery = ref('')
-const sortProp = ref('')
-const sortOrder = ref('')
-const movementSearch = ref('')
-const movementSearchQuery = ref('')
+const listSearch = ref(query.mq || '')
+const movementSearch = ref(query.vq || '')
 const pagination = reactive({
-  page: 1,
-  page_size: 20,
   count: 0,
   total_pages: 1,
 })
 const movementPagination = reactive({
-  page: 1,
-  page_size: 20,
   count: 0,
   total_pages: 1,
 })
@@ -392,7 +409,7 @@ const editForm = reactive({
 })
 
 function formatTime(v) {
-  return new Date(v).toLocaleString(locale.value === 'ko-KR' ? 'ko-KR' : 'zh-CN')
+  return formatDateTime(v, locale.value)
 }
 
 function revokePreview(url) {
@@ -485,7 +502,7 @@ async function deleteMaterial() {
     }
     await load()
   } catch (e) {
-    ElMessage.error(e?.message || 'error')
+    ElMessage.error(e?.message || t('common.error'))
   } finally {
     deleting.value = false
   }
@@ -512,7 +529,7 @@ async function deleteMovement(row) {
     ElMessage.success(t('inventory.deleteMovementSuccess'))
     await loadMovements()
   } catch (e) {
-    ElMessage.error(e?.message || 'error')
+    ElMessage.error(e?.message || t('common.error'))
   } finally {
     deletingMovementId.value = null
   }
@@ -522,25 +539,20 @@ async function loadStocks() {
   loading.value = true
   try {
     const params = {
-      page: pagination.page,
-      page_size: pagination.page_size,
+      page: query.mpage,
+      page_size: query.mpage_size,
     }
-    const q = listSearchQuery.value.trim()
+    const q = (query.mq || '').trim()
     if (q) params.search = q
-    if (sortProp.value && sortOrder.value) {
-      const prefix = sortOrder.value === 'descending' ? '-' : ''
-      params.ordering = `${prefix}${sortProp.value}`
-    }
+    if (query.msort) params.ordering = query.msort
     const s = await inventoryListApi(params)
     stocks.value = s.data.items || s.data
     if (s.data.pagination) {
-      pagination.page = s.data.pagination.page
-      pagination.page_size = s.data.pagination.page_size
       pagination.count = s.data.pagination.count
       pagination.total_pages = s.data.pagination.total_pages
     }
   } catch (e) {
-    ElMessage.error(e?.message || 'error')
+    ElMessage.error(e?.message || t('common.error'))
   } finally {
     loading.value = false
   }
@@ -550,21 +562,19 @@ async function loadMovements() {
   movementLoading.value = true
   try {
     const params = {
-      page: movementPagination.page,
-      page_size: movementPagination.page_size,
+      page: query.vpage,
+      page_size: query.vpage_size,
     }
-    const q = movementSearchQuery.value.trim()
+    const q = (query.vq || '').trim()
     if (q) params.search = q
     const m = await inventoryMovementsApi(params)
     movements.value = m.data.items || m.data
     if (m.data.pagination) {
-      movementPagination.page = m.data.pagination.page
-      movementPagination.page_size = m.data.pagination.page_size
       movementPagination.count = m.data.pagination.count
       movementPagination.total_pages = m.data.pagination.total_pages
     }
   } catch (e) {
-    ElMessage.error(e?.message || 'error')
+    ElMessage.error(e?.message || t('common.error'))
   } finally {
     movementLoading.value = false
   }
@@ -574,34 +584,46 @@ async function load() {
   await Promise.all([loadStocks(), loadMovements()])
 }
 
-function onStockSearch(query) {
-  listSearchQuery.value = query
-  pagination.page = 1
-  loadStocks()
+function onStockSearch(searchQuery) {
+  query.mq = searchQuery
+  query.mpage = 1
 }
 
 function onStockSortChange({ prop, order }) {
-  sortProp.value = prop || ''
-  sortOrder.value = order || ''
-  pagination.page = 1
-  loadStocks()
+  query.msort = toOrderingParam(prop, order, STOCK_SORT_FIELDS)
+  query.mpage = 1
 }
 
-function onMovementSearch(query) {
-  movementSearchQuery.value = query
-  movementPagination.page = 1
-  loadMovements()
+function onMovementSearch(searchQuery) {
+  query.vq = searchQuery
+  query.vpage = 1
 }
 
 function onMovementPageChange(page) {
-  movementPagination.page = page
-  loadMovements()
+  query.vpage = page
 }
 
 function onPageChange(page) {
-  pagination.page = page
-  loadStocks()
+  query.mpage = page
 }
+
+let listQueryReady = false
+watch(
+  () => [query.mq, query.mpage, query.mpage_size, query.msort],
+  () => {
+    listSearch.value = query.mq || ''
+    if (!listQueryReady) return
+    loadStocks()
+  },
+)
+watch(
+  () => [query.vq, query.vpage, query.vpage_size],
+  () => {
+    movementSearch.value = query.vq || ''
+    if (!listQueryReady) return
+    loadMovements()
+  },
+)
 
 watch(createVisible, (visible) => {
   if (!visible) {
@@ -642,7 +664,7 @@ async function adjust() {
     form.quantity = 1
     await load()
   } catch (e) {
-    ElMessage.error(e?.message || 'error')
+    ElMessage.error(e?.message || t('common.error'))
   } finally {
     saving.value = false
   }
@@ -675,7 +697,7 @@ async function createMaterial() {
     createVisible.value = false
     await load()
   } catch (e) {
-    ElMessage.error(e?.errors?.code?.[0] || e?.message || 'error')
+    ElMessage.error(e?.errors?.code?.[0] || e?.message || t('common.error'))
   } finally {
     creating.value = false
   }
@@ -712,14 +734,17 @@ async function updateMaterial() {
       }
     }
   } catch (e) {
-    const msg = e?.errors?.code?.[0] || e?.message || 'error'
+    const msg = e?.errors?.code?.[0] || e?.message || t('common.error')
     ElMessage.error(msg)
   } finally {
     updating.value = false
   }
 }
 
-onMounted(load)
+onMounted(async () => {
+  await load()
+  listQueryReady = true
+})
 </script>
 
 <style scoped>

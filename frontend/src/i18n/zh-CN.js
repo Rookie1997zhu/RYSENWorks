@@ -41,6 +41,10 @@ export default {
     loading: '加载中…',
     refresh: '刷新',
     loadFailed: '加载失败',
+    error: '操作失败',
+    ok: '完成',
+    downloadFailed: '下载失败',
+    uploadFailed: '上传失败',
   },
   login: {
     title: '登录',
@@ -48,6 +52,8 @@ export default {
     password: '密码',
     submit: '登录',
     hint: '演示账号：admin / purchase / warehouse / production（密码均为角色名+123）',
+    success: '登录成功',
+    failed: '登录失败',
   },
   order: {
     list: '订单列表',
@@ -132,6 +138,11 @@ export default {
     rollback: '回档',
     rollbackConfirm: '确认回退到上一阶段？',
     rollbackSuccess: '已回档',
+    advanceFailed: '推进失败',
+    rollbackFailed: '回档失败',
+    createFailed: '创建失败',
+    updateFailed: '更新失败',
+    deleteFailed: '删除失败',
     stages: {
       order: '订单',
       purchase: '采购',

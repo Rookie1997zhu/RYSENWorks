@@ -26,6 +26,7 @@ from apps.accounts.wechat import (
     create_bind_ticket,
     exchange_code_for_session,
 )
+from apps.common.pagination import StandardPagination
 from apps.common.permissions import IsAdminRole, isCustomerRole
 from apps.common.response import fail, ok
 from apps.orders.serializers import user_display_name
@@ -136,6 +137,7 @@ class WechatBindView(APIView):
 class UserViewSet(viewsets.ModelViewSet):
     queryset = User.objects.all().order_by("id")
     permission_classes = [IsAuthenticated, IsAdminRole]
+    pagination_class = StandardPagination
     http_method_names = ["get", "post", "patch", "head", "options"]
 
     def get_serializer_class(self):
@@ -145,9 +147,23 @@ class UserViewSet(viewsets.ModelViewSet):
             return UserUpdateSerializer
         return UserSerializer
 
+    def get_queryset(self):
+        qs = super().get_queryset()
+        search = (self.request.query_params.get("search") or "").strip()
+        if search:
+            qs = qs.filter(
+                Q(username__icontains=search)
+                | Q(first_name__icontains=search)
+                | Q(last_name__icontains=search)
+            )
+        return qs
+
     def list(self, request, *args, **kwargs):
-        data = UserSerializer(self.get_queryset(), many=True).data
-        return ok(data, request=request)
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            return self.get_paginated_response(UserSerializer(page, many=True).data)
+        return ok(UserSerializer(queryset, many=True).data, request=request)
 
     def retrieve(self, request, *args, **kwargs):
         return ok(UserSerializer(self.get_object()).data, request=request)

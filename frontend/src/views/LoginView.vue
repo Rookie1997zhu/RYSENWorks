@@ -39,10 +39,10 @@ async function onSubmit() {
   loading.value = true
   try {
     await auth.login(username.value, password.value)
-    ElMessage.success('登录成功')
+    ElMessage.success(t('login.success'))
     router.replace(route.query.redirect || '/orders')
   } catch (e) {
-    ElMessage.error(e?.message || '登录失败')
+    ElMessage.error(e?.message || t('login.failed'))
   } finally {
     loading.value = false
   }

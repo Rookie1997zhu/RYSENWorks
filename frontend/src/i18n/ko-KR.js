@@ -41,6 +41,10 @@ export default {
     loading: '불러오는 중…',
     refresh: '새로고침',
     loadFailed: '불러오기 실패',
+    error: '작업 실패',
+    ok: '완료',
+    downloadFailed: '다운로드 실패',
+    uploadFailed: '업로드 실패',
   },
   login: {
     title: '로그인',
@@ -48,6 +52,8 @@ export default {
     password: '비밀번호',
     submit: '로그인',
     hint: '데모 계정: admin / purchase / warehouse / production (비밀번호는 역할명+123)',
+    success: '로그인 성공',
+    failed: '로그인 실패',
   },
   order: {
     list: '주문 목록',
@@ -130,6 +136,11 @@ export default {
     rollback: '되돌리기',
     rollbackConfirm: '이전 단계로 되돌릴까요?',
     rollbackSuccess: '되돌렸습니다',
+    advanceFailed: '단계 진행 실패',
+    rollbackFailed: '되돌리기 실패',
+    createFailed: '생성 실패',
+    updateFailed: '수정 실패',
+    deleteFailed: '삭제 실패',
     closeDetail: '닫기',
     print: '인쇄',
     stages: {

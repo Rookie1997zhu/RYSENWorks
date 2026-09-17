@@ -1,8 +1,16 @@
-<template>
+﻿<template>
   <div class="page">
     <div class="header-row">
       <h2 class="page-title">{{ t('users.title') }}</h2>
-      <el-button type="primary" @click="openCreate">{{ t('users.create') }}</el-button>
+      <div class="header-tools">
+        <SearchCapsule
+          v-model="listSearch"
+          :placeholder="t('common.search')"
+          :button-label="t('common.search')"
+          @search="onUserSearch"
+        />
+        <el-button type="primary" @click="openCreate">{{ t('users.create') }}</el-button>
+      </div>
     </div>
 
     <div v-if="auth.isAdmin" class="panel permission-panel">
@@ -73,6 +81,16 @@
           </el-table-column>
         </el-table>
       </div>
+      <div v-if="pagination.total_pages > 1" class="pager">
+        <el-pagination
+          background
+          layout="prev, pager, next"
+          :current-page="query.page"
+          :page-size="query.page_size"
+          :total="pagination.count"
+          @current-change="onPageChange"
+        />
+      </div>
     </div>
 
     <el-dialog v-model="createVisible" :title="t('users.create')" class="responsive-dialog" width="440px">
@@ -129,7 +147,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import {
@@ -142,14 +160,24 @@ import {
   userUpdateApi,
 } from '@/api'
 import { useAuthStore } from '@/stores/auth'
+import SearchCapsule from '@/components/SearchCapsule.vue'
+import { useListQuerySync } from '@/composables/useListQuerySync'
 
 const { t } = useI18n()
 const auth = useAuthStore()
+const { state: query } = useListQuerySync({
+  keys: {
+    q: { type: 'string', default: '' },
+    page: { type: 'number', default: 1 },
+    page_size: { type: 'number', default: 50 },
+  },
+})
 const roles = ['admin', 'purchase', 'warehouse', 'production', 'customer']
 const fileStages = ['order', 'purchase', 'warehouse', 'production', 'shipping']
 const matrixRoles = ['purchase', 'warehouse', 'production', 'customer']
 const users = ref([])
 const customers = ref([])
+const listSearch = ref(query.q || '')
 const loading = ref(false)
 const saving = ref(false)
 const createVisible = ref(false)
@@ -160,6 +188,10 @@ const matrixLoading = ref(false)
 const matrixSaving = ref(false)
 const matrixItems = ref([])
 const matrixDraft = ref({})
+const pagination = reactive({
+  count: 0,
+  total_pages: 1,
+})
 const form = reactive({
   username: '',
   password: '',
@@ -204,7 +236,7 @@ async function loadMatrix() {
     matrixItems.value = res.data?.items || []
     matrixDraft.value = {}
   } catch (e) {
-    ElMessage.error(e?.message || 'error')
+    ElMessage.error(e?.message || t('common.error'))
   } finally {
     matrixLoading.value = false
   }
@@ -228,7 +260,7 @@ async function saveMatrix() {
     matrixDraft.value = {}
     ElMessage.success(t('users.fileViewMatrixSaved'))
   } catch (e) {
-    ElMessage.error(e?.message || 'error')
+    ElMessage.error(e?.message || t('common.error'))
   } finally {
     matrixSaving.value = false
   }
@@ -246,14 +278,43 @@ async function loadCustomers() {
 async function load() {
   loading.value = true
   try {
-    const res = await userListApi({ page_size: 100 })
-    users.value = res.data.items || res.data
+    const params = {
+      page: query.page,
+      page_size: query.page_size,
+    }
+    const q = (query.q || '').trim()
+    if (q) params.search = q
+    const res = await userListApi(params)
+    const payload = res.data || {}
+    users.value = payload.items || payload
+    const meta = payload.pagination || {}
+    pagination.count = Number(meta.count || users.value.length || 0)
+    pagination.total_pages = Number(meta.total_pages || 1)
   } catch (e) {
-    ElMessage.error(e?.message || 'error')
+    ElMessage.error(e?.message || t('common.error'))
   } finally {
     loading.value = false
   }
 }
+
+function onUserSearch(searchQuery) {
+  query.q = searchQuery
+  query.page = 1
+}
+
+function onPageChange(page) {
+  query.page = page
+}
+
+let listQueryReady = false
+watch(
+  () => [query.q, query.page, query.page_size],
+  () => {
+    listSearch.value = query.q || ''
+    if (!listQueryReady) return
+    load()
+  },
+)
 
 function openCreate() {
   form.username = ''
@@ -282,11 +343,11 @@ async function createUser() {
       payload.customer = form.customer
     }
     await userCreateApi(payload)
-    ElMessage.success('OK')
+    ElMessage.success(t('common.ok'))
     createVisible.value = false
     await load()
   } catch (e) {
-    ElMessage.error(e?.message || 'error')
+    ElMessage.error(e?.message || t('common.error'))
   } finally {
     saving.value = false
   }
@@ -297,7 +358,7 @@ async function toggleActive(row) {
     await userUpdateApi(row.id, { is_active: !row.is_active })
     await load()
   } catch (e) {
-    ElMessage.error(e?.message || 'error')
+    ElMessage.error(e?.message || t('common.error'))
   }
 }
 
@@ -310,7 +371,7 @@ async function changeRole(row, role) {
     await userUpdateApi(row.id, payload)
     await load()
   } catch (e) {
-    ElMessage.error(e?.message || 'error')
+    ElMessage.error(e?.message || t('common.error'))
     await load()
   }
 }
@@ -324,15 +385,16 @@ function openReset(row) {
 async function confirmReset() {
   try {
     await userResetPasswordApi(resetTarget.value.id, resetPassword.value)
-    ElMessage.success('OK')
+    ElMessage.success(t('common.ok'))
     resetVisible.value = false
   } catch (e) {
-    ElMessage.error(e?.message || 'error')
+    ElMessage.error(e?.message || t('common.error'))
   }
 }
 
 onMounted(async () => {
   await Promise.all([load(), loadCustomers(), loadMatrix()])
+  listQueryReady = true
 })
 </script>
 
@@ -344,6 +406,20 @@ onMounted(async () => {
   gap: 12px;
   flex-wrap: wrap;
   margin-bottom: 12px;
+}
+
+.header-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.pager {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
 }
 
 .permission-panel {

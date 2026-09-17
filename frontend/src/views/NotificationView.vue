@@ -32,13 +32,14 @@ import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { notificationListApi, notificationReadAllApi, notificationReadApi } from '@/api'
+import { formatDateTime } from '@/utils/formatDateTime'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const router = useRouter()
 const items = ref([])
 
 function formatTime(v) {
-  return new Date(v).toLocaleString('zh-CN')
+  return formatDateTime(v, locale.value)
 }
 
 function stageLabel(s) {
@@ -61,7 +62,7 @@ async function load() {
     const res = await notificationListApi()
     items.value = res.data.items || res.data
   } catch (e) {
-    ElMessage.error(e?.message || '加载失败')
+    ElMessage.error(e?.message || t('common.loadFailed'))
   }
 }
 

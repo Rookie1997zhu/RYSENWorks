@@ -317,7 +317,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import {
@@ -330,6 +330,7 @@ import {
   shipmentUpdateApi,
 } from '@/api'
 import { useAuthStore } from '@/stores/auth'
+import { registerPoll, unregisterPoll } from '@/utils/pollScheduler'
 
 const props = defineProps({
   orderId: { type: [Number, String], required: true },
@@ -355,7 +356,7 @@ const selectedCustomerId = ref(null)
 const selectedEndCustomerId = ref(null)
 const customerOptions = ref([])
 const customerSearchLoading = ref(false)
-let pollTimer = null
+const sharedOrderDetail = inject('orderDetail', null)
 
 const form = reactive(blankForm())
 
@@ -639,6 +640,11 @@ function applyDefaultConsigneeFromOrder() {
 
 async function loadOrderMeta() {
   try {
+    const shared = sharedOrderDetail?.value
+    if (shared && shared.id === props.orderId) {
+      orderMeta.value = shared
+      return
+    }
     const res = await orderDetailApi(props.orderId)
     orderMeta.value = res.data
   } catch {
@@ -831,31 +837,36 @@ async function calculateFreight() {
   }
 }
 
+function shipGenPollKey() {
+  return `ship-gen:${props.orderId}`
+}
+
 function stopPoll() {
-  if (pollTimer) {
-    clearInterval(pollTimer)
-    pollTimer = null
-  }
+  unregisterPoll(shipGenPollKey())
 }
 
 function startPoll() {
   stopPoll()
   let ticks = 0
-  pollTimer = setInterval(async () => {
-    ticks += 1
-    await loadList()
-    const status = shipment.value?.generation_status
-    if (status === 'done') {
-      stopPoll()
-      ElMessage.success(t('shipment.generateDone'))
-      emit('changed')
-    } else if (status === 'failed') {
-      stopPoll()
-      ElMessage.error(shipment.value?.generation_error || t('shipment.generateFailed'))
-    } else if (ticks > 40) {
-      stopPoll()
-    }
-  }, 3000)
+  registerPoll(
+    shipGenPollKey(),
+    async () => {
+      ticks += 1
+      await loadList()
+      const status = shipment.value?.generation_status
+      if (status === 'done') {
+        stopPoll()
+        ElMessage.success(t('shipment.generateDone'))
+        emit('changed')
+      } else if (status === 'failed') {
+        stopPoll()
+        ElMessage.error(shipment.value?.generation_error || t('shipment.generateFailed'))
+      } else if (ticks > 40) {
+        stopPoll()
+      }
+    },
+    { maxTicks: 40 },
+  )
 }
 
 async function generateDocs() {

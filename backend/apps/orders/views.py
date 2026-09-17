@@ -89,6 +89,30 @@ VALID_STAGES = {
     Order.Stage.SHIPPING,
 }
 
+# 仅本表字段；跨表排序（customer / end_customer）本批不做
+ORDER_ORDERING_FIELDS = {
+    "created_at": "created_at",
+    "delivery_date": "delivery_date",
+    "order_no": "order_no",
+    "name": "name",
+    "requirement": "requirement",
+    "current_stage": "current_stage",
+    "stage": "current_stage",
+}
+
+
+def applyOrderOrdering(queryset, ordering_param: str):
+    raw = (ordering_param or "").strip()
+    if not raw:
+        return queryset
+    descending = raw.startswith("-")
+    key = raw[1:] if descending else raw
+    field = ORDER_ORDERING_FIELDS.get(key)
+    if not field:
+        return queryset
+    order_expr = f"-{field}" if descending else field
+    return queryset.order_by(order_expr, "id")
+
 
 def resolveStageFolder(order, stage, folder_id):
     """Resolve folder_id to StageFolder or None; raises ValueError with (code, message)."""
@@ -205,6 +229,10 @@ class OrderViewSet(viewsets.ModelViewSet):
 
         if isCustomerRole(user):
             qs = qs.filter(customer_id=user.customer_id) if user.customer_id else qs.none()
+
+        ordering = (self.request.query_params.get("ordering") or "").strip()
+        if ordering and self.action == "list":
+            qs = applyOrderOrdering(qs, ordering)
 
         return qs
 

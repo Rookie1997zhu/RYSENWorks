@@ -408,6 +408,7 @@ import {
 } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 import { downloadFile } from '@/utils/fileDownload'
+import { registerPoll, unregisterPoll } from '@/utils/pollScheduler'
 
 const PdfViewer = defineAsyncComponent(() => import('@/components/PdfViewer.vue'))
 
@@ -430,8 +431,6 @@ const pickerVisible = ref(false)
 const boms = ref([])
 const activeId = ref(null)
 const bom = ref(null)
-let pollTimer = null
-let documentPollTimer = null
 
 const documents = ref([])
 const documentsLoading = ref(false)
@@ -595,11 +594,16 @@ async function loadList() {
   }
 }
 
+function bomDocPollKey() {
+  return `bom-doc:${props.orderId}`
+}
+
+function bomGenPollKey() {
+  return `bom-gen:${props.orderId}`
+}
+
 function stopDocumentPoll() {
-  if (documentPollTimer) {
-    clearInterval(documentPollTimer)
-    documentPollTimer = null
-  }
+  unregisterPoll(bomDocPollKey())
 }
 
 function startDocumentPollIfNeeded() {
@@ -608,15 +612,17 @@ function startDocumentPollIfNeeded() {
     ['pending', 'processing'].includes(d.conversion_status),
   )
   if (!needsPoll) return
-  let ticks = 0
-  documentPollTimer = setInterval(async () => {
-    ticks += 1
-    await loadDocuments({ silent: true })
-    const stillPending = documents.value.some((d) =>
-      ['pending', 'processing'].includes(d.conversion_status),
-    )
-    if (!stillPending || ticks >= 40) stopDocumentPoll()
-  }, 3000)
+  registerPoll(
+    bomDocPollKey(),
+    async () => {
+      await loadDocuments({ silent: true })
+      const stillPending = documents.value.some((d) =>
+        ['pending', 'processing'].includes(d.conversion_status),
+      )
+      if (!stillPending) stopDocumentPoll()
+    },
+    { maxTicks: 40 },
+  )
 }
 
 async function loadDocuments({ silent = false } = {}) {
@@ -755,7 +761,7 @@ async function downloadActiveDocument() {
   try {
     await downloadFile(doc.file_url, doc.original_name)
   } catch (e) {
-    ElMessage.error(e?.message || 'download failed')
+    ElMessage.error(e?.message || t('common.downloadFailed'))
   } finally {
     downloadingDoc.value = false
   }
@@ -931,34 +937,35 @@ function clearRowImage(row) {
 }
 
 function stopPoll() {
-  if (pollTimer) {
-    clearInterval(pollTimer)
-    pollTimer = null
-  }
+  unregisterPoll(bomGenPollKey())
 }
 
 function startPoll() {
   stopPoll()
   let ticks = 0
-  pollTimer = setInterval(async () => {
-    ticks += 1
-    await loadList()
-    const status = bom.value?.generation_status
-    if (status === 'done') {
-      ElMessage.success(t('bom.generateDone'))
-      stopPoll()
-      generating.value = false
-      await loadDocuments()
-      emit('changed')
-    } else if (status === 'failed') {
-      ElMessage.error(bom.value?.generation_error || t('bom.generateFailed'))
-      stopPoll()
-      generating.value = false
-    } else if (ticks >= 40) {
-      stopPoll()
-      generating.value = false
-    }
-  }, 3000)
+  registerPoll(
+    bomGenPollKey(),
+    async () => {
+      ticks += 1
+      await loadList()
+      const status = bom.value?.generation_status
+      if (status === 'done') {
+        ElMessage.success(t('bom.generateDone'))
+        stopPoll()
+        generating.value = false
+        await loadDocuments()
+        emit('changed')
+      } else if (status === 'failed') {
+        ElMessage.error(bom.value?.generation_error || t('bom.generateFailed'))
+        stopPoll()
+        generating.value = false
+      } else if (ticks >= 40) {
+        stopPoll()
+        generating.value = false
+      }
+    },
+    { maxTicks: 40 },
+  )
 }
 
 async function generateDocument() {
