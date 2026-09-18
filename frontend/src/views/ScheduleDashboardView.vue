@@ -4,7 +4,7 @@
       <h2 class="page-title">{{ t('dashboard.title') }}</h2>
       <div class="header-tools">
         <el-button @click="router.push({ name: 'schedule' })">{{ t('dashboard.openCalendar') }}</el-button>
-        <el-button :loading="loading" @click="load">{{ t('common.refresh') }}</el-button>
+        <el-button :loading="loading || otherLoading" @click="refreshAll">{{ t('common.refresh') }}</el-button>
       </div>
     </div>
 
@@ -90,6 +90,49 @@
         {{ t('dashboard.milestoneEmpty') }}
       </div>
     </div>
+
+    <div class="panel">
+      <h3 class="section-title section-title-row">
+        <span>{{ t('dashboard.otherDeliverySection') }}</span>
+        <span v-if="otherPagination.count" class="section-count">{{ otherPagination.count }}</span>
+      </h3>
+      <el-table
+        :data="otherItems"
+        v-loading="otherLoading"
+        empty-text="—"
+        highlight-current-row
+        style="cursor: pointer"
+        @row-click="openOrder"
+      >
+        <el-table-column prop="order_no" :label="t('order.orderNo')" min-width="120" />
+        <el-table-column prop="name" :label="t('order.name')" min-width="160" show-overflow-tooltip />
+        <el-table-column prop="customer_name" :label="t('order.customer')" min-width="140" show-overflow-tooltip />
+        <el-table-column :label="t('order.stage')" min-width="100">
+          <template #default="{ row }">
+            {{ row.current_stage_label || t(`order.stages.${row.current_stage}`) }}
+          </template>
+        </el-table-column>
+        <el-table-column prop="delivery_date" :label="t('order.deliveryDate')" min-width="120" />
+        <el-table-column :label="t('dashboard.urgency')" min-width="120">
+          <template #default="{ row }">
+            <span class="level-tag soon">{{ formatAttentionOffset(t, row.offset_days) }}</span>
+          </template>
+        </el-table-column>
+      </el-table>
+      <div v-if="!otherLoading && !otherItems.length" class="muted empty-hint">
+        {{ t('dashboard.otherDeliveryEmpty') }}
+      </div>
+      <div v-if="otherPagination.count > otherPagination.page_size" class="pager-row">
+        <el-pagination
+          background
+          layout="total, prev, pager, next"
+          :total="otherPagination.count"
+          :page-size="otherPagination.page_size"
+          :current-page="otherPagination.page"
+          @current-change="onOtherPageChange"
+        />
+      </div>
+    </div>
   </div>
 </template>
 
@@ -98,14 +141,21 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
-import { orderAttentionApi } from '@/api'
+import { orderAttentionApi, orderOtherDeliveryApi } from '@/api'
 import { ATTENTION_AHEAD_DAYS, formatAttentionOffset } from '@/utils/attention'
 
 const { t } = useI18n()
 const router = useRouter()
 const loading = ref(false)
+const otherLoading = ref(false)
 const deliverySection = ref(null)
 const milestoneSection = ref(null)
+const otherItems = ref([])
+const otherPagination = reactive({
+  page: 1,
+  page_size: 20,
+  count: 0,
+})
 const payload = reactive({
   as_of: '',
   summary: {},
@@ -176,6 +226,37 @@ async function load() {
   }
 }
 
+async function loadOtherDelivery() {
+  otherLoading.value = true
+  try {
+    const res = await orderOtherDeliveryApi({
+      ahead: ATTENTION_AHEAD_DAYS,
+      page: otherPagination.page,
+      page_size: otherPagination.page_size,
+    })
+    const data = res.data || {}
+    otherItems.value = data.items || []
+    const pg = data.pagination || {}
+    otherPagination.count = pg.count || 0
+    otherPagination.page = pg.page || otherPagination.page
+    otherPagination.page_size = pg.page_size || otherPagination.page_size
+  } catch (e) {
+    ElMessage.error(e?.message || t('common.loadFailed'))
+  } finally {
+    otherLoading.value = false
+  }
+}
+
+function onOtherPageChange(page) {
+  otherPagination.page = page
+  loadOtherDelivery()
+}
+
+function refreshAll() {
+  otherPagination.page = 1
+  return Promise.all([load(), loadOtherDelivery()])
+}
+
 function scrollTo(anchor) {
   const el = anchor === 'milestone' ? milestoneSection.value : deliverySection.value
   el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -186,7 +267,7 @@ function openOrder(row) {
   router.push({ name: 'orders', query: { order: String(row.order_id) } })
 }
 
-onMounted(load)
+onMounted(refreshAll)
 </script>
 
 <style scoped>
@@ -266,6 +347,16 @@ onMounted(load)
   font-size: 16px;
   font-weight: 650;
 }
+.section-title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.section-count {
+  font-size: 13px;
+  font-weight: 500;
+  color: #64748b;
+}
 .backlog-chips {
   display: flex;
   flex-wrap: wrap;
@@ -294,6 +385,11 @@ onMounted(load)
 .empty-hint {
   margin-top: 8px;
   font-size: 13px;
+}
+.pager-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
 }
 @media (max-width: 1100px) {
   .metric-grid {

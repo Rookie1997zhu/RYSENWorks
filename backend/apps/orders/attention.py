@@ -38,15 +38,28 @@ def attentionLevel(offset: int) -> str:
 def deliveryAttentionQuerySet(
     today: date,
     ahead_days: int,
-    overdue_days: int,
     base_qs: QuerySet | None = None,
 ) -> QuerySet:
-    """交期落在 [today - overdue_days, today + ahead_days] 的未完成订单。"""
-    start = today - timedelta(days=max(0, int(overdue_days)))
+    """交期 <= today + ahead_days 的未完成订单（含全部逾期，无下界）。"""
     end = today + timedelta(days=max(0, int(ahead_days)))
     return (
         activeOrderQuerySet(base_qs)
-        .filter(delivery_date__gte=start, delivery_date__lte=end)
+        .filter(delivery_date__lte=end)
+        .select_related("customer")
+        .order_by("delivery_date", "id")
+    )
+
+
+def otherDeliveryQuerySet(
+    today: date,
+    ahead_days: int,
+    base_qs: QuerySet | None = None,
+) -> QuerySet:
+    """交期 > today + ahead_days 的未完成订单（远期，不在交期关注窗口内）。"""
+    end = today + timedelta(days=max(0, int(ahead_days)))
+    return (
+        activeOrderQuerySet(base_qs)
+        .filter(delivery_date__gt=end)
         .select_related("customer")
         .order_by("delivery_date", "id")
     )
@@ -77,11 +90,10 @@ def milestoneAttentionQuerySet(
 def countDeliveryByLevel(
     today: date,
     ahead_days: int,
-    overdue_days: int,
     base_qs: QuerySet | None = None,
 ) -> dict[str, int]:
     """按紧急度统计交期关注单量（独立 count，不受明细 limit 影响）。"""
-    qs = deliveryAttentionQuerySet(today, ahead_days, overdue_days, base_qs=base_qs)
+    qs = deliveryAttentionQuerySet(today, ahead_days, base_qs=base_qs)
     soon_end = today + timedelta(days=max(0, int(ahead_days)))
     return {
         "delivery_overdue": qs.filter(delivery_date__lt=today).count(),

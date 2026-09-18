@@ -50,6 +50,7 @@ from apps.orders.attention import (
     deliveryAttentionQuerySet,
     milestoneAttentionQuerySet,
     offsetDays,
+    otherDeliveryQuerySet,
 )
 from apps.orders.models import Order, OrderMilestone, StageAttachment, StageComment, StageFolder
 from apps.orders.rich_media_urls import (
@@ -164,12 +165,19 @@ class OrderViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]
     # 列表与排程只展示客户名称，无需为每行拉取终端客户明细
-    LIGHT_CUSTOMER_ACTIONS = {"list", "schedule", "attention"}
+    LIGHT_CUSTOMER_ACTIONS = {"list", "schedule", "attention", "other_delivery"}
 
     def get_permissions(self):
         if self.action in ("partial_update", "update", "destroy"):
             return [IsAuthenticated(), IsAdminRole()]
-        if self.action in ("create", "image_content", "rich_media", "rich_file", "attention"):
+        if self.action in (
+            "create",
+            "image_content",
+            "rich_media",
+            "rich_file",
+            "attention",
+            "other_delivery",
+        ):
             return [IsAuthenticated(), IsNotCustomerRole()]
         return [IsAuthenticated()]
 
@@ -367,7 +375,7 @@ class OrderViewSet(viewsets.ModelViewSet):
         limit = query.validated_data.get("limit", 50)
         base_qs = self.get_queryset()
 
-        delivery_counts = countDeliveryByLevel(today, ahead, overdue, base_qs=base_qs)
+        delivery_counts = countDeliveryByLevel(today, ahead, base_qs=base_qs)
         milestone_counts = countMilestoneByLevel(today, ahead, overdue, base_qs=base_qs)
         summary = {**delivery_counts, **milestone_counts}
 
@@ -389,7 +397,7 @@ class OrderViewSet(viewsets.ModelViewSet):
 
         delivery_items = []
         if limit > 0:
-            delivery_qs = deliveryAttentionQuerySet(today, ahead, overdue, base_qs=base_qs)
+            delivery_qs = deliveryAttentionQuerySet(today, ahead, base_qs=base_qs)
             scored = []
             for order in delivery_qs:
                 offset = offsetDays(order.delivery_date, today)
@@ -445,6 +453,46 @@ class OrderViewSet(viewsets.ModelViewSet):
             },
             request=request,
         )
+
+    @action(detail=False, methods=["get"], url_path="other-delivery")
+    def other_delivery(self, request):
+        query = OrderAttentionQuerySerializer(data=request.query_params)
+        if not query.is_valid():
+            return fail(
+                "VALIDATION_ERROR",
+                "校验失败",
+                errors=query.errors,
+                request=request,
+                status=400,
+            )
+        today = timezone.localdate()
+        ahead = query.validated_data.get(
+            "ahead",
+            int(getattr(settings, "REMINDER_ATTENTION_AHEAD_DAYS", 7)),
+        )
+        qs = otherDeliveryQuerySet(today, ahead, base_qs=self.get_queryset())
+        page = self.paginate_queryset(qs)
+        rows = page if page is not None else list(qs)
+
+        items = []
+        for order in rows:
+            customer = order.customer
+            items.append(
+                {
+                    "order_id": order.id,
+                    "order_no": order.order_no,
+                    "name": order.name,
+                    "customer_name": customer.display_name if customer else "",
+                    "delivery_date": order.delivery_date.isoformat(),
+                    "offset_days": offsetDays(order.delivery_date, today),
+                    "current_stage": order.current_stage,
+                    "current_stage_label": order.get_current_stage_display(),
+                }
+            )
+
+        if page is not None:
+            return self.get_paginated_response(items)
+        return ok(items, request=request)
 
     @action(detail=True, methods=["post"], url_path="advance")
     def advance(self, request, pk=None):

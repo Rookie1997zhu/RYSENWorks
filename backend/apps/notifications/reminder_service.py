@@ -63,9 +63,17 @@ def buildMilestoneSummary(order: Order, milestone: OrderMilestone, offset: int, 
     return f"订单 {order_no} 的{label}已逾期 {abs(offset)} 天（{target_date.isoformat()}）"
 
 
-def _shouldRemind(offset: int, offsets: list[int], overdue_days: int) -> bool:
+def _shouldRemind(
+    offset: int,
+    offsets: list[int],
+    overdue_days: int,
+    *,
+    unlimited_overdue: bool = False,
+) -> bool:
     if offset >= 0:
         return offset in offsets
+    if unlimited_overdue:
+        return True
     return offset >= -max(0, int(overdue_days))
 
 
@@ -73,11 +81,11 @@ def collectDeliveryReminders(today: date) -> list[ReminderCandidate]:
     offsets = parseReminderOffsets(getattr(settings, "REMINDER_DELIVERY_OFFSETS", [7, 3, 1, 0]))
     overdue_days = int(getattr(settings, "REMINDER_OVERDUE_DAYS", 3))
     ahead_days = max([o for o in offsets if o >= 0], default=0)
-    qs = deliveryAttentionQuerySet(today, ahead_days=ahead_days, overdue_days=overdue_days)
+    qs = deliveryAttentionQuerySet(today, ahead_days=ahead_days)
     results: list[ReminderCandidate] = []
     for order in qs:
         offset = offsetDays(order.delivery_date, today)
-        if not _shouldRemind(offset, offsets, overdue_days):
+        if not _shouldRemind(offset, offsets, overdue_days, unlimited_overdue=True):
             continue
         results.append(
             ReminderCandidate(

@@ -3,22 +3,6 @@
     <div class="header-row">
       <h2 class="page-title">{{ auth.isCustomer ? t('nav.myOrders') : t('order.list') }}</h2>
       <div class="header-tools">
-        <el-select
-          v-model="listSortField"
-          clearable
-          class="sort-select"
-          :placeholder="t('order.sortBy')"
-          @change="onToolbarSortChange"
-        >
-          <el-option :label="t('order.sortOrderNo')" value="order_no" />
-          <el-option :label="t('order.sortDeliveryDate')" value="delivery_date" />
-        </el-select>
-        <SearchCapsule
-          v-model="listSearch"
-          :placeholder="t('common.search')"
-          :button-label="t('common.search')"
-          @search="onOrderSearch"
-        />
         <el-button v-if="auth.canManageOrders" type="primary" @click="openCreate">{{ t('order.create') }}</el-button>
       </div>
     </div>
@@ -53,6 +37,22 @@
             <el-tab-pane :label="t('order.tabDone')" name="done" />
           </el-tabs>
           <div class="tabs-tools">
+            <el-select
+              v-model="listSortField"
+              clearable
+              class="sort-select"
+              :placeholder="t('order.sortBy')"
+              @change="onToolbarSortChange"
+            >
+              <el-option :label="t('order.sortOrderNo')" value="order_no" />
+              <el-option :label="t('order.sortDeliveryDate')" value="delivery_date" />
+            </el-select>
+            <SearchCapsule
+              v-model="listSearch"
+              :placeholder="t('common.search')"
+              :button-label="t('common.search')"
+              @search="onOrderSearch"
+            />
             <el-button-group class="view-toggle">
               <el-tooltip :content="t('order.viewList')" placement="top">
                 <el-button
@@ -918,9 +918,6 @@ onMounted(async () => {
   flex-wrap: wrap;
   margin-left: auto;
 }
-.header-tools :deep(.search-capsule) {
-  flex-shrink: 0;
-}
 .sort-select {
   width: 150px;
   flex-shrink: 0;
@@ -1054,7 +1051,7 @@ onMounted(async () => {
 .view-toggle :deep(.el-button) {
   padding: 8px 10px;
 }
-.tabs-row .search-capsule {
+.tabs-tools :deep(.search-capsule) {
   flex-shrink: 0;
 }
 .cover-grid {

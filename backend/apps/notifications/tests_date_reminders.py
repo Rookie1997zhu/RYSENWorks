@@ -91,16 +91,16 @@ class DateReminderServiceTests(TestCase):
             Notification.objects.filter(order=done_order, event_type="delivery_due").exists()
         )
 
-    def test_overdue_window_and_customer_hidden(self):
+    def test_overdue_unlimited_and_customer_hidden(self):
         in_window = self._create_order(delivery_date=self.today - timedelta(days=2), seq=4)
-        out_window = self._create_order(delivery_date=self.today - timedelta(days=10), seq=5)
+        far_overdue = self._create_order(delivery_date=self.today - timedelta(days=10), seq=5)
         result = sendDateReminders(today=self.today)
-        self.assertEqual(result["created"], 1)
+        self.assertEqual(result["created"], 2)
         self.assertTrue(
             Notification.objects.filter(order=in_window, event_type="delivery_due").exists()
         )
-        self.assertFalse(
-            Notification.objects.filter(order=out_window, event_type="delivery_due").exists()
+        self.assertTrue(
+            Notification.objects.filter(order=far_overdue, event_type="delivery_due").exists()
         )
 
         qs = notificationsForUser(self.customer_user)

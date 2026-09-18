@@ -56,6 +56,10 @@ export function orderAttentionApi(params) {
   return http.get('/orders/attention/', { params })
 }
 
+export function orderOtherDeliveryApi(params) {
+  return http.get('/orders/other-delivery/', { params })
+}
+
 export function orderCreateApi(payload) {
   return http.post('/orders/', payload)
 }
