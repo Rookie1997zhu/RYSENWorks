@@ -28,7 +28,7 @@
       <h3 class="section-title">{{ t('dashboard.stageBacklog') }}</h3>
       <div class="backlog-chips">
         <span v-for="row in payload.stage_backlog" :key="row.stage" class="backlog-chip">
-          {{ row.stage_label || t(`order.stages.${row.stage}`) }} · {{ row.count }}
+          {{ stageLabel(row.stage) }} · {{ row.count }}
         </span>
       </div>
     </div>
@@ -48,7 +48,7 @@
         <el-table-column prop="customer_name" :label="t('order.customer')" min-width="140" show-overflow-tooltip />
         <el-table-column :label="t('order.stage')" min-width="100">
           <template #default="{ row }">
-            {{ row.current_stage_label || t(`order.stages.${row.current_stage}`) }}
+            {{ stageLabel(row.current_stage) }}
           </template>
         </el-table-column>
         <el-table-column prop="delivery_date" :label="t('order.deliveryDate')" min-width="120" />
@@ -76,7 +76,7 @@
         <el-table-column prop="order_no" :label="t('order.orderNo')" min-width="120" />
         <el-table-column :label="t('dashboard.milestoneKind')" min-width="140">
           <template #default="{ row }">
-            {{ row.kind_label || row.title || row.kind }}
+            {{ milestoneLabel(row) }}
           </template>
         </el-table-column>
         <el-table-column prop="date" :label="t('dashboard.milestoneDate')" min-width="120" />
@@ -109,7 +109,7 @@
         <el-table-column prop="customer_name" :label="t('order.customer')" min-width="140" show-overflow-tooltip />
         <el-table-column :label="t('order.stage')" min-width="100">
           <template #default="{ row }">
-            {{ row.current_stage_label || t(`order.stages.${row.current_stage}`) }}
+            {{ stageLabel(row.current_stage) }}
           </template>
         </el-table-column>
         <el-table-column prop="delivery_date" :label="t('order.deliveryDate')" min-width="120" />
@@ -144,8 +144,29 @@ import { ElMessage } from 'element-plus'
 import { orderAttentionApi, orderOtherDeliveryApi } from '@/api'
 import { ATTENTION_AHEAD_DAYS, formatAttentionOffset } from '@/utils/attention'
 
+const MILESTONE_KIND_KEYS = {
+  confirm_sample: 'confirmSample',
+  pre_production_sample: 'preProductionSample',
+  bulk_sample: 'bulkSample',
+  checkpoint: 'checkpoint',
+  other: 'other',
+}
+
 const { t } = useI18n()
 const router = useRouter()
+
+function stageLabel(stage) {
+  if (!stage) return ''
+  return t(`order.stages.${stage}`)
+}
+
+function milestoneLabel(row) {
+  const key = MILESTONE_KIND_KEYS[row?.kind]
+  const kindText = key ? t(`order.milestones.kinds.${key}`) : (row?.kind || '')
+  const title = (row?.title || '').trim()
+  if (title) return `${kindText} · ${title}`
+  return kindText
+}
 const loading = ref(false)
 const otherLoading = ref(false)
 const deliverySection = ref(null)

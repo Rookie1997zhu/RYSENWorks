@@ -32,7 +32,7 @@
     <div ref="splitRef" class="split" :class="{ open: !!selectedOrderId, resizing: isResizing }" :style="splitStyle">
       <div class="list-pane panel" :style="listPaneStyle">
         <div class="tabs-row">
-          <el-tabs v-model="query.tab" class="order-tabs" @tab-change="onTabChange">
+          <el-tabs v-model="query.tab" class="order-tabs">
             <el-tab-pane :label="t('order.tabActive')" name="active" />
             <el-tab-pane :label="t('order.tabDone')" name="done" />
           </el-tabs>
@@ -197,15 +197,8 @@
             </article>
           </div>
         </div>
-        <div v-if="pagination.total_pages > 1" class="pager">
-          <el-pagination
-            background
-            layout="prev, pager, next"
-            :current-page="query.page"
-            :page-size="query.page_size"
-            :total="pagination.count"
-            @current-change="onPageChange"
-          />
+        <div ref="listSentinel" class="list-sentinel">
+          <span v-if="loadingMore" class="muted">{{ t('common.loading') }}</span>
         </div>
       </div>
 
@@ -398,20 +391,22 @@ const { state: query, patchReserved } = useListQuerySync({
     q: { type: 'string', default: '' },
     tab: { type: 'enum', values: ['active', 'done'], default: 'active' },
     sort: { type: 'string', default: '', storageKey: SORT_KEY },
-    page: { type: 'number', default: 1 },
-    page_size: { type: 'number', default: 20 },
   },
   reservedKeys: ['order', 'stage', 'focusStage'],
 })
+const PAGE_SIZE = 20
 const orders = ref([])
 const customers = ref([])
 const listSearch = ref(query.q || '')
 const listViewMode = ref(loadViewMode())
 const orderTableRef = ref(null)
+const listSentinel = ref(null)
+const listPage = ref(1)
 const pagination = reactive({
   count: 0,
-  total_pages: 1,
 })
+let listObserver = null
+let listRequestId = 0
 const listSortField = computed({
   get() {
     const { prop } = fromOrderingParam(query.sort)
@@ -426,6 +421,7 @@ const listSortField = computed({
   },
 })
 const loading = ref(false)
+const loadingMore = ref(false)
 const saving = ref(false)
 const dialogVisible = ref(false)
 const editingId = ref(null)
@@ -543,25 +539,14 @@ function syncTableSortIndicator() {
 
 function onToolbarSortChange(field) {
   listSortField.value = field || ''
-  query.page = 1
 }
 
 function onSortChange({ prop, order }) {
   query.sort = toOrderingParam(prop, order, ORDER_SORT_FIELDS)
-  query.page = 1
-}
-
-function onTabChange() {
-  query.page = 1
-}
-
-function onPageChange(page) {
-  query.page = page
 }
 
 function onOrderSearch(searchQuery) {
   query.q = searchQuery
-  query.page = 1
 }
 
 const listPaneStyle = computed(() => {
@@ -624,6 +609,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('mousemove', onResizeMove)
   window.removeEventListener('mouseup', onResizeEnd)
   window.removeEventListener('resize', updateSplitHeight)
+  if (listObserver) listObserver.disconnect()
 })
 
 watch(selectedOrderId, async () => {
@@ -632,8 +618,10 @@ watch(selectedOrderId, async () => {
 })
 
 let listQueryReady = false
+const hasMoreOrders = computed(() => orders.value.length < pagination.count)
+
 watch(
-  () => [query.q, query.tab, query.sort, query.page, query.page_size],
+  () => [query.q, query.tab, query.sort],
   () => {
     listSearch.value = query.q || ''
     if (!listQueryReady) return
@@ -642,27 +630,66 @@ watch(
   },
 )
 
-async function load() {
-  loading.value = true
+function maybeLoadMore() {
+  const el = listSentinel.value
+  if (!el || loading.value || loadingMore.value || !hasMoreOrders.value) return
+  const rect = el.getBoundingClientRect()
+  if (rect.top <= window.innerHeight + 120) load({ append: true })
+}
+
+function setupListObserver() {
+  if (listObserver) listObserver.disconnect()
+  if (!listSentinel.value) return
+  listObserver = new IntersectionObserver(
+    (entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) load({ append: true })
+    },
+    { root: null, rootMargin: '120px' },
+  )
+  listObserver.observe(listSentinel.value)
+}
+
+async function load({ append = false } = {}) {
+  if (append && (loading.value || loadingMore.value || !hasMoreOrders.value)) return
+  const requestId = ++listRequestId
+  const page = append ? listPage.value + 1 : 1
+  if (append) loadingMore.value = true
+  else loading.value = true
   try {
     const params = {
-      page: query.page,
-      page_size: query.page_size,
+      page,
+      page_size: PAGE_SIZE,
       stage: query.tab,
     }
     const q = (query.q || '').trim()
     if (q) params.search = q
     if (query.sort) params.ordering = query.sort
     const res = await orderListApi(params)
+    if (requestId !== listRequestId) return
     const payload = res.data || {}
-    orders.value = payload.items || payload
-    const meta = payload.pagination || {}
-    pagination.count = Number(meta.count || orders.value.length || 0)
-    pagination.total_pages = Number(meta.total_pages || 1)
+    const items = Array.isArray(payload.items) ? payload.items : (Array.isArray(payload) ? payload : [])
+    if (append) {
+      orders.value = orders.value.concat(items)
+      listPage.value = page
+    } else {
+      orders.value = items
+      listPage.value = 1
+    }
+    if (append && !items.length) {
+      pagination.count = orders.value.length
+    } else {
+      const meta = payload.pagination || {}
+      pagination.count = Number(meta.count ?? orders.value.length)
+    }
   } catch (e) {
+    if (requestId !== listRequestId) return
     ElMessage.error(e?.message || t('common.error'))
   } finally {
-    loading.value = false
+    if (requestId === listRequestId) {
+      loading.value = false
+      loadingMore.value = false
+      nextTick(() => maybeLoadMore())
+    }
   }
 }
 
@@ -853,6 +880,7 @@ onMounted(async () => {
   listQueryReady = true
   applyQuerySelection()
   await nextTick()
+  setupListObserver()
   syncTableSortIndicator()
   updateSplitHeight()
   if (selectedOrderId.value) {
@@ -922,11 +950,11 @@ onMounted(async () => {
   width: 150px;
   flex-shrink: 0;
 }
-.pager {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 12px;
-  flex-shrink: 0;
+.list-sentinel {
+  min-height: 24px;
+  margin-top: 8px;
+  text-align: center;
+  font-size: 13px;
 }
 .split {
   display: flex;
