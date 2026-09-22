@@ -6,6 +6,34 @@
   --erp-accent: #0f766e;
   --erp-accent-soft: #ccfbf1;
   --erp-border: #e5e7eb;
+
+  /* 订单阶段色（与排程页既有视觉一致） */
+  --erp-stage-order: #0f766e;
+  --erp-stage-purchase: #2563eb;
+  --erp-stage-warehouse: #d97706;
+  --erp-stage-production: #7c3aed;
+  --erp-stage-shipping: #db2777;
+  --erp-stage-done: #6b7280;
+
+  /* 紧急度三档 + 配套浅底与边框 */
+  --erp-level-overdue: #dc2626;
+  --erp-level-overdue-bg: #fff5f5;
+  --erp-level-overdue-border: #fecaca;
+  --erp-level-today: #ea580c;
+  --erp-level-today-bg: #fff7ed;
+  --erp-level-today-border: #fed7aa;
+  --erp-level-soon: #2563eb;
+  --erp-level-soon-bg: #eff6ff;
+  --erp-level-soon-border: #bfdbfe;
+
+  /* 圆角 / 阴影：先定义，不全站批量替换 */
+  --erp-radius-sm: 6px;
+  --erp-radius-md: 8px;
+  --erp-radius-lg: 12px;
+  --erp-radius-pill: 999px;
+  --erp-shadow-sm: 0 1px 4px rgba(15, 23, 42, 0.08);
+  --erp-shadow-md: 0 4px 14px rgba(15, 23, 42, 0.06);
+  --erp-shadow-lg: 0 6px 18px rgba(15, 23, 42, 0.08);
 }
 
 * {

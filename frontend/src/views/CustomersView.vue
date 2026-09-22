@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="page">
     <div class="header-row">
       <div class="header-titles">
@@ -114,7 +114,12 @@
                     <template #default="{ row: ec }">{{ ec.phone || '—' }}</template>
                   </el-table-column>
                 </el-table>
-                <p v-else class="muted expand-empty">{{ t('customers.endCustomerEmpty') }}</p>
+                <EmptyState
+                  v-else
+                  class="expand-empty"
+                  size="inline"
+                  :text="t('customers.endCustomerEmpty')"
+                />
               </div>
             </template>
           </el-table-column>
@@ -159,12 +164,21 @@
       :title="editingId ? t('customers.edit') : t('customers.create')"
       class="responsive-dialog"
       width="640px"
+      @closed="customerFormRef?.clearValidate()"
     >
-      <el-form class="responsive-form" label-width="120px">
-        <el-form-item :label="t('customers.nameKo')">
+      <el-form
+        ref="customerFormRef"
+        class="responsive-form"
+        label-width="120px"
+        :model="form"
+        :rules="customerFormRules"
+        scroll-to-error
+        @submit.prevent="submitForm"
+      >
+        <el-form-item :label="t('customers.nameKo')" prop="name_ko">
           <el-input v-model="form.name_ko" :placeholder="t('customers.nameKoHint')" />
         </el-form-item>
-        <el-form-item :label="t('customers.nameEn')">
+        <el-form-item :label="t('customers.nameEn')" prop="name_en">
           <el-input v-model="form.name_en" :placeholder="t('customers.nameEnHint')" />
         </el-form-item>
         <el-form-item :label="t('customers.endCustomers')">
@@ -233,12 +247,21 @@
       class="responsive-dialog"
       width="560px"
       append-to-body
+      @closed="endFormRef?.clearValidate()"
     >
-      <el-form class="responsive-form" label-width="120px">
-        <el-form-item :label="t('customers.endCustomerNameEn')">
+      <el-form
+        ref="endFormRef"
+        class="responsive-form"
+        label-width="120px"
+        :model="endForm"
+        :rules="endFormRules"
+        scroll-to-error
+        @submit.prevent="submitEndCustomer"
+      >
+        <el-form-item :label="t('customers.endCustomerNameEn')" prop="name_en">
           <el-input v-model="endForm.name_en" :placeholder="t('customers.nameEnHint')" />
         </el-form-item>
-        <el-form-item :label="t('customers.endCustomerNameKo')">
+        <el-form-item :label="t('customers.endCustomerNameKo')" prop="name_ko">
           <el-input v-model="endForm.name_ko" :placeholder="t('customers.nameKoHint')" />
         </el-form-item>
         <el-form-item :label="t('customers.endCustomerAddressEn')">
@@ -276,6 +299,7 @@ import {
   customerUpdateApi,
 } from '@/api'
 import SearchCapsule from '@/components/SearchCapsule.vue'
+import EmptyState from '@/components/EmptyState.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useListQuerySync } from '@/composables/useListQuerySync'
 
@@ -295,6 +319,8 @@ const loading = ref(false)
 const saving = ref(false)
 const dialogVisible = ref(false)
 const editingId = ref(null)
+const customerFormRef = ref(null)
+const endFormRef = ref(null)
 const pagination = reactive({
   count: 0,
   total_pages: 1,
@@ -322,6 +348,37 @@ const endForm = reactive({
   contact: '',
   postal_code: '',
   phone: '',
+})
+
+function bilingualNameRule(getKo, getEn, message) {
+  return {
+    trigger: 'blur',
+    validator: (_rule, _value, callback) => {
+      if (!String(getKo() || '').trim() && !String(getEn() || '').trim()) {
+        callback(new Error(message))
+      } else {
+        callback()
+      }
+    },
+  }
+}
+
+const customerFormRules = computed(() => {
+  const rule = bilingualNameRule(
+    () => form.name_ko,
+    () => form.name_en,
+    t('customers.nameBilingualRequired'),
+  )
+  return { name_ko: [rule], name_en: [rule] }
+})
+
+const endFormRules = computed(() => {
+  const rule = bilingualNameRule(
+    () => endForm.name_ko,
+    () => endForm.name_en,
+    t('customers.endCustomerNameRequired'),
+  )
+  return { name_ko: [rule], name_en: [rule] }
 })
 
 const boundCustomerId = computed(() => customers.value[0]?.id || null)
@@ -555,12 +612,13 @@ async function savePortalEndCustomers(nextList) {
 }
 
 async function submitEndCustomer() {
-  const nameEn = endForm.name_en.trim()
-  const nameKo = endForm.name_ko.trim()
-  if (!nameEn && !nameKo) {
-    ElMessage.warning(t('customers.endCustomerNameRequired'))
+  try {
+    await endFormRef.value?.validate()
+  } catch {
     return
   }
+  const nameEn = endForm.name_en.trim()
+  const nameKo = endForm.name_ko.trim()
   const primary = (nameEn || nameKo).toLowerCase()
   const duplicate = endCustomers.value.some((ec) => {
     if (ec._key === editingEndKey.value) return false
@@ -638,12 +696,13 @@ async function removePortalEndCustomer(key) {
 }
 
 async function submitForm() {
-  const nameKo = form.name_ko.trim()
-  const nameEn = form.name_en.trim()
-  if (!nameKo && !nameEn) {
-    ElMessage.warning(t('customers.nameBilingualRequired'))
+  try {
+    await customerFormRef.value?.validate()
+  } catch {
     return
   }
+  const nameKo = form.name_ko.trim()
+  const nameEn = form.name_en.trim()
   const payload = {
     name_ko: nameKo,
     name_en: nameEn,
@@ -732,7 +791,7 @@ onMounted(async () => {
   margin: 0 0 8px;
   font-size: 13px;
   font-weight: 600;
-  color: var(--erp-ink, #111827);
+  color: var(--erp-ink, #1f2933);
 }
 
 .expand-table {

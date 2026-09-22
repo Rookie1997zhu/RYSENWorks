@@ -33,14 +33,23 @@
 
     <div class="panel" style="margin-top: 16px">
       <h3 class="section-title">{{ t('profile.changePassword') }}</h3>
-      <el-form class="responsive-form" label-width="110px" style="max-width: 520px" @submit.prevent>
-        <el-form-item :label="t('profile.oldPassword')">
+      <el-form
+        ref="passwordFormRef"
+        class="responsive-form"
+        label-width="110px"
+        style="max-width: 520px"
+        :model="passwordForm"
+        :rules="passwordRules"
+        scroll-to-error
+        @submit.prevent="changePassword"
+      >
+        <el-form-item :label="t('profile.oldPassword')" prop="old_password">
           <el-input v-model="passwordForm.old_password" type="password" show-password />
         </el-form-item>
-        <el-form-item :label="t('profile.newPassword')">
+        <el-form-item :label="t('profile.newPassword')" prop="password">
           <el-input v-model="passwordForm.password" type="password" show-password />
         </el-form-item>
-        <el-form-item :label="t('profile.confirmPassword')">
+        <el-form-item :label="t('profile.confirmPassword')" prop="confirm">
           <el-input v-model="passwordForm.confirm" type="password" show-password />
         </el-form-item>
         <el-form-item>
@@ -64,6 +73,7 @@ const { t } = useI18n()
 const auth = useAuthStore()
 const savingProfile = ref(false)
 const savingPassword = ref(false)
+const passwordFormRef = ref(null)
 
 const profileForm = reactive({
   first_name: '',
@@ -75,6 +85,45 @@ const passwordForm = reactive({
   password: '',
   confirm: '',
 })
+
+const passwordRules = computed(() => ({
+  old_password: [
+    {
+      required: true,
+      message: t('profile.passwordRequired'),
+      trigger: 'blur',
+    },
+  ],
+  password: [
+    {
+      required: true,
+      message: t('profile.passwordRequired'),
+      trigger: 'blur',
+    },
+    {
+      min: 6,
+      message: t('profile.passwordTooShort'),
+      trigger: 'blur',
+    },
+  ],
+  confirm: [
+    {
+      required: true,
+      trigger: 'blur',
+      validator: (_rule, value, callback) => {
+        if (!value) {
+          callback(new Error(t('profile.passwordRequired')))
+          return
+        }
+        if (value !== passwordForm.password) {
+          callback(new Error(t('profile.passwordMismatch')))
+          return
+        }
+        callback()
+      },
+    },
+  ],
+}))
 
 const roleLabel = computed(() => {
   const role = auth.user?.role
@@ -104,16 +153,9 @@ async function saveProfile() {
 }
 
 async function changePassword() {
-  if (!passwordForm.old_password || !passwordForm.password) {
-    ElMessage.warning(t('profile.passwordRequired'))
-    return
-  }
-  if (passwordForm.password.length < 6) {
-    ElMessage.warning(t('profile.passwordTooShort'))
-    return
-  }
-  if (passwordForm.password !== passwordForm.confirm) {
-    ElMessage.warning(t('profile.passwordMismatch'))
+  try {
+    await passwordFormRef.value?.validate()
+  } catch {
     return
   }
   savingPassword.value = true
@@ -125,6 +167,7 @@ async function changePassword() {
     passwordForm.old_password = ''
     passwordForm.password = ''
     passwordForm.confirm = ''
+    passwordFormRef.value?.clearValidate()
     ElMessage.success(t('profile.passwordSuccess'))
   } catch (e) {
     ElMessage.error(e?.message || t('common.error'))

@@ -221,9 +221,17 @@
       </div>
     </div>
 
-    <el-dialog v-model="dialogVisible" :title="dialogTitle" class="responsive-dialog" width="520px">
-      <el-form class="responsive-form" label-width="100px">
-        <el-form-item :label="t('order.orderingCustomer')">
+    <el-dialog v-model="dialogVisible" :title="dialogTitle" class="responsive-dialog" width="520px" @closed="onOrderFormClosed">
+      <el-form
+        ref="orderFormRef"
+        class="responsive-form"
+        label-width="100px"
+        :model="form"
+        :rules="orderFormRules"
+        scroll-to-error
+        @submit.prevent="submitForm"
+      >
+        <el-form-item :label="t('order.orderingCustomer')" :prop="editingId ? undefined : 'customer'">
           <template v-if="editingId">
             <el-input :model-value="customerLabel" disabled />
           </template>
@@ -237,7 +245,12 @@
           >
             <el-option v-for="c in customers" :key="c.id" :label="c.name" :value="c.id" />
           </el-select>
-          <p v-if="!editingId && !customers.length" class="muted start-hint">{{ t('order.customerEmptyHint') }}</p>
+          <EmptyState
+            v-if="!editingId && !customers.length"
+            class="start-hint"
+            size="inline"
+            :text="t('order.customerEmptyHint')"
+          />
         </el-form-item>
         <el-form-item :label="t('order.endCustomer')">
           <el-select
@@ -255,24 +268,24 @@
               :value="ec.id"
             />
           </el-select>
-          <p
+          <EmptyState
             v-if="form.customer && !availableEndCustomers.length"
-            class="muted start-hint"
-          >
-            {{ t('order.endCustomerEmptyHint') }}
-          </p>
+            class="start-hint"
+            size="inline"
+            :text="t('order.endCustomerEmptyHint')"
+          />
         </el-form-item>
         <el-form-item :label="t('order.requirement')">
           <el-input v-model="form.requirement" type="textarea" :rows="2" />
         </el-form-item>
-        <el-form-item v-if="editingId" :label="t('order.orderNo')">
+        <el-form-item v-if="editingId" :label="t('order.orderNo')" prop="order_no">
           <el-input
             v-model="form.order_no"
             maxlength="32"
             show-word-limit
           />
         </el-form-item>
-        <el-form-item v-else :label="t('order.orderNo')">
+        <el-form-item v-else :label="t('order.orderNo')" prop="order_no">
           <el-input
             v-model="form.order_no"
             maxlength="32"
@@ -282,10 +295,10 @@
           />
           <p v-if="form.customer" class="muted start-hint">{{ t('order.orderNoManualHint') }}</p>
         </el-form-item>
-        <el-form-item :label="t('order.name')">
+        <el-form-item :label="t('order.name')" prop="name">
           <el-input v-model="form.name" />
         </el-form-item>
-        <el-form-item :label="t('order.deliveryDate')">
+        <el-form-item :label="t('order.deliveryDate')" prop="delivery_date">
           <el-date-picker v-model="form.delivery_date" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
           <p v-if="!editingId" class="muted start-hint">{{ t('order.startDateAutoHint') }}</p>
         </el-form-item>
@@ -316,6 +329,7 @@ import {
 import { useAuthStore } from '@/stores/auth'
 import OrderDetailPanel from '@/components/OrderDetailPanel.vue'
 import SearchCapsule from '@/components/SearchCapsule.vue'
+import EmptyState from '@/components/EmptyState.vue'
 import { extractFirstImageSrc } from '@/utils/orderCover'
 import {
   fromOrderingParam,
@@ -426,6 +440,7 @@ const saving = ref(false)
 const dialogVisible = ref(false)
 const editingId = ref(null)
 const editingCustomerName = ref('')
+const orderFormRef = ref(null)
 const selectedOrderId = ref(null)
 const selectedStage = ref('')
 const splitRef = ref(null)
@@ -449,6 +464,40 @@ const form = reactive({
   name: '',
   delivery_date: '',
 })
+const requiredMsg = () => t('order.fillRequired')
+const orderFormRules = computed(() => {
+  const rules = {
+    order_no: [
+      {
+        required: true,
+        trigger: 'blur',
+        validator: (_rule, value, callback) => {
+          if (!String(value || '').trim()) callback(new Error(requiredMsg()))
+          else callback()
+        },
+      },
+    ],
+    name: [
+      {
+        required: true,
+        trigger: 'blur',
+        validator: (_rule, value, callback) => {
+          if (!String(value || '').trim()) callback(new Error(requiredMsg()))
+          else callback()
+        },
+      },
+    ],
+    delivery_date: [{ required: true, message: requiredMsg(), trigger: 'change' }],
+  }
+  if (!editingId.value) {
+    rules.customer = [{ required: true, message: requiredMsg(), trigger: 'change' }]
+  }
+  return rules
+})
+
+function onOrderFormClosed() {
+  orderFormRef.value?.clearValidate()
+}
 
 function todayLocalKey() {
   const d = new Date()
@@ -796,13 +845,9 @@ function onDetailLoaded() {
 
 async function submitForm() {
   const isEdit = Boolean(editingId.value)
-  if (isEdit) {
-    if (!form.order_no.trim() || !form.name.trim() || !form.delivery_date) {
-      ElMessage.warning(t('order.fillRequired'))
-      return
-    }
-  } else if (!form.customer || !form.order_no.trim() || !form.name.trim() || !form.delivery_date) {
-    ElMessage.warning(t('order.fillRequired'))
+  try {
+    await orderFormRef.value?.validate()
+  } catch {
     return
   }
 
@@ -909,8 +954,12 @@ onMounted(async () => {
   margin-bottom: 10px;
   padding: 10px 14px;
   border-radius: 10px;
-  border: 1px solid #fecaca;
-  background: linear-gradient(90deg, #fef2f2 0%, #fff7ed 100%);
+  border: 1px solid var(--erp-level-overdue-border, #fecaca);
+  background: linear-gradient(
+    90deg,
+    var(--erp-level-overdue-bg, #fff5f5) 0%,
+    var(--erp-level-today-bg, #fff7ed) 100%
+  );
   color: #7f1d1d;
   cursor: pointer;
 }
@@ -1035,8 +1084,8 @@ onMounted(async () => {
   min-width: 18px;
   height: 18px;
   padding: 0 5px;
-  border-radius: 999px;
-  background: #dc2626;
+  border-radius: var(--erp-radius-pill, 999px);
+  background: var(--erp-level-overdue, #dc2626);
   color: #fff;
   font-size: 11px;
   line-height: 1;
@@ -1046,7 +1095,7 @@ onMounted(async () => {
   display: inline-flex;
   align-items: center;
   gap: 0;
-  color: #dc2626;
+  color: var(--erp-level-overdue, #dc2626);
   font-size: 12px;
   font-weight: 600;
   flex-shrink: 0;
@@ -1054,7 +1103,7 @@ onMounted(async () => {
 }
 .cover-unread-hints {
   margin: 0 0 4px;
-  color: #dc2626;
+  color: var(--erp-level-overdue, #dc2626);
   font-size: 12px;
   font-weight: 600;
 }
@@ -1103,7 +1152,7 @@ onMounted(async () => {
 }
 .cover-card:hover {
   border-color: var(--erp-accent);
-  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06);
+  box-shadow: var(--erp-shadow-md, 0 4px 14px rgba(15, 23, 42, 0.06));
 }
 .cover-card.selected {
   border-color: var(--erp-accent);
@@ -1140,8 +1189,8 @@ onMounted(async () => {
   min-width: 20px;
   height: 20px;
   padding: 0 6px;
-  border-radius: 999px;
-  background: #dc2626;
+  border-radius: var(--erp-radius-pill, 999px);
+  background: var(--erp-level-overdue, #dc2626);
   color: #fff;
   font-size: 11px;
   line-height: 20px;

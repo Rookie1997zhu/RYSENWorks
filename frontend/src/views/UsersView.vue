@@ -93,23 +93,37 @@
       </div>
     </div>
 
-    <el-dialog v-model="createVisible" :title="t('users.create')" class="responsive-dialog" width="440px">
-      <el-form class="responsive-form" label-width="90px">
-        <el-form-item :label="t('users.username')">
+    <el-dialog
+      v-model="createVisible"
+      :title="t('users.create')"
+      class="responsive-dialog"
+      width="440px"
+      @closed="createFormRef?.clearValidate()"
+    >
+      <el-form
+        ref="createFormRef"
+        class="responsive-form"
+        label-width="90px"
+        :model="form"
+        :rules="createFormRules"
+        scroll-to-error
+        @submit.prevent="createUser"
+      >
+        <el-form-item :label="t('users.username')" prop="username">
           <el-input v-model="form.username" />
         </el-form-item>
-        <el-form-item :label="t('users.password')">
+        <el-form-item :label="t('users.password')" prop="password">
           <el-input v-model="form.password" type="password" show-password />
         </el-form-item>
         <el-form-item :label="t('users.name')">
           <el-input v-model="form.first_name" />
         </el-form-item>
-        <el-form-item :label="t('users.role')">
-          <el-select v-model="form.role" style="width: 100%">
+        <el-form-item :label="t('users.role')" prop="role">
+          <el-select v-model="form.role" style="width: 100%" @change="onCreateRoleChange">
             <el-option v-for="r in roles" :key="r" :label="t(`roles.${r}`)" :value="r" />
           </el-select>
         </el-form-item>
-        <el-form-item v-if="form.role === 'customer'" :label="t('users.customer')">
+        <el-form-item v-if="form.role === 'customer'" :label="t('users.customer')" prop="customer">
           <el-select
             v-model="form.customer"
             filterable
@@ -132,10 +146,24 @@
       </template>
     </el-dialog>
 
-    <el-dialog v-model="resetVisible" :title="t('users.resetPassword')" class="responsive-dialog" width="400px">
-      <el-form class="responsive-form" label-width="90px">
-        <el-form-item :label="t('users.newPassword')">
-          <el-input v-model="resetPassword" type="password" show-password />
+    <el-dialog
+      v-model="resetVisible"
+      :title="t('users.resetPassword')"
+      class="responsive-dialog"
+      width="400px"
+      @closed="resetFormRef?.clearValidate()"
+    >
+      <el-form
+        ref="resetFormRef"
+        class="responsive-form"
+        label-width="90px"
+        :model="resetForm"
+        :rules="resetFormRules"
+        scroll-to-error
+        @submit.prevent="confirmReset"
+      >
+        <el-form-item :label="t('users.newPassword')" prop="password">
+          <el-input v-model="resetForm.password" type="password" show-password />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -183,7 +211,8 @@ const saving = ref(false)
 const createVisible = ref(false)
 const resetVisible = ref(false)
 const resetTarget = ref(null)
-const resetPassword = ref('')
+const createFormRef = ref(null)
+const resetFormRef = ref(null)
 const matrixLoading = ref(false)
 const matrixSaving = ref(false)
 const matrixItems = ref([])
@@ -200,6 +229,59 @@ const form = reactive({
   customer: null,
   is_active: true,
 })
+const resetForm = reactive({
+  password: '',
+})
+
+const createFormRules = computed(() => {
+  const rules = {
+    username: [
+      {
+        required: true,
+        trigger: 'blur',
+        validator: (_rule, value, callback) => {
+          if (!String(value || '').trim()) callback(new Error(t('order.fillRequired')))
+          else callback()
+        },
+      },
+    ],
+    password: [
+      {
+        required: true,
+        trigger: 'blur',
+        validator: (_rule, value, callback) => {
+          if (!value) callback(new Error(t('order.fillRequired')))
+          else callback()
+        },
+      },
+    ],
+    role: [{ required: true, message: t('order.fillRequired'), trigger: 'change' }],
+  }
+  if (form.role === 'customer') {
+    rules.customer = [{ required: true, message: t('users.customerRequired'), trigger: 'change' }]
+  }
+  return rules
+})
+
+const resetFormRules = computed(() => ({
+  password: [
+    {
+      required: true,
+      trigger: 'blur',
+      validator: (_rule, value, callback) => {
+        if (!value) callback(new Error(t('order.fillRequired')))
+        else callback()
+      },
+    },
+  ],
+}))
+
+function onCreateRoleChange() {
+  if (form.role !== 'customer') {
+    form.customer = null
+  }
+  createFormRef.value?.clearValidate('customer')
+}
 
 const REQUIRED_STAGES = {
   purchase: ['purchase'],
@@ -326,8 +408,9 @@ function openCreate() {
 }
 
 async function createUser() {
-  if (form.role === 'customer' && !form.customer) {
-    ElMessage.warning(t('users.customerRequired'))
+  try {
+    await createFormRef.value?.validate()
+  } catch {
     return
   }
   saving.value = true
@@ -378,13 +461,18 @@ async function changeRole(row, role) {
 
 function openReset(row) {
   resetTarget.value = row
-  resetPassword.value = ''
+  resetForm.password = ''
   resetVisible.value = true
 }
 
 async function confirmReset() {
   try {
-    await userResetPasswordApi(resetTarget.value.id, resetPassword.value)
+    await resetFormRef.value?.validate()
+  } catch {
+    return
+  }
+  try {
+    await userResetPasswordApi(resetTarget.value.id, resetForm.password)
     ElMessage.success(t('common.ok'))
     resetVisible.value = false
   } catch (e) {

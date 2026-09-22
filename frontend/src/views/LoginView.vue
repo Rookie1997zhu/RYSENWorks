@@ -3,12 +3,23 @@
     <div class="login-card panel">
       <h1>{{ t('appName') }}</h1>
       <p class="muted">{{ t('login.title') }}</p>
-      <el-form @submit.prevent="onSubmit">
-        <el-form-item :label="t('login.username')">
-          <el-input v-model="username" autocomplete="username" />
+      <el-form
+        ref="loginFormRef"
+        :model="loginForm"
+        :rules="loginFormRules"
+        scroll-to-error
+        @submit.prevent="onSubmit"
+      >
+        <el-form-item :label="t('login.username')" prop="username">
+          <el-input v-model="loginForm.username" autocomplete="username" />
         </el-form-item>
-        <el-form-item :label="t('login.password')">
-          <el-input v-model="password" type="password" autocomplete="current-password" show-password />
+        <el-form-item :label="t('login.password')" prop="password">
+          <el-input
+            v-model="loginForm.password"
+            type="password"
+            autocomplete="current-password"
+            show-password
+          />
         </el-form-item>
         <el-button type="primary" native-type="submit" :loading="loading" style="width: 100%">
           {{ t('login.submit') }}
@@ -20,7 +31,7 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
@@ -30,15 +41,43 @@ const { t } = useI18n()
 const auth = useAuthStore()
 const router = useRouter()
 const route = useRoute()
-const username = ref('')
-const password = ref('')
+const loginFormRef = ref(null)
+const loginForm = reactive({
+  username: '',
+  password: '',
+})
 const loading = ref(false)
 const showDemoHint = import.meta.env.DEV
 
+const loginFormRules = computed(() => ({
+  username: [
+    {
+      required: true,
+      trigger: 'blur',
+      validator: (_rule, value, callback) => {
+        if (!String(value || '').trim()) callback(new Error(t('order.fillRequired')))
+        else callback()
+      },
+    },
+  ],
+  password: [
+    {
+      required: true,
+      message: t('order.fillRequired'),
+      trigger: 'blur',
+    },
+  ],
+}))
+
 async function onSubmit() {
+  try {
+    await loginFormRef.value?.validate()
+  } catch {
+    return
+  }
   loading.value = true
   try {
-    await auth.login(username.value, password.value)
+    await auth.login(loginForm.username, loginForm.password)
     ElMessage.success(t('login.success'))
     router.replace(route.query.redirect || '/orders')
   } catch (e) {

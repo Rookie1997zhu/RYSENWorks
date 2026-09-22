@@ -70,8 +70,15 @@
       append-to-body
       @closed="resetHolidayForm"
     >
-      <el-form label-width="90px">
-        <el-form-item :label="t('schedule.holidayDate')">
+      <el-form
+        ref="holidayFormRef"
+        label-width="90px"
+        :model="holidayForm"
+        :rules="holidayFormRules"
+        scroll-to-error
+        @submit.prevent="saveHoliday"
+      >
+        <el-form-item :label="t('schedule.holidayDate')" prop="date">
           <el-date-picker
             v-model="holidayForm.date"
             type="date"
@@ -80,7 +87,7 @@
             :disabled="Boolean(holidayForm.id)"
           />
         </el-form-item>
-        <el-form-item :label="t('schedule.holidayName')">
+        <el-form-item :label="t('schedule.holidayName')" prop="name">
           <el-input v-model="holidayForm.name" maxlength="100" />
         </el-form-item>
         <el-form-item :label="t('schedule.holidayType')">
@@ -129,18 +136,12 @@ import {
   attentionLevelFromOffset,
   attentionOffsetDays,
 } from '@/utils/attention'
+import { levelColor, stageColor, stageColorMap } from '@/utils/designTokens'
 
-const STAGE_COLORS = {
-  order: '#0f766e',
-  purchase: '#2563eb',
-  warehouse: '#d97706',
-  production: '#7c3aed',
-  shipping: '#db2777',
-  done: '#6b7280',
-}
+const STAGE_COLORS = stageColorMap()
 
 const HOLIDAY_OFF_BG = '#fde68a'
-const HOLIDAY_WORKDAY_BORDER = '#dc2626'
+const HOLIDAY_WORKDAY_BORDER = levelColor('overdue')
 const HOLIDAY_LABEL_ATTR = 'data-holiday-label'
 
 const LEGEND_STAGE_KEYS = ['order', 'purchase', 'warehouse', 'production', 'shipping', 'done']
@@ -166,12 +167,26 @@ const showSpan = ref(localStorage.getItem(SHOW_SPAN_STORAGE_KEY) === '1')
 const onlyAttention = ref(localStorage.getItem(ONLY_ATTENTION_STORAGE_KEY) === '1')
 const holidayDialogVisible = ref(false)
 const holidaySaving = ref(false)
+const holidayFormRef = ref(null)
 const holidayForm = reactive({
   id: null,
   date: '',
   name: '',
   day_type: 'off',
 })
+const holidayFormRules = computed(() => ({
+  date: [{ required: true, message: t('schedule.holidayRequired'), trigger: 'change' }],
+  name: [
+    {
+      required: true,
+      trigger: 'blur',
+      validator: (_rule, value, callback) => {
+        if (!String(value || '').trim()) callback(new Error(t('schedule.holidayRequired')))
+        else callback()
+      },
+    },
+  ],
+}))
 /** @type {Record<string, { id: number, date: string, name: string, day_type: string }>} */
 const holidayByDate = reactive({})
 let calendarRefetch = null
@@ -275,7 +290,7 @@ function milestoneKindLabel(kind) {
 function buildSpanEvents(o, holidayDates) {
   const events = []
   const title = o.name ? `${o.order_no} ${o.name}` : o.order_no
-  const color = STAGE_COLORS[o.current_stage] || STAGE_COLORS.order
+  const color = stageColor(o.current_stage)
   const startKey = toDateKey(o.start_date)
   const endKey = toDateKey(o.delivery_date)
   if (!startKey || !endKey) return events
@@ -298,14 +313,14 @@ function buildSpanEvents(o, holidayDates) {
 
 function buildDeliveryChip(o) {
   const title = o.name ? `${o.order_no} ${o.name}` : o.order_no
-  const color = STAGE_COLORS[o.current_stage] || STAGE_COLORS.order
+  const color = stageColor(o.current_stage)
   const dateKey = toDateKey(o.delivery_date)
   const urgency = urgencyClassNames(dateKey, false)
   const classNames = ['is-delivery', ...urgency]
   let borderColor = color
-  if (urgency.includes('is-overdue')) borderColor = '#dc2626'
-  else if (urgency.includes('is-today')) borderColor = '#ea580c'
-  else if (urgency.includes('is-soon')) borderColor = '#2563eb'
+  if (urgency.includes('is-overdue')) borderColor = levelColor('overdue')
+  else if (urgency.includes('is-today')) borderColor = levelColor('today')
+  else if (urgency.includes('is-soon')) borderColor = levelColor('soon')
   return {
     id: `order-delivery-${o.id}`,
     title,
@@ -320,7 +335,7 @@ function buildDeliveryChip(o) {
 }
 
 function buildMilestoneChip(o, m) {
-  const color = STAGE_COLORS[o.current_stage] || STAGE_COLORS.order
+  const color = stageColor(o.current_stage)
   const dateKey = toDateKey(m.date)
   const kindText = milestoneKindLabel(m.kind)
   const parts = [kindText, o.order_no]
@@ -329,9 +344,9 @@ function buildMilestoneChip(o, m) {
   const classNames = ['is-milestone', ...urgency]
   if (m.is_done) classNames.push('is-done')
   let borderColor = color
-  if (urgency.includes('is-overdue')) borderColor = '#dc2626'
-  else if (urgency.includes('is-today')) borderColor = '#ea580c'
-  else if (urgency.includes('is-soon')) borderColor = '#2563eb'
+  if (urgency.includes('is-overdue')) borderColor = levelColor('overdue')
+  else if (urgency.includes('is-today')) borderColor = levelColor('today')
+  else if (urgency.includes('is-soon')) borderColor = levelColor('soon')
   return {
     id: `order-milestone-${o.id}-${m.id}`,
     title: parts.join(' · '),
@@ -498,6 +513,7 @@ function resetHolidayForm() {
   holidayForm.date = ''
   holidayForm.name = ''
   holidayForm.day_type = 'off'
+  holidayFormRef.value?.clearValidate()
 }
 
 function openCreateHoliday() {
@@ -514,8 +530,9 @@ function openEditHoliday(holiday) {
 }
 
 async function saveHoliday() {
-  if (!holidayForm.date || !holidayForm.name.trim()) {
-    ElMessage.warning(t('schedule.holidayRequired'))
+  try {
+    await holidayFormRef.value?.validate()
+  } catch {
     return
   }
   holidaySaving.value = true
@@ -673,7 +690,7 @@ watch(locale, () => {
   align-items: center;
   gap: 8px;
   font-size: 13px;
-  color: var(--erp-text, #334155);
+  color: var(--erp-ink, #1f2933);
   cursor: pointer;
   user-select: none;
 }
@@ -689,7 +706,7 @@ watch(locale, () => {
   align-items: center;
   gap: 6px;
   font-size: 13px;
-  color: var(--erp-text, #334155);
+  color: var(--erp-ink, #1f2933);
 }
 
 .legend-swatch {
@@ -701,24 +718,24 @@ watch(locale, () => {
 }
 
 .delivery-swatch {
-  background: #0f766e;
+  background: var(--erp-stage-order, #0f766e);
 }
 
 .milestone-swatch {
   background: transparent;
-  border: 2px dashed #0f766e;
+  border: 2px dashed var(--erp-stage-order, #0f766e);
 }
 
 .overdue-swatch {
-  background: #dc2626;
+  background: var(--erp-level-overdue, #dc2626);
 }
 
 .today-swatch {
-  background: #ea580c;
+  background: var(--erp-level-today, #ea580c);
 }
 
 .soon-swatch {
-  background: #2563eb;
+  background: var(--erp-level-soon, #2563eb);
 }
 
 .holiday-off-swatch {
@@ -727,7 +744,7 @@ watch(locale, () => {
 
 .holiday-workday-swatch {
   background: #fff;
-  border: 2px solid #dc2626;
+  border: 2px solid var(--erp-level-overdue, #dc2626);
 }
 
 .schedule-panel {
@@ -786,8 +803,8 @@ watch(locale, () => {
 
 :deep(.holiday-cell-label.is-workday) {
   background: #fff;
-  color: #dc2626;
-  border: 1px solid #dc2626;
+  color: var(--erp-level-overdue, #dc2626);
+  border: 1px solid var(--erp-level-overdue, #dc2626);
 }
 
 :deep(.holiday-cell-label.is-clickable) {
@@ -795,7 +812,7 @@ watch(locale, () => {
 }
 
 :deep(.fc-day-holiday-workday) {
-  box-shadow: inset 0 0 0 1px #dc2626;
+  box-shadow: inset 0 0 0 1px var(--erp-level-overdue, #dc2626);
 }
 
 /* 真正的休息日格子底色（与「今天」区分开） */
@@ -808,9 +825,9 @@ watch(locale, () => {
   background-color: transparent !important;
 }
 :deep(.fc-daygrid-day.fc-day-today .fc-daygrid-day-number) {
-  background: #0f766e;
+  background: var(--erp-accent, #0f766e);
   color: #fff;
-  border-radius: 999px;
+  border-radius: var(--erp-radius-pill, 999px);
   padding: 0 6px;
 }
 :deep(.fc-daygrid-day.fc-day-today.fc-day-holiday-off) {
@@ -843,18 +860,18 @@ watch(locale, () => {
 }
 
 :deep(.fc-event.is-overdue) {
-  box-shadow: inset 0 0 0 1px #dc2626;
-  border-color: #dc2626 !important;
+  box-shadow: inset 0 0 0 1px var(--erp-level-overdue, #dc2626);
+  border-color: var(--erp-level-overdue, #dc2626) !important;
 }
 
 :deep(.fc-event.is-today) {
-  box-shadow: inset 0 0 0 1px #ea580c;
-  border-color: #ea580c !important;
+  box-shadow: inset 0 0 0 1px var(--erp-level-today, #ea580c);
+  border-color: var(--erp-level-today, #ea580c) !important;
 }
 
 :deep(.fc-event.is-soon) {
-  box-shadow: inset 0 0 0 1px #2563eb;
-  border-color: #2563eb !important;
+  box-shadow: inset 0 0 0 1px var(--erp-level-soon, #2563eb);
+  border-color: var(--erp-level-soon, #2563eb) !important;
 }
 
 :deep(.fc-event.is-done) {

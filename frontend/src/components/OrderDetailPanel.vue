@@ -66,9 +66,12 @@
           {{ t('order.milestones.deliveryLabel') }}
           · {{ order.delivery_date || '—' }}
         </p>
-        <p v-if="!milestones.length" class="muted milestones-empty">
-          {{ t('order.milestones.empty') }}
-        </p>
+        <EmptyState
+          v-if="!milestones.length"
+          class="milestones-empty"
+          size="inline"
+          :text="t('order.milestones.empty')"
+        />
         <ul v-else class="milestones-list">
           <li
             v-for="m in milestones"
@@ -123,9 +126,16 @@
         append-to-body
         @closed="resetMilestoneForm"
       >
-        <el-form label-width="90px">
-          <el-form-item :label="t('order.milestones.kind')">
-            <el-select v-model="milestoneForm.kind" style="width: 100%">
+        <el-form
+          ref="milestoneFormRef"
+          label-width="90px"
+          :model="milestoneForm"
+          :rules="milestoneFormRules"
+          scroll-to-error
+          @submit.prevent="saveMilestone"
+        >
+          <el-form-item :label="t('order.milestones.kind')" prop="kind">
+            <el-select v-model="milestoneForm.kind" style="width: 100%" @change="onMilestoneKindChange">
               <el-option
                 v-for="opt in milestoneKindOptions"
                 :key="opt.value"
@@ -134,7 +144,7 @@
               />
             </el-select>
           </el-form-item>
-          <el-form-item :label="t('order.milestones.date')" required>
+          <el-form-item :label="t('order.milestones.date')" prop="date" required>
             <el-date-picker
               v-model="milestoneForm.date"
               type="date"
@@ -142,7 +152,11 @@
               style="width: 100%"
             />
           </el-form-item>
-          <el-form-item :label="t('order.milestones.note')">
+          <el-form-item
+            :label="t('order.milestones.note')"
+            :prop="milestoneForm.kind === 'other' ? 'title' : undefined"
+            :required="milestoneForm.kind === 'other'"
+          >
             <el-input v-model="milestoneForm.title" maxlength="200" />
           </el-form-item>
           <el-form-item :label="t('order.milestones.quantity')">
@@ -199,6 +213,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { orderAdvanceApi, orderDetailApi, orderMilestoneCreateApi, orderMilestoneDeleteApi, orderMilestoneListApi, orderMilestoneUpdateApi, orderRollbackApi } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 import { formatDateTime } from '@/utils/formatDateTime'
+import EmptyState from '@/components/EmptyState.vue'
 
 const StageWorkbench = defineAsyncComponent(() => import('@/components/StageWorkbench.vue'))
 
@@ -225,12 +240,35 @@ const milestones = ref([])
 const milestoneBusyId = ref(null)
 const milestoneDialogVisible = ref(false)
 const milestoneSaving = ref(false)
+const milestoneFormRef = ref(null)
 const milestoneForm = reactive({
   kind: 'confirm_sample',
   date: '',
   title: '',
   quantity: null,
 })
+const milestoneFormRules = computed(() => {
+  const rules = {
+    date: [{ required: true, message: t('order.fillRequired'), trigger: 'change' }],
+  }
+  if (milestoneForm.kind === 'other') {
+    rules.title = [
+      {
+        required: true,
+        trigger: 'blur',
+        validator: (_rule, value, callback) => {
+          if (!String(value || '').trim()) callback(new Error(t('order.fillRequired')))
+          else callback()
+        },
+      },
+    ]
+  }
+  return rules
+})
+
+function onMilestoneKindChange() {
+  milestoneFormRef.value?.clearValidate('title')
+}
 
 const KIND_I18N = {
   confirm_sample: 'confirmSample',
@@ -274,6 +312,7 @@ function resetMilestoneForm() {
   milestoneForm.date = ''
   milestoneForm.title = ''
   milestoneForm.quantity = null
+  milestoneFormRef.value?.clearValidate()
 }
 
 function openMilestoneCreate() {
@@ -296,12 +335,9 @@ async function loadMilestones() {
 }
 
 async function saveMilestone() {
-  if (!milestoneForm.date) {
-    ElMessage.warning(t('order.fillRequired'))
-    return
-  }
-  if (milestoneForm.kind === 'other' && !(milestoneForm.title || '').trim()) {
-    ElMessage.warning(t('order.fillRequired'))
+  try {
+    await milestoneFormRef.value?.validate()
+  } catch {
     return
   }
   milestoneSaving.value = true

@@ -116,7 +116,16 @@
               <p class="muted">
                 {{ selectedLabel }}
               </p>
-              <el-form class="responsive-form" label-width="100px" style="max-width: 520px">
+              <el-form
+                ref="adjustFormRef"
+                class="responsive-form"
+                label-width="100px"
+                style="max-width: 520px"
+                :model="form"
+                :rules="adjustFormRules"
+                scroll-to-error
+                @submit.prevent="adjust"
+              >
                 <el-form-item :label="t('inventory.direction')">
                   <el-radio-group v-model="form.movement_type">
                     <el-radio-button value="in">{{ t('inventory.in') }}</el-radio-button>
@@ -126,7 +135,7 @@
                 <el-form-item :label="t('order.quantity')">
                   <el-input-number v-model="form.quantity" :min="1" style="width: 100%" />
                 </el-form-item>
-                <el-form-item :label="t('inventory.reason')">
+                <el-form-item :label="t('inventory.reason')" prop="reason">
                   <el-input v-model="form.reason" type="textarea" />
                 </el-form-item>
                 <el-form-item>
@@ -201,9 +210,18 @@
       class="responsive-dialog"
       width="520px"
       destroy-on-close
+      @closed="createFormRef?.clearValidate()"
     >
-      <el-form class="responsive-form" label-width="110px">
-        <el-form-item :label="t('inventory.image')" required>
+      <el-form
+        ref="createFormRef"
+        class="responsive-form"
+        label-width="110px"
+        :model="createForm"
+        :rules="createFormRules"
+        scroll-to-error
+        @submit.prevent="createMaterial"
+      >
+        <el-form-item :label="t('inventory.image')" prop="image" required>
           <el-upload
             :auto-upload="false"
             :show-file-list="false"
@@ -216,19 +234,19 @@
             <img :src="createImagePreview" alt="" class="image-preview" />
           </div>
         </el-form-item>
-        <el-form-item :label="t('inventory.code')" required>
+        <el-form-item :label="t('inventory.code')" prop="code" required>
           <el-input v-model="createForm.code" />
         </el-form-item>
-        <el-form-item :label="t('inventory.name')" required>
+        <el-form-item :label="t('inventory.name')" prop="name" required>
           <el-input v-model="createForm.name" />
         </el-form-item>
-        <el-form-item :label="t('inventory.model')" required>
+        <el-form-item :label="t('inventory.model')" prop="model_no" required>
           <el-input v-model="createForm.model_no" />
         </el-form-item>
-        <el-form-item :label="t('order.quantity')" required>
+        <el-form-item :label="t('order.quantity')" prop="quantity" required>
           <el-input-number v-model="createForm.quantity" :min="0" style="width: 100%" />
         </el-form-item>
-        <el-form-item :label="t('inventory.shelf')" required>
+        <el-form-item :label="t('inventory.shelf')" prop="shelf_location" required>
           <el-input v-model="createForm.shelf_location" />
         </el-form-item>
         <el-form-item :label="t('inventory.supplier')">
@@ -247,8 +265,17 @@
       class="responsive-dialog"
       width="520px"
       destroy-on-close
+      @closed="editFormRef?.clearValidate()"
     >
-      <el-form class="responsive-form" label-width="110px">
+      <el-form
+        ref="editFormRef"
+        class="responsive-form"
+        label-width="110px"
+        :model="editForm"
+        :rules="editFormRules"
+        scroll-to-error
+        @submit.prevent="updateMaterial"
+      >
         <el-form-item :label="t('inventory.image')">
           <el-upload
             :auto-upload="false"
@@ -262,16 +289,16 @@
             <img :src="editImagePreview" alt="" class="image-preview" />
           </div>
         </el-form-item>
-        <el-form-item :label="t('inventory.code')" required>
+        <el-form-item :label="t('inventory.code')" prop="code" required>
           <el-input v-model="editForm.code" />
         </el-form-item>
-        <el-form-item :label="t('inventory.name')" required>
+        <el-form-item :label="t('inventory.name')" prop="name" required>
           <el-input v-model="editForm.name" />
         </el-form-item>
-        <el-form-item :label="t('inventory.model')" required>
+        <el-form-item :label="t('inventory.model')" prop="model_no" required>
           <el-input v-model="editForm.model_no" />
         </el-form-item>
-        <el-form-item :label="t('inventory.shelf')" required>
+        <el-form-item :label="t('inventory.shelf')" prop="shelf_location" required>
           <el-input v-model="editForm.shelf_location" />
         </el-form-item>
         <el-form-item :label="t('inventory.supplier')">
@@ -290,11 +317,20 @@
       class="responsive-dialog"
       width="480px"
       destroy-on-close
+      @closed="deleteFormRef?.clearValidate()"
     >
       <p v-if="deleteLabel" class="muted delete-hint">{{ deleteLabel }}</p>
-      <el-form class="responsive-form" label-width="110px" @submit.prevent>
-        <el-form-item :label="t('inventory.deleteReason')" required>
-          <el-input v-model="deleteReason" type="textarea" :rows="3" />
+      <el-form
+        ref="deleteFormRef"
+        class="responsive-form"
+        label-width="110px"
+        :model="deleteForm"
+        :rules="deleteFormRules"
+        scroll-to-error
+        @submit.prevent="deleteMaterial"
+      >
+        <el-form-item :label="t('inventory.deleteReason')" prop="reason" required>
+          <el-input v-model="deleteForm.reason" type="textarea" :rows="3" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -378,11 +414,14 @@ const editingId = ref(null)
 const deletingId = ref(null)
 const deletingMovementId = ref(null)
 const deleteLabel = ref('')
-const deleteReason = ref('')
 const createImageFile = ref(null)
 const createImagePreview = ref('')
 const editImageFile = ref(null)
 const editImagePreview = ref('')
+const adjustFormRef = ref(null)
+const createFormRef = ref(null)
+const editFormRef = ref(null)
+const deleteFormRef = ref(null)
 
 const form = reactive({
   product_id: null,
@@ -392,6 +431,7 @@ const form = reactive({
 })
 
 const createForm = reactive({
+  image: null,
   code: '',
   name: '',
   model_no: '',
@@ -408,6 +448,69 @@ const editForm = reactive({
   supplier_name: '',
 })
 
+const deleteForm = reactive({
+  reason: '',
+})
+
+function requiredTrimRule(message) {
+  return {
+    required: true,
+    trigger: 'blur',
+    validator: (_rule, value, callback) => {
+      if (!String(value ?? '').trim()) callback(new Error(message))
+      else callback()
+    },
+  }
+}
+
+const adjustFormRules = computed(() => ({
+  reason: [requiredTrimRule(t('inventory.reasonRequired'))],
+}))
+
+const createFormRules = computed(() => {
+  const msg = t('inventory.fillRequired')
+  return {
+    image: [
+      {
+        required: true,
+        trigger: 'change',
+        validator: (_rule, value, callback) => {
+          if (!value) callback(new Error(msg))
+          else callback()
+        },
+      },
+    ],
+    code: [requiredTrimRule(msg)],
+    name: [requiredTrimRule(msg)],
+    model_no: [requiredTrimRule(msg)],
+    quantity: [
+      {
+        required: true,
+        trigger: 'change',
+        validator: (_rule, value, callback) => {
+          if (value == null) callback(new Error(msg))
+          else callback()
+        },
+      },
+    ],
+    shelf_location: [requiredTrimRule(msg)],
+  }
+})
+
+const editFormRules = computed(() => {
+  const msg = t('inventory.fillRequiredEdit')
+  return {
+    code: [requiredTrimRule(msg)],
+    name: [requiredTrimRule(msg)],
+    model_no: [requiredTrimRule(msg)],
+    shelf_location: [requiredTrimRule(msg)],
+  }
+})
+
+const deleteFormRules = computed(() => ({
+  reason: [requiredTrimRule(t('inventory.deleteReasonRequired'))],
+}))
+
 function formatTime(v) {
   return formatDateTime(v, locale.value)
 }
@@ -421,7 +524,9 @@ function onCreateImageChange(file) {
   if (!raw) return
   revokePreview(createImagePreview.value)
   createImageFile.value = raw
+  createForm.image = raw
   createImagePreview.value = URL.createObjectURL(raw)
+  createFormRef.value?.clearValidate('image')
 }
 
 function onEditImageChange(file) {
@@ -461,6 +566,7 @@ function openEdit(row) {
 }
 
 function openCreate() {
+  createForm.image = null
   createForm.code = ''
   createForm.name = ''
   createForm.model_no = ''
@@ -477,19 +583,20 @@ function openDelete(row) {
   if (!auth.canOperateInventory || !row) return
   deletingId.value = row.id
   deleteLabel.value = `${row.product_detail?.name || ''} ${row.product_detail?.code || ''}`.trim()
-  deleteReason.value = ''
+  deleteForm.reason = ''
   deleteVisible.value = true
 }
 
 async function deleteMaterial() {
   if (!deletingId.value) return
-  if (!deleteReason.value.trim()) {
-    ElMessage.warning(t('inventory.deleteReasonRequired'))
+  try {
+    await deleteFormRef.value?.validate()
+  } catch {
     return
   }
   deleting.value = true
   try {
-    await inventoryDeleteApi(deletingId.value, deleteReason.value.trim())
+    await inventoryDeleteApi(deletingId.value, deleteForm.reason.trim())
     ElMessage.success(t('inventory.deleteSuccess'))
     deleteVisible.value = false
     if (selectedProductId.value) {
@@ -630,6 +737,7 @@ watch(createVisible, (visible) => {
     revokePreview(createImagePreview.value)
     createImagePreview.value = ''
     createImageFile.value = null
+    createForm.image = null
   }
 })
 
@@ -653,8 +761,9 @@ async function adjust() {
     ElMessage.warning(t('inventory.selectHint'))
     return
   }
-  if (!form.reason.trim()) {
-    ElMessage.warning(t('inventory.reasonRequired'))
+  try {
+    await adjustFormRef.value?.validate()
+  } catch {
     return
   }
   saving.value = true
@@ -662,6 +771,7 @@ async function adjust() {
     await inventoryAdjustApi(form)
     form.reason = ''
     form.quantity = 1
+    adjustFormRef.value?.clearValidate()
     await load()
   } catch (e) {
     ElMessage.error(e?.message || t('common.error'))
@@ -671,15 +781,9 @@ async function adjust() {
 }
 
 async function createMaterial() {
-  if (
-    !createImageFile.value ||
-    !createForm.code.trim() ||
-    !createForm.name.trim() ||
-    !createForm.model_no.trim() ||
-    createForm.quantity == null ||
-    !createForm.shelf_location.trim()
-  ) {
-    ElMessage.warning(t('inventory.fillRequired'))
+  try {
+    await createFormRef.value?.validate()
+  } catch {
     return
   }
   creating.value = true
@@ -691,7 +795,7 @@ async function createMaterial() {
       quantity: createForm.quantity,
       shelf_location: createForm.shelf_location.trim(),
       supplier_name: createForm.supplier_name.trim(),
-      image: createImageFile.value,
+      image: createForm.image || createImageFile.value,
     })
     ElMessage.success(t('inventory.createSuccess'))
     createVisible.value = false
@@ -704,13 +808,9 @@ async function createMaterial() {
 }
 
 async function updateMaterial() {
-  if (
-    !editForm.code.trim() ||
-    !editForm.name.trim() ||
-    !editForm.model_no.trim() ||
-    !editForm.shelf_location.trim()
-  ) {
-    ElMessage.warning(t('inventory.fillRequiredEdit'))
+  try {
+    await editFormRef.value?.validate()
+  } catch {
     return
   }
   if (!editingId.value) return
