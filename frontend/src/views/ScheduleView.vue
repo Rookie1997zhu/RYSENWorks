@@ -2,7 +2,7 @@
   <div class="page schedule-page">
     <div class="schedule-header">
       <h2 class="page-title">{{ auth.isCustomer ? t('nav.mySchedule') : t('schedule.title') }}</h2>
-      <div v-if="auth.isAdmin" class="admin-actions">
+      <div v-if="auth.canManageHolidays" class="admin-actions">
         <el-button size="small" :loading="syncing" @click="syncCurrentYear">
           {{ t('schedule.syncHolidays') }}
         </el-button>
@@ -459,7 +459,7 @@ function mountHolidayLabel(dayEl, dateStr) {
   label.textContent = holiday.name
   const typeLabel = isWorkday ? t('schedule.holidayWorkday') : t('schedule.holidayOff')
   label.title = `${typeLabel} · ${holiday.name}`
-  if (auth.isAdmin) {
+  if (auth.canManageHolidays) {
     label.classList.add('is-clickable')
     label.addEventListener('click', (event) => {
       event.preventDefault()
@@ -618,7 +618,7 @@ const calendarOptions = reactive({
   eventClick: (info) => {
     const props = info.event.extendedProps || {}
     if (props.isHoliday) {
-      if (auth.isAdmin && props.holiday) {
+      if (auth.canManageHolidays && props.holiday) {
         openEditHoliday(props.holiday)
       }
       return

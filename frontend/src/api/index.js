@@ -222,6 +222,14 @@ export function userResetPasswordApi(id, password) {
   return http.post(`/users/${id}/reset-password/`, { password })
 }
 
+export function userForceLogoutApi(id) {
+  return http.post(`/users/${id}/force-logout/`)
+}
+
+export function consoleLoginLogListApi(params) {
+  return http.get('/console/login-logs/', { params })
+}
+
 export function inventoryListApi(params) {
   return http.get('/inventory/items/', { params })
 }
@@ -312,6 +320,14 @@ export function stageFilePermissionListApi() {
 
 export function stageFilePermissionUpdateApi(items) {
   return http.put('/stage-file-permissions/', { items })
+}
+
+export function consoleRolePermissionListApi() {
+  return http.get('/console/role-permissions/')
+}
+
+export function consoleRolePermissionUpdateApi(items) {
+  return http.put('/console/role-permissions/', { items })
 }
 
 export function stageFolderArchiveIssueApi(orderId, stage, folderId) {
@@ -423,4 +439,96 @@ export function proformaDocumentListApi(orderId) {
 
 export function proformaDocumentDeleteApi(attachmentId) {
   return http.delete(`/proforma-documents/${attachmentId}/`)
+}
+
+export function analyticsEventBatchCreateApi(payload) {
+  return http.post('/analytics/events/', payload, { skipTracking: true })
+}
+
+export function consoleAnalyticsOverviewApi(params) {
+  return http.get('/console/analytics/overview/', { params })
+}
+
+export function consoleAnalyticsRankingApi(params) {
+  return http.get('/console/analytics/rankings/', { params })
+}
+
+export function consoleAnalyticsEventListApi(params) {
+  return http.get('/console/analytics/events/', { params })
+}
+
+export function consoleMonitorHealthApi() {
+  return http.get('/console/monitor/health/')
+}
+
+export function consoleMonitorQueueApi() {
+  return http.get('/console/monitor/queues/')
+}
+
+export function consoleFailedJobListApi(queue) {
+  return http.get('/console/monitor/failed-jobs/', { params: { queue } })
+}
+
+export function consoleFailedJobRequeueApi(queue, jobId) {
+  return http.post(`/console/monitor/failed-jobs/${queue}/${jobId}/requeue/`)
+}
+
+export function consoleDocumentFailureListApi() {
+  return http.get('/console/monitor/document-failures/')
+}
+
+export function consoleDocumentRetryApi(kind, id) {
+  return http.post(`/console/monitor/document-failures/${kind}/${id}/retry/`)
+}
+
+export function consoleReminderSettingApi() {
+  return http.get('/console/settings/reminder/')
+}
+
+export function consoleReminderSettingUpdateApi(payload) {
+  return http.put('/console/settings/reminder/', payload)
+}
+
+export function consoleAiSettingApi() {
+  return http.get('/console/settings/ai/')
+}
+
+export function consoleAiSettingUpdateApi(payload) {
+  return http.put('/console/settings/ai/', payload)
+}
+
+export function consoleCompanyProfileApi() {
+  return http.get('/console/settings/company-profile/')
+}
+
+export function consoleCompanyProfileUpdateApi(payload) {
+  return http.put('/console/settings/company-profile/', payload)
+}
+
+export function consoleFreightRateListApi() {
+  return http.get('/console/settings/freight-rates/')
+}
+
+export function consoleFreightRateCreateApi(payload) {
+  return http.post('/console/settings/freight-rates/', payload)
+}
+
+export function consoleFreightRateUpdateApi(id, payload) {
+  return http.patch(`/console/settings/freight-rates/${id}/`, payload)
+}
+
+export function consoleFreightRateDeleteApi(id) {
+  return http.delete(`/console/settings/freight-rates/${id}/`)
+}
+
+export function consoleAuditLogListApi(params) {
+  return http.get('/console/audit-logs/', { params })
+}
+
+export function consoleAiReportListApi(params) {
+  return http.get('/console/ai-reports/', { params })
+}
+
+export function consoleAiReportCreateApi(payload) {
+  return http.post('/console/ai-reports/', payload)
 }

@@ -1,8 +1,44 @@
+# ============================================================================
+# 生产编排。改动前请先读完这段注释。
+#
+# 1) backend / worker / scheduler 跑的是【镜像内的代码】，不挂宿主机源码。
+#    改完后端代码后必须重建镜像，否则改动不会生效：
+#        docker compose up -d --build backend worker scheduler
+#    单纯 docker compose restart 不会让新代码生效。
+#
+# 2) 本地开发要源码热更新，叠加 dev 层，不要往本文件里加 bind mount：
+#        docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+#
+# 3) 本文件承载运维底线：日志轮转、健康检查、内存上限、Redis 口令。
+#    整文件覆盖会静默丢掉这些约定（2026-09-16 已发生过一次），请只做增量修改。
+#
+# 详见 .cursor/skills/docker-deploy/SKILL.md
+# ============================================================================
+
+# 日志轮转：单文件 20M、保留 5 份，单容器上限约 100M。
+# 在此声明而非改宿主机 daemon.json，保证配置随仓库走。
+x-logging: &defaultLogging
+  driver: "json-file"
+  options:
+    max-size: "20m"
+    max-file: "5"
+
 services:
   frontend:
     build: ./frontend
     container_name: erp-frontend
     restart: unless-stopped
+    logging: *defaultLogging
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1/ || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          memory: 128M
     depends_on:
       - backend
 
@@ -10,14 +46,27 @@ services:
     build: ./backend
     container_name: erp-backend
     restart: unless-stopped
+    logging: *defaultLogging
     env_file:
       - .env
     environment:
       SEED_DEMO: ${SEED_DEMO:-0}
     volumes:
-      - ./backend:/app
       - media_data:/app/media
       - static_data:/app/staticfiles
+      # 备份产物只读挂入，供 upload_backup 读取后传 OSS；缺此挂载每日备份的上传会失败
+      - ./backups:/backups:ro
+    # 镜像内无 curl / wget，健康检查走 python 脚本
+    healthcheck:
+      test: ["CMD", "python", "healthcheck.py", "web"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    deploy:
+      resources:
+        limits:
+          memory: 1G
     depends_on:
       db:
         condition: service_healthy
@@ -30,12 +79,23 @@ services:
     build: ./backend
     container_name: erp-worker
     restart: unless-stopped
+    logging: *defaultLogging
     env_file:
       - .env
     entrypoint: ["python", "manage.py", "rqworker", "pdf", "notify"]
     volumes:
-      - ./backend:/app
       - media_data:/app/media
+    healthcheck:
+      test: ["CMD", "python", "healthcheck.py", "worker"]
+      interval: 60s
+      timeout: 15s
+      retries: 3
+      start_period: 60s
+    # PDF 转换与文件夹打包在此进程内完成，上限高于 backend
+    deploy:
+      resources:
+        limits:
+          memory: 1536M
     depends_on:
       db:
         condition: service_healthy
@@ -48,12 +108,24 @@ services:
     build: ./backend
     container_name: erp-scheduler
     restart: unless-stopped
+    logging: *defaultLogging
     env_file:
       - .env
     entrypoint: ["python", "manage.py", "run_daily_scheduler"]
     volumes:
-      - ./backend:/app
       - media_data:/app/media
+    # 只验证 Django 与 DB 可用；调度循环本身没有心跳，探不到卡死（见 healthcheck.py 说明）
+    healthcheck:
+      test: ["CMD", "python", "healthcheck.py", "scheduler"]
+      interval: 60s
+      timeout: 15s
+      retries: 3
+      start_period: 60s
+    # 只做每日定时扫描，内存占用很低
+    deploy:
+      resources:
+        limits:
+          memory: 256M
     depends_on:
       db:
         condition: service_healthy
@@ -64,6 +136,7 @@ services:
     image: gotenberg/gotenberg:8
     container_name: erp-gotenberg
     restart: unless-stopped
+    logging: *defaultLogging
     command:
       - gotenberg
       - --api-timeout=120s
@@ -76,6 +149,7 @@ services:
     image: postgres:15
     container_name: erp-db
     restart: unless-stopped
+    logging: *defaultLogging
     environment:
       POSTGRES_DB: ${DB_NAME:-erp}
       POSTGRES_USER: ${DB_USER:-erp_user}
@@ -87,12 +161,18 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+    deploy:
+      resources:
+        limits:
+          memory: 1G
 
   redis:
     image: redis:7-alpine
     container_name: erp-redis
     restart: unless-stopped
-    # volatile-lru 只淘汰带 TTL 的键（Django 缓存），不会丢掉 DB2 中无 TTL 的 RQ 任务
+    logging: *defaultLogging
+    # volatile-lru 只淘汰带 TTL 的键（Django 缓存在 DB1），
+    # 不会动 DB2 里无 TTL 的 RQ 任务；save 保证重启不丢队列。
     command:
       - redis-server
       - --maxmemory
@@ -101,14 +181,29 @@ services:
       - volatile-lru
       - --save
       - "60 1"
-    # 持久化到卷：容器重建后缓存与排队中的任务不丢失
+      - --requirepass
+      - ${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}
     volumes:
       - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    # maxmemory 256mb 之外预留运行时与 RDB 落盘开销
+    deploy:
+      resources:
+        limits:
+          memory: 384M
 
   caddy:
     image: caddy:2-alpine
     container_name: erp-caddy
     restart: unless-stopped
+    logging: *defaultLogging
     ports:
       - "0.0.0.0:80:80"
       - "0.0.0.0:443:443"
@@ -120,6 +215,17 @@ services:
       - caddy_config:/config
       - media_data:/srv/media:ro
       - static_data:/srv/static:ro
+    # 走 2019 管理端口，避开 80 端口的 HTTPS 跳转
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:2019/config/ || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          memory: 256M
     depends_on:
       - frontend
       - backend

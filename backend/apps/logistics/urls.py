@@ -1,6 +1,9 @@
 from django.urls import path
 
 from apps.logistics.views import (
+    ConsoleCompanyProfileView,
+    ConsoleFreightRateDetailView,
+    ConsoleFreightRateListCreateView,
     FreightRateListView,
     OrderShipmentListCreateView,
     ShipmentCalculateFreightView,
@@ -33,5 +36,15 @@ urlpatterns = [
         "logistics/freight-rates/",
         FreightRateListView.as_view(),
         name="freight-rates",
+    ),
+]
+
+console_urlpatterns = [
+    path("settings/company-profile/", ConsoleCompanyProfileView.as_view(), name="console_company_profile"),
+    path("settings/freight-rates/", ConsoleFreightRateListCreateView.as_view(), name="console_freight_rates"),
+    path(
+        "settings/freight-rates/<int:rate_id>/",
+        ConsoleFreightRateDetailView.as_view(),
+        name="console_freight_rate_detail",
     ),
 ]

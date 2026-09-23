@@ -1,6 +1,9 @@
 import { API_BASE_URL } from '../config.js'
 import { clearAuth, getAccessToken } from '../stores/auth.js'
 import i18n from '../i18n/index.js'
+import { trackApiResult } from '../utils/tracker.js'
+
+const CLIENT_HEADER = { 'X-Client': 'miniapp' }
 
 function t(key) {
   return i18n.global.t(key)
@@ -30,10 +33,15 @@ function omitNil(data) {
 /**
  * 统一请求：解包 { code, message, data }；非 OK 抛出完整 payload。
  */
-export function request({ url, method = 'GET', data, header = {}, auth = true }) {
+export function request({ url, method = 'GET', data, header = {}, auth = true, skipTracking = false }) {
   const headers = {
     'Content-Type': 'application/json',
+    ...CLIENT_HEADER,
     ...header,
+  }
+  const startedAt = Date.now()
+  const track = (result) => {
+    if (!skipTracking) trackApiResult({ url, method, durationMs: Date.now() - startedAt, ...result })
   }
   if (auth) {
     const token = getAccessToken()
@@ -53,6 +61,7 @@ export function request({ url, method = 'GET', data, header = {}, auth = true })
       timeout: 30000,
       success(res) {
         const payload = res.data
+        track({ statusCode: res.statusCode })
         if (res.statusCode === 401) {
           clearAuth()
           uni.reLaunch({ url: '/pages/login/index' })
@@ -74,6 +83,7 @@ export function request({ url, method = 'GET', data, header = {}, auth = true })
         reject(payload || { code: 'REQUEST_FAILED', message: t('common.requestFailed') })
       },
       fail(err) {
+        track({ networkError: true })
         reject({ code: 'NETWORK_ERROR', message: err.errMsg || t('common.networkError') })
       },
     })
@@ -84,7 +94,9 @@ export function request({ url, method = 'GET', data, header = {}, auth = true })
  * 文件上传：解包与 request 一致的 { code, message, data }。
  */
 export function uploadFile({ url, filePath, name = 'file', formData = {}, auth = true }) {
-  const headers = {}
+  const headers = { ...CLIENT_HEADER }
+  const startedAt = Date.now()
+  const track = (result) => trackApiResult({ url, method: 'POST', durationMs: Date.now() - startedAt, ...result })
   if (auth) {
     const token = getAccessToken()
     if (token) {
@@ -109,6 +121,7 @@ export function uploadFile({ url, filePath, name = 'file', formData = {}, auth =
             payload = { code: 'REQUEST_FAILED', message: t('common.parseFailed') }
           }
         }
+        track({ statusCode: res.statusCode })
         if (res.statusCode === 401) {
           clearAuth()
           uni.reLaunch({ url: '/pages/login/index' })
@@ -130,6 +143,7 @@ export function uploadFile({ url, filePath, name = 'file', formData = {}, auth =
         reject(payload || { code: 'REQUEST_FAILED', message: t('common.uploadFailed') })
       },
       fail(err) {
+        track({ networkError: true })
         reject({ code: 'NETWORK_ERROR', message: err.errMsg || t('common.networkError') })
       },
     })

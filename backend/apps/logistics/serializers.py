@@ -27,6 +27,27 @@ class FreightRateSerializer(serializers.ModelSerializer):
             "currency",
         )
 
+    def validate(self, attrs):
+        instance = self.instance
+        mode = attrs.get("transport_mode", getattr(instance, "transport_mode", FreightRate.TransportMode.AIR))
+        payment = attrs.get("payment_type", getattr(instance, "payment_type", None))
+        weight_from = attrs.get("weight_from", getattr(instance, "weight_from", None))
+        weight_to = attrs.get("weight_to", getattr(instance, "weight_to", None))
+        if weight_from is not None and weight_to is not None:
+            if weight_from < 0 or weight_to <= weight_from:
+                raise serializers.ValidationError({"weight_to": "重量上限必须大于下限"})
+            overlapping = FreightRate.objects.filter(
+                transport_mode=mode,
+                payment_type=payment,
+                weight_from__lt=weight_to,
+                weight_to__gt=weight_from,
+            )
+            if instance is not None:
+                overlapping = overlapping.exclude(pk=instance.pk)
+            if overlapping.exists():
+                raise serializers.ValidationError({"weight_from": "重量区间与已有运费档位重叠"})
+        return attrs
+
 
 class ShipmentItemSerializer(serializers.ModelSerializer):
     id = serializers.IntegerField(required=False, allow_null=True)

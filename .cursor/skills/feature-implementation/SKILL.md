@@ -21,6 +21,7 @@ description: 在已有经确认的方案或任务列表下按步骤编码。严�
 3. **遵守项目规范**：命名、API、多租户或组织级数据边界、i18n、异常与日志等遵循 `.cursor/rules`；后端新功能遵循 `backend-feature-guide`；模型/迁移遵循 `backend-migration-and-model`。
 4. **不引入无关重构**：不重排无关目录、不顺手「优化」未要求代码；确需触碰相邻代码时写明理由且保持最小 diff。
 5. **验证**：每步完成后按方案中的验收项做力所能及验证；全量收尾时使用 `self-check-after-change`（若用户需要环境级验证）。
+6. **风险护栏**：改动影响运行时行为时，对照 `change-risk-guardrails` 的命中面自检，逐条标注**已落实 / 延期 / 判定不需要**，不留白。这属于既定范围内的质量要求，不算扩大范围。
 
 ---
 
@@ -45,6 +46,7 @@ description: 在已有经确认的方案或任务列表下按步骤编码。严�
 
 ## 与其他技能的组合
 
+- **风险护栏**：`change-risk-guardrails` 的命中面自检并入「验收对照」一节输出。
 - **前端界面**：同时遵循 `frontend_art_direction_skill` 中的类型判断与实现顺序。
 - **部署与自检**：需要环境验证时组合 `docker-deploy`、`self-check-after-change`。
 - **提交前**：由用户或会话触发 `review-harness`。

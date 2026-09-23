@@ -15,9 +15,10 @@
         {{ t('orderDetail.startDate') }} {{ order.start_date || '-' }}
         · {{ t('orderDetail.delivery') }} {{ order.delivery_date || '-' }}
       </text>
-      <view v-if="isAdminUser" class="admin-actions">
-        <button class="stage-btn ghost" size="mini" @click="onEditOrder">{{ t('common.edit') }}</button>
+      <view v-if="canEditOrder || canDeleteOrder" class="admin-actions">
+        <button v-if="canEditOrder" class="stage-btn ghost" size="mini" @click="onEditOrder">{{ t('common.edit') }}</button>
         <button
+          v-if="canDeleteOrder"
           class="stage-btn danger"
           size="mini"
           :loading="deleting"
@@ -60,6 +61,15 @@
           {{ t('orderDetail.rollback') }}
         </button>
       </view>
+    </view>
+
+    <view
+      v-if="order && showBomEntry"
+      class="bom-entry"
+      @click="openBomList"
+    >
+      <text class="bom-entry-title">{{ t('bom.listTitle') }}</text>
+      <text class="bom-entry-arrow">›</text>
     </view>
 
     <view v-if="order" class="image-section">
@@ -310,12 +320,13 @@ import {
   openDocumentFileType,
 } from '../../utils/fileKind.js'
 import {
+  can,
   canDeleteAttachment,
   canRollback,
   canUploadOrAdvance,
   canViewAttachments,
   defaultAttachmentStage,
-  isAdmin,
+  isCustomer,
   REVIEW_REQUIRED_STAGES,
   viewableStages,
 } from '../../utils/permissions.js'
@@ -352,9 +363,11 @@ const movePanelVisible = ref(false)
 const moveTargetAttachment = ref(null)
 
 const userRole = computed(() => currentUser.value?.role || '')
-const isAdminUser = computed(() => isAdmin(currentUser.value))
+const canEditOrder = computed(() => can(currentUser.value, 'order.edit'))
+const canDeleteOrder = computed(() => can(currentUser.value, 'order.delete'))
 
 const canViewAttachmentsSection = computed(() => canViewAttachments(currentUser.value))
+const showBomEntry = computed(() => can(currentUser.value, 'bom.view'))
 
 const showAdvanceBtn = computed(() => {
   const cur = order.value?.current_stage
@@ -480,7 +493,7 @@ function onPreviewImages(index) {
 
 function canReviewAttachment(item) {
   return (
-    isAdminUser.value
+    can(currentUser.value, 'attachment.review')
     && item?.review_status === 'pending'
     && REVIEW_REQUIRED_STAGES.has(selectedStage.value)
   )
@@ -1027,6 +1040,14 @@ async function onRollback() {
   }
 }
 
+function openBomList() {
+  if (!order.value?.id) return
+  const orderNo = encodeURIComponent(order.value.order_no || '')
+  uni.navigateTo({
+    url: `/pages/bom-list/index?orderId=${order.value.id}&orderNo=${orderNo}`,
+  })
+}
+
 function onEditOrder() {
   uni.navigateTo({ url: `/pages/order-form/index?mode=edit&id=${orderId.value}` })
 }
@@ -1260,6 +1281,25 @@ onShow(async () => {
   display: flex;
   gap: 12rpx;
   margin-top: 16rpx;
+}
+.bom-entry {
+  margin: 16rpx 24rpx 0;
+  padding: 28rpx 24rpx;
+  background: #fff;
+  border-radius: 12rpx;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.bom-entry-title {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #1a3a4a;
+}
+.bom-entry-arrow {
+  font-size: 36rpx;
+  color: #7a8a94;
+  line-height: 1;
 }
 .image-section {
   margin: 16rpx 24rpx 0;

@@ -144,6 +144,7 @@ throw new BusinessException('MODULE_ACTION_REASON', '描述信息');
 - [ ] Response 与 status 导入是否完整（DRF）？
 - [ ] 新接口是否补了权限点注册（若项目有权限点管理）？
 - [ ] 列表接口是否支持分页？
+- [ ] 是否已对照 `change-risk-guardrails` 完成风险面自检（列表嵌套与 N+1、外部调用超时、大响应流式、缓存与队列、签名 URL 不入库）？
 
 ---
 

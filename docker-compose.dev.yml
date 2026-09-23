@@ -1,0 +1,26 @@
+# 本地开发叠加层：把宿主机源码挂进容器，改完即生效，无需重建镜像。
+#
+# 刻意不叫 docker-compose.override.yml —— override 会被 docker compose 自动加载，
+# 生产环境一执行命令就会把 bind mount 加回来，等于镜像化白做。
+#
+# 用法：
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+#
+# 生产照旧只用 docker compose up -d --build。
+services:
+  backend:
+    volumes:
+      - ./backend:/app
+      - media_data:/app/media
+      - static_data:/app/staticfiles
+      - ./backups:/backups:ro
+
+  worker:
+    volumes:
+      - ./backend:/app
+      - media_data:/app/media
+
+  scheduler:
+    volumes:
+      - ./backend:/app
+      - media_data:/app/media

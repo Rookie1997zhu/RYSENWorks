@@ -1,5 +1,7 @@
 from rest_framework.permissions import BasePermission
 
+from apps.common.permission_registry import userHasPermission
+
 STAGE_ORDER = "order"
 STAGE_PURCHASE = "purchase"
 STAGE_WAREHOUSE = "warehouse"
@@ -55,15 +57,43 @@ class IsNotCustomerRole(BasePermission):
 
 
 class CanOperateInventory(BasePermission):
+    """Kept for call sites that have not migrated; prefers inventory.edit when available."""
+
     def has_permission(self, request, view):
-        return bool(
-            request.user
-            and request.user.is_authenticated
-            and request.user.role in ("warehouse", "admin")
-        )
+        return userHasPermission(request.user, "inventory.edit")
 
 
 IsWarehouseOrAdmin = CanOperateInventory
+
+
+class RequirePermission(BasePermission):
+    """Map HTTP method and/or view action to a permission code.
+
+    View attributes (first match wins):
+    - permission_code: str — single code for every method
+    - permission_map: dict — keys are HTTP methods ("GET") and/or actions ("create")
+    Admin always passes; customer always fails for matrix codes.
+    """
+
+    message = "无权限"
+
+    def has_permission(self, request, view):
+        if not request.user or not request.user.is_authenticated:
+            return False
+        if request.user.role == "admin":
+            return True
+        if isCustomerRole(request.user):
+            return False
+        code = getattr(view, "permission_code", None)
+        mapping = getattr(view, "permission_map", None) or {}
+        action = getattr(view, "action", None)
+        if action and action in mapping:
+            code = mapping[action]
+        elif request.method in mapping:
+            code = mapping[request.method]
+        if not code:
+            return False
+        return userHasPermission(request.user, code)
 
 
 def canUploadOrAdvance(user, stage: str) -> bool:

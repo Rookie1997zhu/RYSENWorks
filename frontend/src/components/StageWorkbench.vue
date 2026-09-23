@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="workbench">
     <!-- 图片区：订单级富文本 -->
     <section class="panel-inner image-section">
@@ -33,21 +33,21 @@
 
     <!-- 一键PI：仅订单阶段 -->
     <ProformaInvoicePanel
-      v-if="stage === 'order' && !auth.isCustomer"
+      v-if="stage === 'order' && auth.can('pi.view')"
       :order-id="orderId"
       @changed="emit('changed')"
     />
 
     <!-- 一键BOM：仅采购阶段 -->
     <BomPanel
-      v-if="stage === 'purchase' && !auth.isCustomer"
+      v-if="stage === 'purchase' && auth.can('bom.view')"
       :order-id="orderId"
       @changed="emit('changed')"
     />
 
     <!-- 出货单：仅出货阶段 -->
     <ShipmentPanel
-      v-if="stage === 'shipping' && !auth.isCustomer"
+      v-if="stage === 'shipping' && auth.can('shipment.view')"
       :order-id="orderId"
       @changed="emit('changed')"
     />
@@ -535,7 +535,7 @@ watch(
   border-radius: 10px;
 }
 .comment-thread.is-reply-target {
-  background: var(--erp-accent-soft, #ecfdf5);
+  background: var(--erp-accent-soft, #ccfbf1);
 }
 .comment-item {
   background: #f8fafc;
@@ -588,7 +588,7 @@ watch(
   gap: 8px;
   padding: 6px 10px;
   border-radius: 8px;
-  background: var(--erp-accent-soft, #ecfdf5);
+  background: var(--erp-accent-soft, #ccfbf1);
   font-size: 13px;
 }
 .comment-translation {
@@ -632,7 +632,7 @@ watch(
 }
 .files-entry-btn:hover {
   border-color: var(--erp-accent);
-  background: var(--erp-accent-soft, #eff6ff);
+  background: var(--erp-accent-soft, #ccfbf1);
 }
 .files-entry-main {
   display: flex;

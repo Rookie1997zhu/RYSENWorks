@@ -20,7 +20,7 @@
           @search="onCustomerSearch"
         />
         <el-button
-          v-if="auth.isAdmin"
+          v-if="auth.can('customer.create')"
           type="primary"
           @click="openCreate"
         >
@@ -138,10 +138,10 @@
           <el-table-column prop="postal_code" :label="t('customers.postalCode')" width="120" />
           <el-table-column prop="phone" :label="t('customers.phone')" width="140" />
           <el-table-column prop="contact" :label="t('customers.contact')" width="120" />
-          <el-table-column :label="t('common.actions')" min-width="160" fixed="right">
+          <el-table-column v-if="auth.can('customer.edit') || auth.can('customer.delete')" :label="t('common.actions')" min-width="160" fixed="right">
             <template #default="{ row }">
-              <el-button size="small" @click.stop="openEdit(row)">{{ t('customers.edit') }}</el-button>
-              <el-button size="small" type="danger" @click.stop="removeCustomer(row)">{{ t('customers.delete') }}</el-button>
+              <el-button v-if="auth.can('customer.edit')" size="small" @click.stop="openEdit(row)">{{ t('customers.edit') }}</el-button>
+              <el-button v-if="auth.can('customer.delete')" size="small" type="danger" @click.stop="removeCustomer(row)">{{ t('customers.delete') }}</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -159,7 +159,7 @@
     </div>
 
     <el-dialog
-      v-if="auth.isAdmin"
+      v-if="auth.can('customer.create') || auth.can('customer.edit')"
       v-model="dialogVisible"
       :title="editingId ? t('customers.edit') : t('customers.create')"
       class="responsive-dialog"

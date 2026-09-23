@@ -15,6 +15,48 @@
 
     <div v-if="auth.isAdmin" class="panel permission-panel">
       <div class="permission-head">
+        <h3>{{ t('users.featureMatrixTitle') }}</h3>
+        <p class="muted">{{ t('users.featureMatrixHint') }}</p>
+      </div>
+      <el-radio-group v-model="featureRole" size="small" class="feature-role-tabs" @change="onFeatureRoleChange">
+        <el-radio-button v-for="role in featureRoles" :key="role" :value="role">
+          {{ t(`roles.${role}`) }}
+        </el-radio-button>
+      </el-radio-group>
+      <div class="table-scroll">
+        <el-table :data="featureRows" v-loading="featureLoading" border size="small">
+          <el-table-column :label="t('users.featureModule')" min-width="140" fixed>
+            <template #default="{ row }">{{ t(`users.featureModules.${row.module}`) }}</template>
+          </el-table-column>
+          <el-table-column
+            v-for="action in featureActions"
+            :key="action"
+            :label="t(`users.featureActions.${action}`)"
+            align="center"
+            min-width="88"
+          >
+            <template #default="{ row }">
+              <el-checkbox
+                v-if="row.codes[action]"
+                :model-value="featureCellValue(row.codes[action])"
+                :disabled="featureCellLocked(row.codes[action])"
+                @change="(val) => setFeatureCell(row.codes[action], val)"
+              />
+              <span v-else class="muted">—</span>
+            </template>
+          </el-table-column>
+        </el-table>
+      </div>
+      <p v-if="featureDirty" class="muted feature-dirty">{{ t('users.featureMatrixDirty') }}</p>
+      <div class="permission-actions">
+        <el-button type="primary" :loading="featureSaving" @click="saveFeatureMatrix">
+          {{ t('users.saveFeatureMatrix') }}
+        </el-button>
+      </div>
+    </div>
+
+    <div v-if="auth.isAdmin" class="panel permission-panel">
+      <div class="permission-head">
         <h3>{{ t('users.fileViewMatrixTitle') }}</h3>
         <p class="muted">{{ t('users.fileViewMatrixHint') }}</p>
       </div>
@@ -63,12 +105,21 @@
               {{ row.is_active ? t('common.active') : t('common.inactive') }}
             </template>
           </el-table-column>
-          <el-table-column :label="t('common.actions')" min-width="220" fixed="right">
+          <el-table-column :label="t('common.actions')" min-width="300" fixed="right">
             <template #default="{ row }">
               <el-button size="small" @click="toggleActive(row)">
                 {{ row.is_active ? t('common.inactive') : t('common.active') }}
               </el-button>
               <el-button size="small" @click="openReset(row)">{{ t('users.resetPassword') }}</el-button>
+              <el-button
+                v-if="row.id !== auth.user?.id"
+                size="small"
+                type="warning"
+                plain
+                @click="forceLogout(row)"
+              >
+                {{ t('users.forceLogout') }}
+              </el-button>
               <el-select
                 v-model="row.role"
                 size="small"
@@ -177,12 +228,15 @@
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   customerListApi,
+  consoleRolePermissionListApi,
+  consoleRolePermissionUpdateApi,
   stageFilePermissionListApi,
   stageFilePermissionUpdateApi,
   userCreateApi,
+  userForceLogoutApi,
   userListApi,
   userResetPasswordApi,
   userUpdateApi,
@@ -203,6 +257,19 @@ const { state: query } = useListQuerySync({
 const roles = ['admin', 'purchase', 'warehouse', 'production', 'customer']
 const fileStages = ['order', 'purchase', 'warehouse', 'production', 'shipping']
 const matrixRoles = ['purchase', 'warehouse', 'production', 'customer']
+const featureRoles = ['purchase', 'warehouse', 'production']
+const featureActions = ['view', 'create', 'edit', 'delete']
+const featureModuleOrder = [
+  'order',
+  'order_meta',
+  'attachment',
+  'pi',
+  'bom',
+  'shipment',
+  'customer',
+  'inventory',
+  'holiday',
+]
 const users = ref([])
 const customers = ref([])
 const listSearch = ref(query.q || '')
@@ -217,6 +284,12 @@ const matrixLoading = ref(false)
 const matrixSaving = ref(false)
 const matrixItems = ref([])
 const matrixDraft = ref({})
+const featureLoading = ref(false)
+const featureSaving = ref(false)
+const featureRole = ref('purchase')
+const featurePayload = ref(null)
+const featureDraft = ref({})
+const featureDirty = ref(false)
 const pagination = reactive({
   count: 0,
   total_pages: 1,
@@ -290,6 +363,103 @@ const REQUIRED_STAGES = {
 }
 
 const matrixRows = computed(() => matrixRoles.map((role) => ({ role })))
+
+const featureRows = computed(() => {
+  const roleBlock = (featurePayload.value?.roles || []).find((row) => row.role === featureRole.value)
+  const cells = roleBlock?.cells || []
+  return featureModuleOrder
+    .map((module) => {
+      const moduleCells = cells.filter((cell) => cell.module === module)
+      if (!moduleCells.length) return null
+      const codes = {}
+      for (const cell of moduleCells) {
+        const column = cell.action === 'review' || cell.action === 'manage' ? 'edit' : cell.action
+        codes[column] = cell.code
+      }
+      return { module, codes }
+    })
+    .filter(Boolean)
+})
+
+function featureKey(code) {
+  return `${featureRole.value}:${code}`
+}
+
+function featureCellMeta(code) {
+  const roleBlock = (featurePayload.value?.roles || []).find((row) => row.role === featureRole.value)
+  return (roleBlock?.cells || []).find((cell) => cell.code === code)
+}
+
+function featureCellValue(code) {
+  if (!code) return false
+  const key = featureKey(code)
+  if (featureDraft.value[key] !== undefined) return featureDraft.value[key]
+  return Boolean(featureCellMeta(code)?.allowed)
+}
+
+function featureCellLocked(code) {
+  return Boolean(featureCellMeta(code)?.locked)
+}
+
+function setFeatureCell(code, val) {
+  if (!code || featureCellLocked(code)) return
+  const next = Boolean(val)
+  featureDraft.value = { ...featureDraft.value, [featureKey(code)]: next }
+  const depends = featurePayload.value?.dependencies || {}
+  if (next && depends[code]) {
+    setFeatureCell(depends[code], true)
+  }
+  if (!next) {
+    for (const [child, parent] of Object.entries(depends)) {
+      if (parent === code && featureCellValue(child)) {
+        setFeatureCell(child, false)
+      }
+    }
+  }
+  featureDirty.value = true
+}
+
+function onFeatureRoleChange() {
+  // keep drafts across role tabs so multi-role edits can be saved together
+}
+
+async function loadFeatureMatrix() {
+  if (!auth.isAdmin) return
+  featureLoading.value = true
+  try {
+    const res = await consoleRolePermissionListApi()
+    featurePayload.value = res.data
+    featureDraft.value = {}
+    featureDirty.value = false
+  } catch (e) {
+    ElMessage.error(e?.message || t('common.error'))
+  } finally {
+    featureLoading.value = false
+  }
+}
+
+async function saveFeatureMatrix() {
+  featureSaving.value = true
+  try {
+    const items = []
+    for (const roleBlock of featurePayload.value?.roles || []) {
+      for (const cell of roleBlock.cells) {
+        const key = `${roleBlock.role}:${cell.code}`
+        const allowed = featureDraft.value[key] !== undefined ? featureDraft.value[key] : cell.allowed
+        items.push({ role: roleBlock.role, code: cell.code, allowed })
+      }
+    }
+    const res = await consoleRolePermissionUpdateApi(items)
+    featurePayload.value = res.data
+    featureDraft.value = {}
+    featureDirty.value = false
+    ElMessage.success(t('users.featureMatrixSaved'))
+  } catch (e) {
+    ElMessage.error(e?.message || t('common.error'))
+  } finally {
+    featureSaving.value = false
+  }
+}
 
 function matrixKey(role, stage) {
   return `${role}:${stage}`
@@ -480,8 +650,26 @@ async function confirmReset() {
   }
 }
 
+async function forceLogout(row) {
+  try {
+    await ElMessageBox.confirm(
+      t('users.forceLogoutConfirm', { name: row.first_name || row.username }),
+      t('users.forceLogout'),
+      { type: 'warning', confirmButtonText: t('common.confirm'), cancelButtonText: t('common.cancel') },
+    )
+  } catch {
+    return
+  }
+  try {
+    await userForceLogoutApi(row.id)
+    ElMessage.success(t('users.forceLogoutDone'))
+  } catch (e) {
+    ElMessage.error(e?.message || t('common.error'))
+  }
+}
+
 onMounted(async () => {
-  await Promise.all([load(), loadCustomers(), loadMatrix()])
+  await Promise.all([load(), loadCustomers(), loadMatrix(), loadFeatureMatrix()])
   listQueryReady = true
 })
 </script>
@@ -512,6 +700,15 @@ onMounted(async () => {
 
 .permission-panel {
   margin-bottom: 16px;
+}
+
+.feature-role-tabs {
+  margin-bottom: 12px;
+}
+
+.feature-dirty {
+  margin: 8px 0 0;
+  font-size: 13px;
 }
 
 .permission-head h3 {

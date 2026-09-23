@@ -3,7 +3,7 @@
     <div class="section-head">
       <h3>{{ t('proforma.title') }}</h3>
       <div class="head-actions">
-        <el-button v-if="canWrite" size="small" type="primary" @click="openDialog">
+        <el-button v-if="canCreate" size="small" type="primary" @click="openDialog">
           {{ t('proforma.open') }}
         </el-button>
         <el-select
@@ -23,7 +23,7 @@
       </div>
     </div>
     <div v-if="loading" class="muted">{{ t('common.loading') }}</div>
-    <div v-else-if="!proforma" class="muted">{{ t('proforma.empty') }}</div>
+    <EmptyState v-else-if="!proforma" :text="t('proforma.empty')" />
     <div v-else class="pi-summary-line muted">
       {{ proforma.pi_no }} · {{ statusLabel(proforma.status) }} · {{ genLabel(proforma.generation_status) }}
     </div>
@@ -79,7 +79,7 @@
         </div>
       </div>
       <div v-if="documentsLoading" class="muted">{{ t('common.loading') }}</div>
-      <div v-else-if="!activeDocument" class="muted">{{ t('proforma.documentEmpty') }}</div>
+      <EmptyState v-else-if="!activeDocument" :text="t('proforma.documentEmpty')" />
       <div v-else class="pi-document-body">
         <p class="pi-document-name">{{ activeDocument.original_name }}</p>
         <p
@@ -224,6 +224,7 @@
           </div>
         </div>
 
+        <div ref="itemsTableRef" class="items-table-host">
         <el-table :data="form.items" border size="small" class="items-table" max-height="380">
           <el-table-column :label="t('proforma.itemNo')" width="58">
             <template #default="{ $index }">{{ $index + 1 }}</template>
@@ -320,6 +321,7 @@
             </template>
           </el-table-column>
         </el-table>
+        </div>
 
         <h4 class="sub-title">{{ t('proforma.summary') }}</h4>
         <div class="summary-grid">
@@ -362,6 +364,11 @@
     </el-dialog>
 
     <StockItemPicker v-model="pickerVisible" @confirm="onPickStock" />
+    <PasteReviewDialog
+      v-model:visible="pasteDialogVisible"
+      :preview="pastePreview"
+      @confirm="onPasteConfirm"
+    />
   </section>
 </template>
 
@@ -370,6 +377,10 @@ import { computed, defineAsyncComponent, inject, onBeforeUnmount, reactive, ref,
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import StockItemPicker from '@/components/StockItemPicker.vue'
+import EmptyState from '@/components/EmptyState.vue'
+import PasteReviewDialog from '@/components/PasteReviewDialog.vue'
+import { useTableKeyboardNav } from '@/composables/useTableKeyboardNav'
+import { useTablePaste } from '@/composables/useTablePaste'
 import {
   customerListApi,
   orderDetailApi,
@@ -395,7 +406,10 @@ const emit = defineEmits(['changed'])
 
 const { t } = useI18n()
 const auth = useAuthStore()
-const canWrite = computed(() => auth.canUploadOrAdvance('order'))
+const canCreate = computed(() => auth.can('pi.create'))
+const canEdit = computed(() => auth.can('pi.edit'))
+const canDelete = computed(() => auth.can('pi.delete'))
+const canWrite = computed(() => canEdit.value || canCreate.value)
 const sharedOrderDetail = inject('orderDetail', null)
 
 const loading = ref(false)
@@ -942,6 +956,44 @@ function addItemRow() {
 
 function removeRow(index) {
   form.items.splice(index, 1)
+}
+
+const itemsTableRef = ref(null)
+useTableKeyboardNav({
+  containerRef: itemsTableRef,
+  canWrite,
+  addRow: addItemRow,
+  removeRow,
+  items: computed(() => form.items),
+})
+
+const pasteDialogVisible = ref(false)
+const pastePreview = ref(null)
+const pasteColumns = computed(() => [
+  { key: 'model_name', label: t('proforma.model'), type: 'text' },
+  { key: 'specification', label: t('proforma.specification'), type: 'text' },
+  { key: 'end_customer', label: t('proforma.endCustomer'), type: 'text' },
+  { key: 'quantity', label: t('proforma.quantity'), type: 'number' },
+  { key: 'unit_price', label: t('proforma.unitPrice'), type: 'number' },
+  { key: 'real_price', label: t('proforma.realPrice'), type: 'number' },
+  { key: 'remark', label: t('proforma.itemRemark'), type: 'text' },
+])
+const { applyPaste } = useTablePaste({
+  containerRef: itemsTableRef,
+  canWrite,
+  items: () => form.items,
+  blankItem,
+  recalcRow,
+  columns: pasteColumns,
+  onPreview: (preview) => {
+    pastePreview.value = preview
+    pasteDialogVisible.value = true
+  },
+})
+
+function onPasteConfirm(preview) {
+  applyPaste(preview)
+  pastePreview.value = null
 }
 
 function moveRow(index, delta) {

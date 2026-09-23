@@ -51,7 +51,7 @@ import {
 import CustomerPicker from '../../components/CustomerPicker.vue'
 import { setNavTitle } from '../../i18n/index.js'
 import { getUser, isLoggedIn } from '../../stores/auth.js'
-import { canManageOrders, isAdmin } from '../../utils/permissions.js'
+import { canManageOrders, canEditOrders } from '../../utils/permissions.js'
 
 const CACHE_KEY = 'cache:orders:page1'
 const { t } = useI18n()
@@ -186,7 +186,7 @@ onLoad(async (query) => {
     return
   }
   if (mode.value === 'edit') {
-    if (!isAdmin(user) || !orderId.value) {
+    if (!canEditOrders(user) || !orderId.value) {
       uni.showToast({ title: t('common.noPermission'), icon: 'none' })
       setTimeout(() => uni.navigateBack(), 400)
       return

@@ -2,15 +2,17 @@ from django.core.files.base import ContentFile
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 from rest_framework.parsers import FormParser, MultiPartParser
-from rest_framework.permissions import BasePermission, IsAuthenticated
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
+from apps.audit.models import AuditLog
+from apps.audit.services import recordAuditChanges, snapshot, snapshotRows
 from apps.boms.models import Bom, BomImage
 from apps.boms.serializers import BomSerializer, compressUploadedImage
 from apps.boms.tasks import enqueue_bom_document_generation
 from apps.common.gotenberg_convert import is_convertible_filename
 from apps.common.oss_storage import scheduleStorageDeletesAfterCommit
-from apps.common.permissions import STAGE_PURCHASE, IsNotCustomerRole, canUploadOrAdvance, isCustomerRole
+from apps.common.permissions import STAGE_PURCHASE, RequirePermission, canUploadOrAdvance, isCustomerRole
 from apps.common.response import fail, ok
 from apps.orders.access import getOrderForUser
 from apps.orders.models import Order, StageAttachment
@@ -18,15 +20,14 @@ from apps.orders.serializers import StageAttachmentSerializer
 from apps.orders.tasks import enqueue_attachment_pdf_conversion
 
 BOM_DOCUMENT_EXTENSIONS = {".xlsx", ".xls", ".csv"}
+BOM_AUDIT_FIELDS = ("title", "version", "status", "plan_quantity", "sale_price", "exchange_rate")
+BOM_ITEM_AUDIT_FIELDS = ("part_name", "quantity", "unit_price", "amount")
 
 
-class CanWritePurchase(BasePermission):
-    def has_permission(self, request, view):
-        return bool(
-            request.user
-            and request.user.is_authenticated
-            and canUploadOrAdvance(request.user, STAGE_PURCHASE)
-        )
+def _bomAuditSnapshot(bom):
+    values = snapshot(bom, BOM_AUDIT_FIELDS)
+    values.update(snapshotRows(bom.items.all(), "line_no", BOM_ITEM_AUDIT_FIELDS, "items"))
+    return values
 
 
 def _bom_document_extension(filename: str) -> str:
@@ -38,12 +39,8 @@ def _bom_document_extension(filename: str) -> str:
 
 
 class OrderBomListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def get_permissions(self):
-        if self.request.method == "POST":
-            return [IsAuthenticated(), CanWritePurchase()]
-        return [IsAuthenticated(), IsNotCustomerRole()]
+    permission_classes = [IsAuthenticated, RequirePermission]
+    permission_map = {"GET": "bom.view", "POST": "bom.create"}
 
     def get(self, request, order_id):
         order = get_object_or_404(Order, pk=order_id)
@@ -84,12 +81,8 @@ class OrderBomListCreateView(APIView):
 
 
 class BomDetailView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def get_permissions(self):
-        if self.request.method in ("PATCH", "DELETE"):
-            return [IsAuthenticated(), CanWritePurchase()]
-        return [IsAuthenticated(), IsNotCustomerRole()]
+    permission_classes = [IsAuthenticated, RequirePermission]
+    permission_map = {"GET": "bom.view", "PATCH": "bom.edit", "DELETE": "bom.delete"}
 
     def _getBom(self, bom_id):
         return get_object_or_404(
@@ -105,6 +98,7 @@ class BomDetailView(APIView):
 
     def patch(self, request, bom_id):
         bom = self._getBom(bom_id)
+        before = _bomAuditSnapshot(bom)
         ser = BomSerializer(
             bom,
             data=request.data,
@@ -121,6 +115,9 @@ class BomDetailView(APIView):
             )
         bom = ser.save()
         bom = self._getBom(bom.id)
+        recordAuditChanges(
+            request, bom, before, _bomAuditSnapshot(bom), target_label=bom.title, order=bom.order
+        )
         return ok(
             BomSerializer(bom, context={"request": request}).data,
             message="已更新",
@@ -128,13 +125,23 @@ class BomDetailView(APIView):
         )
 
     def delete(self, request, bom_id):
-        bom = get_object_or_404(Bom, pk=bom_id)
+        bom = self._getBom(bom_id)
+        recordAuditChanges(
+            request,
+            bom,
+            _bomAuditSnapshot(bom),
+            {},
+            action=AuditLog.Action.DELETE,
+            target_label=bom.title,
+            order=bom.order,
+        )
         bom.delete()
         return ok({}, message="已删除", request=request)
 
 
 class BomImageUploadView(APIView):
-    permission_classes = [IsAuthenticated, CanWritePurchase]
+    permission_classes = [IsAuthenticated, RequirePermission]
+    permission_code = "bom.edit"
     parser_classes = [MultiPartParser, FormParser]
 
     def post(self, request, bom_id):
@@ -185,7 +192,8 @@ class BomImageUploadView(APIView):
 
 
 class BomGenerateDocumentView(APIView):
-    permission_classes = [IsAuthenticated, CanWritePurchase]
+    permission_classes = [IsAuthenticated, RequirePermission]
+    permission_code = "bom.edit"
 
     def post(self, request, bom_id):
         bom = get_object_or_404(
@@ -223,10 +231,14 @@ class BomGenerateDocumentView(APIView):
 class BomDocumentListCreateView(APIView):
     permission_classes = [IsAuthenticated]
     parser_classes = [MultiPartParser, FormParser]
+    permission_map = {"GET": "bom.view"}
+
+    def get_permissions(self):
+        if self.request.method == "GET":
+            return [IsAuthenticated(), RequirePermission()]
+        return [IsAuthenticated()]
 
     def get(self, request, order_id):
-        if isCustomerRole(request.user):
-            return fail("AUTH_FORBIDDEN", "无权查看 BOM 文件", request=request, status=403)
         order = getOrderForUser(request.user, order_id)
         qs = (
             StageAttachment.objects.filter(

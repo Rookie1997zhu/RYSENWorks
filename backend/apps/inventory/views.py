@@ -8,7 +8,7 @@ from rest_framework.permissions import IsAuthenticated
 
 from apps.catalog.models import Product
 from apps.catalog.serializers import ProductSerializer
-from apps.common.permissions import CanOperateInventory, IsNotCustomerRole
+from apps.common.permissions import CanOperateInventory, IsNotCustomerRole, RequirePermission
 from apps.common.pagination import StandardPagination
 from apps.common.response import fail, ok
 from apps.inventory.models import StockItem, StockMovement
@@ -214,9 +214,14 @@ class StockItemViewSet(viewsets.ReadOnlyModelViewSet):
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]
 
     def get_permissions(self):
-        if self.action in ("adjust", "create_material", "update_material", "delete_material"):
-            return [IsAuthenticated(), CanOperateInventory()]
-        return [IsAuthenticated()]
+        if self.action in ("adjust", "create_material", "update_material"):
+            self.permission_code = "inventory.edit"
+            return [IsAuthenticated(), RequirePermission()]
+        if self.action == "delete_material":
+            self.permission_code = "inventory.delete"
+            return [IsAuthenticated(), RequirePermission()]
+        self.permission_code = "inventory.view"
+        return [IsAuthenticated(), RequirePermission()]
 
     def get_queryset(self):
         qs = super().get_queryset()
@@ -407,8 +412,10 @@ class StockMovementViewSet(mixins.ListModelMixin, mixins.DestroyModelMixin, view
 
     def get_permissions(self):
         if self.action == "destroy":
-            return [IsAuthenticated(), CanOperateInventory()]
-        return [IsAuthenticated(), IsNotCustomerRole()]
+            self.permission_code = "inventory.delete"
+            return [IsAuthenticated(), RequirePermission()]
+        self.permission_code = "inventory.view"
+        return [IsAuthenticated(), RequirePermission()]
 
     def get_queryset(self):
         qs = super().get_queryset()

@@ -243,3 +243,35 @@ export function inventoryDeleteApi(id, reason) {
     data: { reason },
   })
 }
+
+export function orderBomListApi(orderId) {
+  return request({ url: `/orders/${orderId}/boms/` })
+}
+
+export function bomDetailApi(bomId) {
+  return request({ url: `/boms/${bomId}/` })
+}
+
+export function bomCreateApi(orderId, payload) {
+  return request({ url: `/orders/${orderId}/boms/`, method: 'POST', data: payload })
+}
+
+export function bomUpdateApi(bomId, payload) {
+  return request({ url: `/boms/${bomId}/`, method: 'PATCH', data: payload })
+}
+
+export function bomDeleteApi(bomId) {
+  return request({ url: `/boms/${bomId}/`, method: 'DELETE' })
+}
+
+export function bomImageUploadApi(bomId, filePath) {
+  return uploadFile({ url: `/boms/${bomId}/images/`, filePath, name: 'file' })
+}
+
+export function bomGenerateDocumentApi(bomId) {
+  return request({ url: `/boms/${bomId}/generate-document/`, method: 'POST' })
+}
+
+export function analyticsEventBatchCreateApi(payload) {
+  return request({ url: '/analytics/events/', method: 'POST', data: payload, skipTracking: true })
+}

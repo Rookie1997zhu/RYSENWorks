@@ -10,7 +10,7 @@ from apps.calendar_events.serializers import (
     HolidaySyncSerializer,
 )
 from apps.calendar_events.sync_service import ensure_years_synced, sync_year
-from apps.common.permissions import IsAdminRole
+from apps.common.permissions import RequirePermission
 from apps.common.response import fail, ok
 
 
@@ -44,7 +44,8 @@ class CalendarHolidayListView(APIView):
 
 
 class CalendarHolidayDetailView(APIView):
-    permission_classes = [IsAuthenticated, IsAdminRole]
+    permission_classes = [IsAuthenticated, RequirePermission]
+    permission_code = "holiday.manage"
 
     def patch(self, request, holiday_id):
         holiday = get_object_or_404(CalendarHoliday, pk=holiday_id)
@@ -68,7 +69,8 @@ class CalendarHolidayDetailView(APIView):
 
 
 class CalendarHolidayCreateView(APIView):
-    permission_classes = [IsAuthenticated, IsAdminRole]
+    permission_classes = [IsAuthenticated, RequirePermission]
+    permission_code = "holiday.manage"
 
     def post(self, request):
         serializer = CalendarHolidayWriteSerializer(data=request.data)
@@ -95,7 +97,8 @@ class CalendarHolidayCreateView(APIView):
 
 
 class CalendarHolidaySyncView(APIView):
-    permission_classes = [IsAuthenticated, IsAdminRole]
+    permission_classes = [IsAuthenticated, RequirePermission]
+    permission_code = "holiday.manage"
 
     def post(self, request):
         serializer = HolidaySyncSerializer(data=request.data)

@@ -85,9 +85,25 @@ def _record_failure() -> None:
         )
 
 
+def configuredGeminiModel(ai_config: dict | None = None):
+    """Console-configured key/model first, .env GEMINI_API_KEY as fallback."""
+    from apps.common.system_settings import aiConfig
+
+    config = ai_config or aiConfig()
+    if not config["api_key"]:
+        raise GeminiNotConfiguredError("Gemini API key not configured")
+    import google.generativeai as genai
+
+    genai.configure(api_key=config["api_key"])
+    return genai.GenerativeModel(config["model"])
+
+
 def translate_html(html: str, target_lang: str, *, user_id: int | None = None) -> str:
-    if not settings.GEMINI_API_KEY:
-        raise GeminiNotConfiguredError("GEMINI_API_KEY not configured")
+    from apps.common.system_settings import aiConfig
+
+    ai_config = aiConfig()
+    if not ai_config["api_key"]:
+        raise GeminiNotConfiguredError("Gemini API key not configured")
 
     if target_lang not in LANG_MAP:
         raise ValueError(f"Unsupported target_lang: {target_lang}")
@@ -107,10 +123,7 @@ def translate_html(html: str, target_lang: str, *, user_id: int | None = None) -
 
     _check_circuit()
 
-    import google.generativeai as genai
-
-    genai.configure(api_key=settings.GEMINI_API_KEY)
-    model = genai.GenerativeModel(settings.GEMINI_MODEL)
+    model = configuredGeminiModel(ai_config)
 
     target_name = LANG_MAP[target_lang]
     prompt = (

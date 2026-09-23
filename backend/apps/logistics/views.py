@@ -1,18 +1,19 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.shortcuts import get_object_or_404
-from rest_framework.permissions import BasePermission, IsAuthenticated
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
 from apps.common.permissions import (
-    STAGE_SHIPPING,
     IsAdminRole,
     IsNotCustomerRole,
-    canUploadOrAdvance,
+    RequirePermission,
 )
+from apps.audit.services import recordAuditChanges
 from apps.common.response import fail, ok
 from apps.logistics.freight import calcAirFreight
-from apps.logistics.models import FreightRate, Shipment
+from apps.logistics.models import CompanyProfile, FreightRate, Shipment
 from apps.logistics.serializers import (
+    CompanyProfileSerializer,
     FreightCalcInputSerializer,
     FreightRateSerializer,
     ShipmentSerializer,
@@ -20,22 +21,9 @@ from apps.logistics.serializers import (
 from apps.orders.models import Order
 
 
-class CanWriteShipping(BasePermission):
-    def has_permission(self, request, view):
-        return bool(
-            request.user
-            and request.user.is_authenticated
-            and canUploadOrAdvance(request.user, STAGE_SHIPPING)
-        )
-
-
 class OrderShipmentListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def get_permissions(self):
-        if self.request.method == "POST":
-            return [IsAuthenticated(), CanWriteShipping()]
-        return [IsAuthenticated(), IsNotCustomerRole()]
+    permission_classes = [IsAuthenticated, RequirePermission]
+    permission_map = {"GET": "shipment.view", "POST": "shipment.create"}
 
     def get(self, request, order_id):
         order = get_object_or_404(Order, pk=order_id)
@@ -68,12 +56,8 @@ class OrderShipmentListCreateView(APIView):
 
 
 class ShipmentDetailView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def get_permissions(self):
-        if self.request.method in ("PATCH", "DELETE"):
-            return [IsAuthenticated(), CanWriteShipping()]
-        return [IsAuthenticated(), IsNotCustomerRole()]
+    permission_classes = [IsAuthenticated, RequirePermission]
+    permission_map = {"GET": "shipment.view", "PATCH": "shipment.edit", "DELETE": "shipment.delete"}
 
     def get(self, request, shipment_id):
         shipment = get_object_or_404(
@@ -112,7 +96,8 @@ class ShipmentDetailView(APIView):
 
 
 class ShipmentCalculateFreightView(APIView):
-    permission_classes = [IsAuthenticated, CanWriteShipping]
+    permission_classes = [IsAuthenticated, RequirePermission]
+    permission_code = "shipment.edit"
 
     def post(self, request, shipment_id):
         shipment = get_object_or_404(
@@ -221,7 +206,8 @@ class ShipmentCalculateFreightView(APIView):
 
 
 class ShipmentGenerateDocumentsView(APIView):
-    permission_classes = [IsAuthenticated, CanWriteShipping]
+    permission_classes = [IsAuthenticated, RequirePermission]
+    permission_code = "shipment.edit"
 
     def post(self, request, shipment_id):
         shipment = get_object_or_404(
@@ -259,6 +245,61 @@ class ShipmentGenerateDocumentsView(APIView):
             message="已加入生成队列",
             request=request,
         )
+
+
+class ConsoleCompanyProfileView(APIView):
+    permission_classes = [IsAuthenticated, IsAdminRole]
+
+    def get(self, request):
+        return ok(CompanyProfileSerializer(CompanyProfile.getSolo()).data, request=request)
+
+    def put(self, request):
+        profile = CompanyProfile.getSolo()
+        before = CompanyProfileSerializer(profile).data
+        serializer = CompanyProfileSerializer(profile, data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        recordAuditChanges(
+            request, profile, before, serializer.data, fields=("name", "address", "contact", "phone")
+        )
+        return ok(serializer.data, message="已保存", request=request)
+
+
+class ConsoleFreightRateListCreateView(APIView):
+    permission_classes = [IsAuthenticated, IsAdminRole]
+
+    def get(self, request):
+        return ok(FreightRateSerializer(FreightRate.objects.all(), many=True).data, request=request)
+
+    def post(self, request):
+        serializer = FreightRateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        rate = serializer.save()
+        recordAuditChanges(request, rate, {}, serializer.data, fields=FREIGHT_AUDIT_FIELDS, action="create")
+        return ok(serializer.data, message="已新增", request=request, status=201)
+
+
+class ConsoleFreightRateDetailView(APIView):
+    permission_classes = [IsAuthenticated, IsAdminRole]
+
+    def patch(self, request, rate_id):
+        rate = get_object_or_404(FreightRate, pk=rate_id)
+        before = FreightRateSerializer(rate).data
+        serializer = FreightRateSerializer(rate, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        recordAuditChanges(request, rate, before, serializer.data, fields=FREIGHT_AUDIT_FIELDS)
+        return ok(serializer.data, message="已保存", request=request)
+
+    def delete(self, request, rate_id):
+        rate = get_object_or_404(FreightRate, pk=rate_id)
+        before = FreightRateSerializer(rate).data
+        recordAuditChanges(request, rate, before, {}, fields=FREIGHT_AUDIT_FIELDS, action="delete")
+        rate.delete()
+        return ok({}, message="已删除", request=request)
+
+
+FREIGHT_AUDIT_FIELDS = ("transport_mode", "payment_type", "weight_from", "weight_to", "amount", "currency")
 
 
 class FreightRateListView(APIView):

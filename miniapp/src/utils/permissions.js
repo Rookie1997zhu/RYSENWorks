@@ -37,6 +37,13 @@ export function isCustomer(user) {
   return user?.role === 'customer'
 }
 
+export function can(user, code) {
+  if (!user || !code) return false
+  if (user.role === 'admin') return true
+  if (user.role === 'customer') return false
+  return Array.isArray(user.permissions) && user.permissions.includes(code)
+}
+
 export function canViewStageFiles(user, stage) {
   if (!user || !stage) return false
   if (user.role === 'admin') return true
@@ -81,9 +88,7 @@ export function canRollback(role, currentStage) {
 }
 
 export function canOperateInventory(user) {
-  const role = user?.role
-  if (role === 'customer') return false
-  return role === 'warehouse' || role === 'admin'
+  return can(user, 'inventory.edit')
 }
 
 export function isAdmin(user) {
@@ -97,7 +102,11 @@ export function canDeleteAttachment(user, attachment) {
 }
 
 export function canManageOrders(user) {
-  return Boolean(user?.role) && user.role !== 'customer'
+  return can(user, 'order.create')
+}
+
+export function canEditOrders(user) {
+  return can(user, 'order.edit')
 }
 
 export function defaultAttachmentStage(currentStage) {

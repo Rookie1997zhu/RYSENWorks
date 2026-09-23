@@ -19,9 +19,44 @@ class User(AbstractUser):
         on_delete=models.PROTECT,
         related_name="portal_users",
     )
+    # Tokens issued (iat) before this moment are rejected: force logout / deactivation.
+    auth_revoked_at = models.DateTimeField(null=True, blank=True)
 
     def __str__(self):
         return f"{self.username}({self.role})"
+
+
+class LoginLog(models.Model):
+    class Method(models.TextChoices):
+        PASSWORD = "password", "账号密码"
+        WECHAT = "wechat", "微信登录"
+        WECHAT_BIND = "wechat_bind", "微信绑定"
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="login_logs",
+    )
+    username = models.CharField(max_length=150, blank=True, default="")
+    method = models.CharField(max_length=20, choices=Method.choices, default=Method.PASSWORD)
+    success = models.BooleanField(default=False)
+    reason = models.CharField(max_length=64, blank=True, default="")
+    ip = models.GenericIPAddressField(null=True, blank=True)
+    user_agent = models.CharField(max_length=255, blank=True, default="")
+    client = models.CharField(max_length=20, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [
+            models.Index(fields=["user", "-created_at"], name="accounts_login_user_time"),
+            models.Index(fields=["success", "-created_at"], name="accounts_login_ok_time"),
+        ]
+
+    def __str__(self):
+        return f"{self.username} {self.method} {'ok' if self.success else self.reason}"
 
 
 class RoleStageFilePermission(models.Model):
@@ -44,6 +79,26 @@ class RoleStageFilePermission(models.Model):
 
     def __str__(self):
         return f"{self.role}:{self.stage}={self.can_view}"
+
+
+class RolePermission(models.Model):
+    """Override of a registry default for one configurable role × permission code."""
+
+    role = models.CharField(max_length=20, choices=User.Role.choices)
+    code = models.CharField(max_length=64)
+    allowed = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["role", "code"], name="uniq_role_permission_code"),
+        ]
+        ordering = ["role", "code"]
+        indexes = [
+            models.Index(fields=["role"], name="accounts_roleperm_role"),
+        ]
+
+    def __str__(self):
+        return f"{self.role}:{self.code}={self.allowed}"
 
 
 class WechatBinding(models.Model):

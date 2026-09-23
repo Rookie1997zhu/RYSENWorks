@@ -1,6 +1,11 @@
 import { createI18n } from 'vue-i18n'
-import zh from './zh-CN'
-import ko from './ko-KR'
+import zhBase from './zh-CN'
+import koBase from './ko-KR'
+import zhConsole from './console.zh-CN'
+import koConsole from './console.ko-KR'
+
+const zh = { ...zhBase, console: zhConsole }
+const ko = { ...koBase, console: koConsole }
 
 const saved = localStorage.getItem('erp_locale')
 const locale = saved === 'ko-KR' || saved === 'zh-CN' ? saved : 'zh-CN'

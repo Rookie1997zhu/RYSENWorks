@@ -63,17 +63,55 @@ const router = createRouter({
           name: 'profile',
           component: () => import('@/views/ProfileView.vue'),
         },
-        {
-          path: 'users',
-          name: 'users',
-          component: () => import('@/views/UsersView.vue'),
-          meta: { admin: true },
-        },
+        { path: 'users', name: 'users', redirect: { name: 'console-users' } },
         {
           path: 'customers',
           name: 'customers',
           component: () => import('@/views/CustomersView.vue'),
           meta: { customersPage: true },
+        },
+      ],
+    },
+    {
+      path: '/console',
+      component: () => import('@/views/console/ConsoleLayout.vue'),
+      meta: { admin: true },
+      children: [
+        { path: '', redirect: { name: 'console-analytics' } },
+        {
+          path: 'analytics',
+          name: 'console-analytics',
+          component: () => import('@/views/console/ConsoleAnalyticsView.vue'),
+        },
+        {
+          path: 'users',
+          name: 'console-users',
+          component: () => import('@/views/UsersView.vue'),
+        },
+        {
+          path: 'login-logs',
+          name: 'console-login-logs',
+          component: () => import('@/views/console/ConsoleLoginLogsView.vue'),
+        },
+        {
+          path: 'audit',
+          name: 'console-audit',
+          component: () => import('@/views/console/ConsoleAuditView.vue'),
+        },
+        {
+          path: 'monitor',
+          name: 'console-monitor',
+          component: () => import('@/views/console/ConsoleMonitorView.vue'),
+        },
+        {
+          path: 'settings',
+          name: 'console-settings',
+          component: () => import('@/views/console/ConsoleSettingsView.vue'),
+        },
+        {
+          path: 'ai-reports',
+          name: 'console-ai-reports',
+          component: () => import('@/views/console/ConsoleAiReportView.vue'),
         },
       ],
     },

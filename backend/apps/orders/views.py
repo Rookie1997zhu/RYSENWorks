@@ -3,7 +3,6 @@ import mimetypes
 import os
 import uuid
 
-from django.conf import settings
 from django.core.files.storage import default_storage
 from django.db import transaction
 from django.db.models import Count, Exists, F, IntegerField, OuterRef, Prefetch, Q, Value
@@ -26,8 +25,8 @@ from apps.common.gemini_translate import (
 from apps.common.gotenberg_convert import is_convertible_filename
 from apps.common.oss_storage import scheduleStorageDeletesAfterCommit
 from apps.common.permissions import (
-    IsAdminRole,
     IsNotCustomerRole,
+    RequirePermission,
     canDeleteAttachment,
     canRollback,
     canUploadOrAdvance,
@@ -36,6 +35,20 @@ from apps.common.permissions import (
 )
 from apps.common.response import fail, ok
 from apps.common.html_sanitize import strip_html_to_text
+from apps.common.system_settings import reminderConfig
+from apps.audit.models import AuditLog
+from apps.audit.services import recordAuditChanges, snapshot
+
+ORDER_AUDIT_FIELDS = (
+    "name",
+    "customer",
+    "end_customer",
+    "product",
+    "quantity",
+    "delivery_date",
+    "start_date",
+)
+MILESTONE_AUDIT_FIELDS = ("kind", "date", "title", "quantity", "is_done")
 from apps.notifications.models import Notification
 from apps.notifications.services import (
     create_mention_notifications,
@@ -168,16 +181,19 @@ class OrderViewSet(viewsets.ModelViewSet):
     LIGHT_CUSTOMER_ACTIONS = {"list", "schedule", "attention", "other_delivery"}
 
     def get_permissions(self):
-        if self.action in ("partial_update", "update", "destroy"):
-            return [IsAuthenticated(), IsAdminRole()]
-        if self.action in (
-            "create",
-            "image_content",
-            "rich_media",
-            "rich_file",
-            "attention",
-            "other_delivery",
-        ):
+        if self.action in ("partial_update", "update"):
+            self.permission_code = "order.edit"
+            return [IsAuthenticated(), RequirePermission()]
+        if self.action == "destroy":
+            self.permission_code = "order.delete"
+            return [IsAuthenticated(), RequirePermission()]
+        if self.action == "create":
+            self.permission_code = "order.create"
+            return [IsAuthenticated(), RequirePermission()]
+        if self.action in ("image_content", "rich_media", "rich_file"):
+            self.permission_code = "order.meta_edit"
+            return [IsAuthenticated(), RequirePermission()]
+        if self.action in ("attention", "other_delivery"):
             return [IsAuthenticated(), IsNotCustomerRole()]
         return [IsAuthenticated()]
 
@@ -289,9 +305,11 @@ class OrderViewSet(viewsets.ModelViewSet):
 
     def partial_update(self, request, *args, **kwargs):
         order = self.get_object()
+        before = snapshot(order, ORDER_AUDIT_FIELDS)
         serializer = self.get_serializer(order, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         order = serializer.save()
+        recordAuditChanges(request, order, before, snapshot(order, ORDER_AUDIT_FIELDS), order=order)
         order = self.get_queryset().get(pk=order.pk)
         return ok(
             OrderSerializer(order, context=self.get_serializer_context()).data,
@@ -301,6 +319,9 @@ class OrderViewSet(viewsets.ModelViewSet):
 
     def destroy(self, request, *args, **kwargs):
         order = self.get_object()
+        recordAuditChanges(
+            request, order, snapshot(order, ORDER_AUDIT_FIELDS), {}, action=AuditLog.Action.DELETE
+        )
         order.delete()
         return ok({}, message="已删除", request=request)
 
@@ -364,14 +385,9 @@ class OrderViewSet(viewsets.ModelViewSet):
                 status=400,
             )
         today = timezone.localdate()
-        ahead = query.validated_data.get(
-            "ahead",
-            int(getattr(settings, "REMINDER_ATTENTION_AHEAD_DAYS", 7)),
-        )
-        overdue = query.validated_data.get(
-            "overdue",
-            int(getattr(settings, "REMINDER_ATTENTION_OVERDUE_DAYS", 30)),
-        )
+        reminder = reminderConfig()
+        ahead = query.validated_data.get("ahead", int(reminder["attention_ahead_days"]))
+        overdue = query.validated_data.get("overdue", int(reminder["attention_overdue_days"]))
         limit = query.validated_data.get("limit", 50)
         base_qs = self.get_queryset()
 
@@ -466,10 +482,7 @@ class OrderViewSet(viewsets.ModelViewSet):
                 status=400,
             )
         today = timezone.localdate()
-        ahead = query.validated_data.get(
-            "ahead",
-            int(getattr(settings, "REMINDER_ATTENTION_AHEAD_DAYS", 7)),
-        )
+        ahead = query.validated_data.get("ahead", int(reminderConfig()["attention_ahead_days"]))
         qs = otherDeliveryQuerySet(today, ahead, base_qs=self.get_queryset())
         page = self.paginate_queryset(qs)
         rows = page if page is not None else list(qs)
@@ -991,7 +1004,8 @@ class StageFolderDetailView(APIView):
 
 
 class StageAttachmentReviewView(APIView):
-    permission_classes = [IsAuthenticated, IsAdminRole]
+    permission_classes = [IsAuthenticated, RequirePermission]
+    permission_code = "attachment.review"
 
     @transaction.atomic
     def post(self, request, order_id, stage, attachment_id):
@@ -1093,6 +1107,12 @@ def _apply_milestone_done_defaults(validated, instance=None):
 
 class OrderMilestoneListCreateView(APIView):
     permission_classes = [IsAuthenticated]
+    permission_map = {"POST": "order.meta_edit"}
+
+    def get_permissions(self):
+        if self.request.method == "POST":
+            return [IsAuthenticated(), RequirePermission()]
+        return [IsAuthenticated()]
 
     def get(self, request, order_id):
         order = getOrderForUser(request.user, order_id)
@@ -1101,8 +1121,6 @@ class OrderMilestoneListCreateView(APIView):
 
     @transaction.atomic
     def post(self, request, order_id):
-        if isCustomerRole(request.user):
-            return fail("AUTH_FORBIDDEN", "无权管理关键日期", request=request, status=403)
         order = getOrderForUser(request.user, order_id)
         serializer = OrderMilestoneWriteSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -1138,7 +1156,8 @@ class OrderMilestoneListCreateView(APIView):
 
 
 class OrderMilestoneDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, RequirePermission]
+    permission_code = "order.meta_edit"
 
     def get_milestone(self, user, order_id, milestone_id):
         order = getOrderForUser(user, order_id)
@@ -1149,25 +1168,39 @@ class OrderMilestoneDetailView(APIView):
 
     @transaction.atomic
     def patch(self, request, order_id, milestone_id):
-        if isCustomerRole(request.user):
-            return fail("AUTH_FORBIDDEN", "无权管理关键日期", request=request, status=403)
         milestone = self.get_milestone(request.user, order_id, milestone_id)
         serializer = OrderMilestoneWriteSerializer(
             data=request.data, instance=milestone, partial=True
         )
         serializer.is_valid(raise_exception=True)
         data = _apply_milestone_done_defaults(dict(serializer.validated_data), milestone)
+        before = snapshot(milestone, MILESTONE_AUDIT_FIELDS)
         for field in ("kind", "date", "title", "quantity", "is_done", "done_at"):
             if field in data:
                 setattr(milestone, field, data[field])
         milestone.save()
+        recordAuditChanges(
+            request,
+            milestone,
+            before,
+            snapshot(milestone, MILESTONE_AUDIT_FIELDS),
+            target_label=milestone.title or milestone.get_kind_display(),
+            order=milestone.order,
+        )
         milestone = OrderMilestone.objects.select_related("created_by").get(pk=milestone.pk)
         return ok(OrderMilestoneSerializer(milestone).data, message="已更新", request=request)
 
     @transaction.atomic
     def delete(self, request, order_id, milestone_id):
-        if isCustomerRole(request.user):
-            return fail("AUTH_FORBIDDEN", "无权管理关键日期", request=request, status=403)
         milestone = self.get_milestone(request.user, order_id, milestone_id)
+        recordAuditChanges(
+            request,
+            milestone,
+            snapshot(milestone, MILESTONE_AUDIT_FIELDS),
+            {},
+            action=AuditLog.Action.DELETE,
+            target_label=milestone.title or milestone.get_kind_display(),
+            order=milestone.order,
+        )
         milestone.delete()
         return ok({}, message="已删除", request=request)

@@ -1,12 +1,26 @@
+import logging
+
 from rest_framework.views import exception_handler
 
 from apps.common.response import fail
+
+logger = logging.getLogger(__name__)
 
 
 def custom_exception_handler(exc, context):
     response = exception_handler(exc, context)
     request = context.get("request")
     if response is None:
+        view = context.get("view")
+        logger.error(
+            "unhandled api exception view=%s path=%s",
+            type(view).__name__ if view else "",
+            getattr(request, "path", ""),
+            exc_info=exc,
+        )
+        django_request = getattr(request, "_request", None)
+        if django_request is not None:
+            django_request.server_error_summary = f"{type(exc).__name__}: {exc}"[:300]
         return fail(
             "INTERNAL_ERROR",
             "服务器内部错误",

@@ -3,7 +3,7 @@
     <div class="section-head">
       <h3>{{ t('shipment.title') }}</h3>
       <div class="head-actions">
-        <el-button v-if="canWrite && !shipment" size="small" type="primary" :loading="saving" @click="createBlank">
+        <el-button v-if="canCreate && !shipment" size="small" type="primary" :loading="saving" @click="createBlank">
           {{ t('shipment.create') }}
         </el-button>
         <el-select
@@ -24,7 +24,7 @@
     </div>
 
     <div v-if="loading" class="muted">{{ t('common.loading') }}</div>
-    <div v-else-if="!shipment" class="muted">{{ t('shipment.empty') }}</div>
+    <EmptyState v-else-if="!shipment" :text="t('shipment.empty')" />
     <template v-else>
       <el-form label-position="top" class="shipment-form" @submit.prevent>
         <div class="form-row">
@@ -189,7 +189,7 @@
           <el-button v-if="canWrite" size="small" @click="addItem">{{ t('shipment.addItem') }}</el-button>
         </div>
 
-        <div class="items-table-wrap">
+        <div ref="itemsTableRef" class="items-table-wrap">
           <el-table :data="form.items" border size="small" class="items-table">
             <el-table-column type="index" width="44" />
             <el-table-column :label="t('shipment.description')" min-width="140">
@@ -313,6 +313,11 @@
         </div>
       </el-form>
     </template>
+    <PasteReviewDialog
+      v-model:visible="pasteDialogVisible"
+      :preview="pastePreview"
+      @confirm="onPasteConfirm"
+    />
   </section>
 </template>
 
@@ -330,6 +335,10 @@ import {
   shipmentUpdateApi,
 } from '@/api'
 import { useAuthStore } from '@/stores/auth'
+import EmptyState from '@/components/EmptyState.vue'
+import PasteReviewDialog from '@/components/PasteReviewDialog.vue'
+import { useTableKeyboardNav } from '@/composables/useTableKeyboardNav'
+import { useTablePaste } from '@/composables/useTablePaste'
 import { registerPoll, unregisterPoll } from '@/utils/pollScheduler'
 
 const props = defineProps({
@@ -340,7 +349,10 @@ const emit = defineEmits(['changed'])
 
 const { t } = useI18n()
 const auth = useAuthStore()
-const canWrite = computed(() => auth.canUploadOrAdvance('shipping'))
+const canCreate = computed(() => auth.can('shipment.create'))
+const canEdit = computed(() => auth.can('shipment.edit'))
+const canDelete = computed(() => auth.can('shipment.delete'))
+const canWrite = computed(() => canEdit.value || canCreate.value)
 
 const loading = ref(false)
 const saving = ref(false)
@@ -687,6 +699,60 @@ function addItem() {
 
 function removeItem(index) {
   form.items.splice(index, 1)
+}
+
+const itemsTableRef = ref(null)
+useTableKeyboardNav({
+  containerRef: itemsTableRef,
+  canWrite,
+  addRow: addItem,
+  removeRow: removeItem,
+  items: computed(() => form.items),
+})
+
+const pasteDialogVisible = ref(false)
+const pastePreview = ref(null)
+const pasteColumns = computed(() => {
+  const cols = [{ key: 'description', label: t('shipment.description'), type: 'text' }]
+  if (form.transport_mode === 'sea') {
+    cols.push(
+      { key: 'name_cn', label: t('shipment.nameCn'), type: 'text' },
+      { key: 'art_no', label: t('shipment.artNo'), type: 'text' },
+    )
+  }
+  cols.push(
+    { key: 'quantity', label: t('shipment.quantity'), type: 'number' },
+    { key: 'qty_per_carton', label: t('shipment.qtyPerCarton'), type: 'number' },
+    { key: 'gross_per_carton', label: t('shipment.grossPerCarton'), type: 'number' },
+  )
+  if (form.transport_mode === 'sea') {
+    cols.push({ key: 'net_per_carton', label: t('shipment.netPerCarton'), type: 'number' })
+  }
+  cols.push(
+    { key: 'length_cm', label: t('shipment.L'), type: 'number' },
+    { key: 'width_cm', label: t('shipment.W'), type: 'number' },
+    { key: 'height_cm', label: t('shipment.H'), type: 'number' },
+    { key: 'unit_price', label: t('shipment.unitPrice'), type: 'number' },
+    { key: 'hs_code', label: t('shipment.hsCode'), type: 'text' },
+  )
+  return cols
+})
+const { applyPaste } = useTablePaste({
+  containerRef: itemsTableRef,
+  canWrite,
+  items: () => form.items,
+  blankItem,
+  recalcRow,
+  columns: pasteColumns,
+  onPreview: (preview) => {
+    pastePreview.value = preview
+    pasteDialogVisible.value = true
+  },
+})
+
+function onPasteConfirm(preview) {
+  applyPaste(preview)
+  pastePreview.value = null
 }
 
 function buildPayload() {

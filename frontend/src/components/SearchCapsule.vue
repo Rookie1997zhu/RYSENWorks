@@ -14,6 +14,7 @@
 
 <script setup>
 import { Search } from '@element-plus/icons-vue'
+import { trackSearch } from '@/utils/tracker'
 
 const props = defineProps({
   modelValue: { type: String, default: '' },
@@ -32,7 +33,9 @@ function onInput(event) {
 }
 
 function submitSearch() {
-  emit('search', (props.modelValue || '').trim())
+  const keyword = (props.modelValue || '').trim()
+  trackSearch(keyword)
+  emit('search', keyword)
 }
 </script>
 
@@ -62,7 +65,7 @@ function submitSearch() {
   outline: none;
   background: transparent;
   font-size: 14px;
-  color: var(--erp-ink, #111827);
+  color: var(--erp-ink, #1f2933);
 }
 .search-input::placeholder {
   color: #9ca3af;
@@ -73,7 +76,7 @@ function submitSearch() {
   padding: 0 12px;
   border: none;
   border-radius: 999px;
-  background: var(--erp-accent, #2563eb);
+  background: var(--erp-accent, #0f766e);
   color: #fff;
   font-size: 13px;
   cursor: pointer;

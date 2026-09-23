@@ -19,7 +19,7 @@
         <router-link v-if="auth.canAccessCustomers" to="/customers">
           {{ auth.isCustomer ? t('nav.myEndCustomers') : t('nav.customers') }}
         </router-link>
-        <router-link v-if="auth.isAdmin" to="/users">{{ t('nav.users') }}</router-link>
+        <router-link v-if="auth.isAdmin" to="/console">{{ t('nav.console') }}</router-link>
       </nav>
 
       <div class="user desktop-user">
@@ -57,7 +57,7 @@
         <router-link v-if="auth.canAccessCustomers" to="/customers" @click="drawerOpen = false">
           {{ auth.isCustomer ? t('nav.myEndCustomers') : t('nav.customers') }}
         </router-link>
-        <router-link v-if="auth.isAdmin" to="/users" @click="drawerOpen = false">{{ t('nav.users') }}</router-link>
+        <router-link v-if="auth.isAdmin" to="/console" @click="drawerOpen = false">{{ t('nav.console') }}</router-link>
       </nav>
       <div class="drawer-user">
         <el-select v-model="lang" size="small" style="width: 100%" @change="onLangChange">
@@ -116,7 +116,16 @@ function logoutFromDrawer() {
   logout()
 }
 
-onMounted(loadUnread)
+async function refreshSession() {
+  try {
+    await auth.fetchMe()
+  } catch {
+    // keep cached user; 401 interceptor handles logout
+  }
+  await loadUnread()
+}
+
+onMounted(refreshSession)
 defineExpose({ loadUnread })
 </script>
 

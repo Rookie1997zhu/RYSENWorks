@@ -136,10 +136,10 @@
             <el-table-column prop="current_stage" sortable="custom" :label="t('order.stage')" width="100">
               <template #default="{ row }">{{ t(`order.stages.${row.current_stage}`) }}</template>
             </el-table-column>
-            <el-table-column v-if="auth.isAdmin" :label="t('common.actions')" width="160" fixed="right">
+            <el-table-column v-if="auth.canEditOrders || auth.canDeleteOrders" :label="t('common.actions')" width="160" fixed="right">
               <template #default="{ row }">
-                <el-button size="small" @click.stop="openEdit(row)">{{ t('order.edit') }}</el-button>
-                <el-button size="small" type="danger" @click.stop="removeOrder(row)">{{ t('order.delete') }}</el-button>
+                <el-button v-if="auth.canEditOrders" size="small" @click.stop="openEdit(row)">{{ t('order.edit') }}</el-button>
+                <el-button v-if="auth.canDeleteOrders" size="small" type="danger" @click.stop="removeOrder(row)">{{ t('order.delete') }}</el-button>
               </template>
             </el-table-column>
           </el-table>
@@ -189,9 +189,9 @@
                   <span>·</span>
                   <span>{{ t(`order.stages.${row.current_stage}`) }}</span>
                 </p>
-                <div v-if="auth.isAdmin" class="cover-actions">
-                  <el-button size="small" @click.stop="openEdit(row)">{{ t('order.edit') }}</el-button>
-                  <el-button size="small" type="danger" @click.stop="removeOrder(row)">{{ t('order.delete') }}</el-button>
+                <div v-if="auth.canEditOrders || auth.canDeleteOrders" class="cover-actions">
+                  <el-button v-if="auth.canEditOrders" size="small" @click.stop="openEdit(row)">{{ t('order.edit') }}</el-button>
+                  <el-button v-if="auth.canDeleteOrders" size="small" type="danger" @click.stop="removeOrder(row)">{{ t('order.delete') }}</el-button>
                 </div>
               </div>
             </article>

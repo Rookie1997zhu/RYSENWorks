@@ -11,7 +11,8 @@ from apps.catalog.serializers import (
     ProductSerializer,
 )
 from apps.common.pagination import StandardPagination
-from apps.common.permissions import IsAdminRole, IsNotCustomerRole, isCustomerRole
+from apps.common.permission_registry import userHasPermission
+from apps.common.permissions import IsAdminRole, IsNotCustomerRole, RequirePermission, isCustomerRole
 from apps.common.response import fail, ok
 
 
@@ -22,10 +23,12 @@ class CustomerViewSet(viewsets.ModelViewSet):
     pagination_class = StandardPagination
 
     def get_permissions(self):
-        if self.action in ("create", "destroy"):
-            return [IsAuthenticated(), IsAdminRole()]
-        if self.action in ("update", "partial_update"):
-            return [IsAuthenticated()]
+        if self.action == "create":
+            self.permission_code = "customer.create"
+            return [IsAuthenticated(), RequirePermission()]
+        if self.action == "destroy":
+            self.permission_code = "customer.delete"
+            return [IsAuthenticated(), RequirePermission()]
         return [IsAuthenticated()]
 
     def get_queryset(self):
@@ -42,16 +45,9 @@ class CustomerViewSet(viewsets.ModelViewSet):
                 Q(name__icontains=search)
                 | Q(name_ko__icontains=search)
                 | Q(name_en__icontains=search)
-                | Q(address__icontains=search)
-                | Q(address_en__icontains=search)
-                | Q(address_ko__icontains=search)
                 | Q(contact__icontains=search)
                 | Q(phone__icontains=search)
-                | Q(end_customers__name__icontains=search)
-                | Q(end_customers__name_en__icontains=search)
-                | Q(end_customers__name_ko__icontains=search)
-                | Q(end_customers__contact__icontains=search)
-            ).distinct()
+            )
         return qs
 
     def list(self, request, *args, **kwargs):
@@ -100,7 +96,7 @@ class CustomerViewSet(viewsets.ModelViewSet):
                 request=request,
             )
 
-        if getattr(user, "role", None) != "admin":
+        if not userHasPermission(user, "customer.edit"):
             return fail(
                 "PERMISSION_DENIED",
                 "无权限修改客户",

@@ -13,6 +13,13 @@ const ROLE_STAGES = {
 
 const ALL_STAGES = ['order', 'purchase', 'warehouse', 'production', 'shipping']
 
+function userCan(user, code) {
+  if (!user || !code) return false
+  if (user.role === 'admin') return true
+  if (user.role === 'customer') return false
+  return (user.permissions || []).includes(code)
+}
+
 export const useAuthStore = defineStore('auth', {
   state: () => ({
     accessToken: localStorage.getItem(ACCESS_KEY) || '',
@@ -26,10 +33,21 @@ export const useAuthStore = defineStore('auth', {
     isWarehouseRole: (s) => s.user?.role === 'warehouse',
     isProduction: (s) => s.user?.role === 'production',
     isCustomer: (s) => s.user?.role === 'customer',
-    canAccessCustomers: (s) => s.user?.role === 'admin' || s.user?.role === 'customer',
-    canOperateInventory: (s) => ['warehouse', 'admin'].includes(s.user?.role),
-    canViewInventory: (s) => Boolean(s.user?.role) && s.user?.role !== 'customer',
-    canManageOrders: (s) => Boolean(s.user?.role) && s.user?.role !== 'customer',
+    can: (s) => (code) => userCan(s.user, code),
+    canAccessCustomers: (s) => {
+      if (!s.user) return false
+      if (s.user.role === 'customer' || s.user.role === 'admin') return true
+      return userCan(s.user, 'customer.view')
+    },
+    canOperateInventory: (s) => userCan(s.user, 'inventory.edit'),
+    canDeleteInventory: (s) => userCan(s.user, 'inventory.delete'),
+    canViewInventory: (s) => userCan(s.user, 'inventory.view'),
+    canManageOrders: (s) => userCan(s.user, 'order.create'),
+    canEditOrders: (s) => userCan(s.user, 'order.edit'),
+    canDeleteOrders: (s) => userCan(s.user, 'order.delete'),
+    canEditOrderMeta: (s) => userCan(s.user, 'order.meta_edit'),
+    canReviewAttachment: (s) => userCan(s.user, 'attachment.review'),
+    canManageHolidays: (s) => userCan(s.user, 'holiday.manage'),
     /** 客户工作台允许的导航名（与路由 name 对齐） */
     customerNavNames: () => ['orders', 'order-detail', 'schedule', 'notifications', 'help', 'profile', 'customers'],
     fileViewStages: (s) => s.user?.file_view_stages || {},

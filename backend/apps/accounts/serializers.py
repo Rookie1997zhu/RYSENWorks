@@ -1,8 +1,12 @@
 from django.contrib.auth import get_user_model
 from rest_framework import serializers
-from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
+from rest_framework_simplejwt.exceptions import TokenError
+from rest_framework_simplejwt.serializers import TokenObtainPairSerializer, TokenRefreshSerializer
+from rest_framework_simplejwt.settings import api_settings
 
-from apps.accounts.models import WechatBinding
+from apps.accounts.authentication import isTokenRevoked
+from apps.accounts.models import LoginLog, WechatBinding
+from apps.common.permission_registry import rolePermissionCodes
 from apps.common.permissions import getRoleStageFilePermissionMap
 
 User = get_user_model()
@@ -12,6 +16,7 @@ class UserSerializer(serializers.ModelSerializer):
     wechat_bound = serializers.SerializerMethodField()
     customer_name = serializers.CharField(source="customer.name", read_only=True, default="")
     file_view_stages = serializers.SerializerMethodField()
+    permissions = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -27,14 +32,18 @@ class UserSerializer(serializers.ModelSerializer):
             "customer_name",
             "wechat_bound",
             "file_view_stages",
+            "permissions",
         )
-        read_only_fields = ("id", "customer_name", "wechat_bound", "file_view_stages")
+        read_only_fields = ("id", "customer_name", "wechat_bound", "file_view_stages", "permissions")
 
     def get_wechat_bound(self, obj):
         return WechatBinding.objects.filter(user_id=obj.pk).exists()
 
     def get_file_view_stages(self, obj):
         return getRoleStageFilePermissionMap(obj.role)
+
+    def get_permissions(self, obj):
+        return rolePermissionCodes(obj.role)
 
 
 def _validateCustomerBinding(role, customer):
@@ -130,6 +139,34 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
         data = super().validate(attrs)
         data["user"] = UserSerializer(self.user).data
         return data
+
+
+class RevocableTokenRefreshSerializer(TokenRefreshSerializer):
+    """Refresh tokens issued before auth_revoked_at are rejected even if never blacklisted
+    (e.g. issued before the blacklist app was installed)."""
+
+    def validate(self, attrs):
+        refresh = self.token_class(attrs["refresh"])
+        user_id = refresh.payload.get(api_settings.USER_ID_CLAIM)
+        user = User.objects.filter(**{api_settings.USER_ID_FIELD: user_id}).first() if user_id else None
+        if user is not None and isTokenRevoked(user, refresh):
+            raise TokenError("登录已失效，请重新登录")
+        return super().validate(attrs)
+
+
+class LoginLogSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = LoginLog
+        fields = ("id", "user", "username", "method", "success", "reason", "ip", "user_agent", "client", "created_at")
+        read_only_fields = fields
+
+
+class LoginLogQuerySerializer(serializers.Serializer):
+    search = serializers.CharField(required=False, allow_blank=True, default="")
+    success = serializers.BooleanField(required=False, allow_null=True, default=None)
+    method = serializers.ChoiceField(choices=LoginLog.Method.choices, required=False, allow_blank=True, default="")
+    user = serializers.IntegerField(required=False, allow_null=True, default=None)
+    days = serializers.IntegerField(required=False, default=30, min_value=1, max_value=365)
 
 
 class WechatLoginSerializer(serializers.Serializer):

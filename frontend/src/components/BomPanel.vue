@@ -3,11 +3,11 @@
     <div class="section-head">
       <h3>{{ t('bom.title') }}</h3>
       <div class="head-actions">
-        <el-button v-if="canWrite" size="small" type="primary" @click="openDialog">
+        <el-button v-if="canCreate" size="small" type="primary" @click="openDialog">
           {{ t('bom.open') }}
         </el-button>
         <el-upload
-          v-if="canWrite"
+          v-if="canEdit"
           :show-file-list="false"
           accept=".xlsx,.xls,.csv"
           :disabled="importing"
@@ -32,7 +32,7 @@
       </div>
     </div>
     <div v-if="loading" class="muted">{{ t('common.loading') }}</div>
-    <div v-else-if="!bom" class="muted">{{ t('bom.empty') }}</div>
+    <EmptyState v-else-if="!bom" :text="t('bom.empty')" />
     <div v-else class="bom-summary-line muted">
       {{ bom.title }} · {{ statusLabel(bom.status) }} · {{ genLabel(bom.generation_status) }}
     </div>
@@ -81,7 +81,7 @@
         </div>
       </div>
       <div v-if="documentsLoading" class="muted">{{ t('common.loading') }}</div>
-      <div v-else-if="!activeDocument" class="muted">{{ t('bom.documentEmpty') }}</div>
+      <EmptyState v-else-if="!activeDocument" :text="t('bom.documentEmpty')" />
       <div v-else class="bom-document-body">
         <p class="bom-document-name">{{ activeDocument.original_name }}</p>
         <p
@@ -190,6 +190,7 @@
           </div>
         </div>
 
+        <div ref="itemsTableRef" class="items-table-host">
         <el-table :data="form.items" border size="small" class="items-table" max-height="420">
           <el-table-column :label="t('bom.seqNo')" width="64">
             <template #default="{ row }">
@@ -357,6 +358,7 @@
             </template>
           </el-table-column>
         </el-table>
+        </div>
 
         <h4 class="sub-title">{{ t('bom.summary') }}</h4>
         <div class="summary-grid">
@@ -388,6 +390,11 @@
     </el-dialog>
 
     <StockItemPicker v-model="pickerVisible" @confirm="onPickStock" />
+    <PasteReviewDialog
+      v-model:visible="pasteDialogVisible"
+      :preview="pastePreview"
+      @confirm="onPasteConfirm"
+    />
   </section>
 </template>
 
@@ -396,6 +403,10 @@ import { computed, defineAsyncComponent, onBeforeUnmount, reactive, ref, watch }
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import StockItemPicker from '@/components/StockItemPicker.vue'
+import EmptyState from '@/components/EmptyState.vue'
+import PasteReviewDialog from '@/components/PasteReviewDialog.vue'
+import { useTableKeyboardNav } from '@/composables/useTableKeyboardNav'
+import { useTablePaste } from '@/composables/useTablePaste'
 import {
   bomCreateApi,
   bomDocumentDeleteApi,
@@ -420,7 +431,10 @@ const emit = defineEmits(['changed'])
 
 const { t } = useI18n()
 const auth = useAuthStore()
-const canWrite = computed(() => auth.canUploadOrAdvance('purchase'))
+const canCreate = computed(() => auth.can('bom.create'))
+const canEdit = computed(() => auth.can('bom.edit'))
+const canDelete = computed(() => auth.can('bom.delete'))
+const canWrite = computed(() => canEdit.value || canCreate.value)
 
 const loading = ref(false)
 const saving = ref(false)
@@ -886,6 +900,50 @@ function addGroupRow() {
 
 function removeRow(index) {
   form.items.splice(index, 1)
+}
+
+const itemsTableRef = ref(null)
+useTableKeyboardNav({
+  containerRef: itemsTableRef,
+  canWrite,
+  addRow: addItemRow,
+  removeRow,
+  items: computed(() => form.items),
+})
+
+const pasteDialogVisible = ref(false)
+const pastePreview = ref(null)
+const pasteColumns = computed(() => [
+  { key: 'seq_no', label: t('bom.seqNo'), type: 'text' },
+  { key: 'part_name', label: t('bom.partName'), type: 'text' },
+  { key: 'description', label: t('bom.description'), type: 'text' },
+  { key: 'material_note', label: t('bom.materialNote'), type: 'text' },
+  { key: 'ref_no', label: t('bom.refNo'), type: 'text' },
+  { key: 'quantity', label: t('bom.quantity'), type: 'number' },
+  { key: 'unit_price', label: t('bom.unitPrice'), type: 'number' },
+  { key: 'content_note', label: t('bom.contentNote'), type: 'text' },
+  { key: 'vendor_name', label: t('bom.vendorName'), type: 'text' },
+  { key: 'vendor_contact', label: t('bom.vendorContact'), type: 'text' },
+  { key: 'vendor_phone', label: t('bom.vendorPhone'), type: 'text' },
+  { key: 'remark', label: t('bom.remark'), type: 'text' },
+])
+const { applyPaste } = useTablePaste({
+  containerRef: itemsTableRef,
+  canWrite,
+  items: () => form.items,
+  blankItem,
+  recalcRow,
+  columns: pasteColumns,
+  skipRow: (row) => row?.row_type === 'group',
+  onPreview: (preview) => {
+    pastePreview.value = preview
+    pasteDialogVisible.value = true
+  },
+})
+
+function onPasteConfirm(preview) {
+  applyPaste(preview)
+  pastePreview.value = null
 }
 
 function moveRow(index, delta) {

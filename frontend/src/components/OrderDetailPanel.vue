@@ -53,7 +53,7 @@
         <div class="milestones-header">
           <h3 class="milestones-title">{{ t('order.milestones.title') }}</h3>
           <el-button
-            v-if="!auth.isCustomer"
+            v-if="auth.canEditOrderMeta"
             size="small"
             type="primary"
             plain
@@ -94,7 +94,7 @@
                 {{ t('order.milestones.overdue') }}
               </span>
             </div>
-            <div v-if="!auth.isCustomer" class="milestone-actions">
+            <div v-if="auth.canEditOrderMeta" class="milestone-actions">
               <el-button
                 v-if="!m.is_done"
                 size="small"
@@ -195,9 +195,9 @@
         :order-id="order.id"
         :stage="activeStage"
         :image-html="order.image_html || ''"
-        :can-review="auth.isAdmin && needsReview"
+        :can-review="auth.canReviewAttachment && needsReview"
         :can-view-files="auth.canViewStageFiles(activeStage)"
-        :can-edit-image="!auth.isCustomer"
+        :can-edit-image="auth.canEditOrderMeta"
         @changed="emit('changed')"
         @image-updated="onImageUpdated"
       />

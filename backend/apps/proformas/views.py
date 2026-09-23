@@ -2,17 +2,14 @@ from django.core.files.base import ContentFile
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 from rest_framework.parsers import FormParser, MultiPartParser
-from rest_framework.permissions import BasePermission, IsAuthenticated
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
+from apps.audit.models import AuditLog
+from apps.audit.services import recordAuditChanges, snapshot, snapshotRows
 from apps.boms.serializers import compressUploadedImage
 from apps.common.oss_storage import scheduleStorageDeletesAfterCommit
-from apps.common.permissions import (
-    STAGE_ORDER,
-    IsNotCustomerRole,
-    canUploadOrAdvance,
-    isCustomerRole,
-)
+from apps.common.permissions import RequirePermission
 from apps.common.response import fail, ok
 from apps.orders.access import getOrderForUser
 from apps.orders.models import Order, StageAttachment
@@ -22,22 +19,9 @@ from apps.proformas.serializers import ProformaInvoiceSerializer
 from apps.proformas.tasks import enqueue_proforma_document_generation
 
 
-class CanWriteOrderStage(BasePermission):
-    def has_permission(self, request, view):
-        return bool(
-            request.user
-            and request.user.is_authenticated
-            and canUploadOrAdvance(request.user, STAGE_ORDER)
-        )
-
-
 class OrderProformaListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def get_permissions(self):
-        if self.request.method == "POST":
-            return [IsAuthenticated(), CanWriteOrderStage()]
-        return [IsAuthenticated(), IsNotCustomerRole()]
+    permission_classes = [IsAuthenticated, RequirePermission]
+    permission_map = {"GET": "pi.view", "POST": "pi.create"}
 
     def get(self, request, order_id):
         order = getOrderForUser(request.user, order_id)
@@ -77,13 +61,19 @@ class OrderProformaListCreateView(APIView):
         )
 
 
-class ProformaDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+PROFORMA_AUDIT_FIELDS = ("pi_no", "issue_date", "customer_name", "payment_terms", "status")
+PROFORMA_ITEM_AUDIT_FIELDS = ("model_name", "quantity", "unit_price", "real_price")
 
-    def get_permissions(self):
-        if self.request.method in ("PATCH", "DELETE"):
-            return [IsAuthenticated(), CanWriteOrderStage()]
-        return [IsAuthenticated(), IsNotCustomerRole()]
+
+def _proformaAuditSnapshot(proforma):
+    values = snapshot(proforma, PROFORMA_AUDIT_FIELDS)
+    values.update(snapshotRows(proforma.items.all(), "line_no", PROFORMA_ITEM_AUDIT_FIELDS, "items"))
+    return values
+
+
+class ProformaDetailView(APIView):
+    permission_classes = [IsAuthenticated, RequirePermission]
+    permission_map = {"GET": "pi.view", "PATCH": "pi.edit", "DELETE": "pi.delete"}
 
     def _getProforma(self, request, proforma_id):
         proforma = get_object_or_404(
@@ -104,6 +94,7 @@ class ProformaDetailView(APIView):
 
     def patch(self, request, proforma_id):
         proforma = self._getProforma(request, proforma_id)
+        before = _proformaAuditSnapshot(proforma)
         ser = ProformaInvoiceSerializer(
             proforma,
             data=request.data,
@@ -120,6 +111,14 @@ class ProformaDetailView(APIView):
             )
         proforma = ser.save()
         proforma = self._getProforma(request, proforma.id)
+        recordAuditChanges(
+            request,
+            proforma,
+            before,
+            _proformaAuditSnapshot(proforma),
+            target_label=proforma.pi_no,
+            order=proforma.order,
+        )
         return ok(
             ProformaInvoiceSerializer(proforma, context={"request": request}).data,
             message="已更新",
@@ -128,12 +127,22 @@ class ProformaDetailView(APIView):
 
     def delete(self, request, proforma_id):
         proforma = self._getProforma(request, proforma_id)
+        recordAuditChanges(
+            request,
+            proforma,
+            _proformaAuditSnapshot(proforma),
+            {},
+            action=AuditLog.Action.DELETE,
+            target_label=proforma.pi_no,
+            order=proforma.order,
+        )
         proforma.delete()
         return ok({}, message="已删除", request=request)
 
 
 class ProformaGenerateDocumentView(APIView):
-    permission_classes = [IsAuthenticated, CanWriteOrderStage]
+    permission_classes = [IsAuthenticated, RequirePermission]
+    permission_code = "pi.edit"
 
     def post(self, request, proforma_id):
         proforma = get_object_or_404(
@@ -172,7 +181,8 @@ class ProformaGenerateDocumentView(APIView):
 
 
 class ProformaImageUploadView(APIView):
-    permission_classes = [IsAuthenticated, CanWriteOrderStage]
+    permission_classes = [IsAuthenticated, RequirePermission]
+    permission_code = "pi.edit"
     parser_classes = [MultiPartParser, FormParser]
 
     def post(self, request, proforma_id):
@@ -226,7 +236,8 @@ class ProformaImageUploadView(APIView):
 
 
 class ProformaDocumentListView(APIView):
-    permission_classes = [IsAuthenticated, IsNotCustomerRole]
+    permission_classes = [IsAuthenticated, RequirePermission]
+    permission_code = "pi.view"
 
     def get(self, request, order_id):
         order = getOrderForUser(request.user, order_id)
@@ -244,13 +255,10 @@ class ProformaDocumentListView(APIView):
 
 
 class ProformaDocumentDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, RequirePermission]
+    permission_code = "pi.delete"
 
     def delete(self, request, attachment_id):
-        if isCustomerRole(request.user):
-            return fail("AUTH_FORBIDDEN", "无权删除 PI 文件", request=request, status=403)
-        if not canUploadOrAdvance(request.user, STAGE_ORDER):
-            return fail("AUTH_FORBIDDEN", "无权删除 PI 文件", request=request, status=403)
         attachment = get_object_or_404(StageAttachment, pk=attachment_id)
         if attachment.display_zone != StageAttachment.DisplayZone.PROFORMA:
             return fail("NOT_FOUND", "资源不存在", request=request, status=404)

@@ -1,19 +1,27 @@
+from datetime import timedelta
+
 from django.contrib.auth import authenticate, get_user_model
 from django.db.models import Q
+from django.utils import timezone
 from rest_framework import viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import AuthenticationFailed, ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.views import APIView
+from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
-from apps.accounts.models import RoleStageFilePermission, WechatBinding
+from apps.accounts.models import LoginLog, RoleStageFilePermission, WechatBinding
 from apps.accounts.permission_serializers import (
     RoleStageFilePermissionMatrixSerializer,
     buildPermissionMatrixPayload,
 )
 from apps.accounts.serializers import (
     CustomTokenObtainPairSerializer,
+    LoginLogQuerySerializer,
+    LoginLogSerializer,
     ResetPasswordSerializer,
+    RevocableTokenRefreshSerializer,
     UserCreateSerializer,
     UserSerializer,
     UserUpdateSerializer,
@@ -26,12 +34,24 @@ from apps.accounts.wechat import (
     create_bind_ticket,
     exchange_code_for_session,
 )
+from apps.accounts.security import recordLogin, revokeUserTokens
+from apps.audit.models import AuditLog
+from apps.audit.services import diffValues, recordAudit, recordAuditChanges, snapshot
 from apps.common.pagination import StandardPagination
 from apps.common.permissions import IsAdminRole, isCustomerRole
 from apps.common.response import fail, ok
 from apps.orders.serializers import user_display_name
 
 User = get_user_model()
+
+USER_AUDIT_FIELDS = ("username", "first_name", "role", "email", "is_active", "customer")
+
+
+def _permissionMatrixSnapshot():
+    return {
+        f"{row.role}.{row.stage}": row.can_view
+        for row in RoleStageFilePermission.objects.all()
+    }
 
 
 def issue_auth_payload(user):
@@ -43,17 +63,44 @@ def issue_auth_payload(user):
     }
 
 
+def _loginFailureReason(username):
+    user = User.objects.filter(username=username).only("is_active").first() if username else None
+    if user is not None and not user.is_active:
+        return "AUTH_USER_DISABLED"
+    return "AUTH_INVALID_CREDENTIALS"
+
+
 class LoginView(TokenObtainPairView):
     serializer_class = CustomTokenObtainPairSerializer
 
     def post(self, request, *args, **kwargs):
-        response = super().post(request, *args, **kwargs)
-        if response.status_code == 200:
-            return ok(response.data, message="登录成功", request=request)
-        return response
+        username = str(request.data.get("username") or "").strip()[:150]
+        serializer = self.get_serializer(data=request.data)
+        try:
+            serializer.is_valid(raise_exception=True)
+        except TokenError as exc:
+            raise InvalidToken(exc.args[0]) from exc
+        except AuthenticationFailed:
+            recordLogin(
+                request,
+                method=LoginLog.Method.PASSWORD,
+                success=False,
+                username=username,
+                reason=_loginFailureReason(username),
+            )
+            raise
+        except ValidationError:
+            recordLogin(
+                request, method=LoginLog.Method.PASSWORD, success=False, username=username, reason="VALIDATION_ERROR"
+            )
+            raise
+        recordLogin(request, method=LoginLog.Method.PASSWORD, success=True, user=serializer.user)
+        return ok(serializer.validated_data, message="登录成功", request=request)
 
 
 class RefreshView(TokenRefreshView):
+    serializer_class = RevocableTokenRefreshSerializer
+
     def post(self, request, *args, **kwargs):
         response = super().post(request, *args, **kwargs)
         if response.status_code == 200:
@@ -88,9 +135,21 @@ class WechatLoginView(APIView):
         if binding:
             user = binding.user
             if not user.is_active:
+                recordLogin(
+                    request,
+                    method=LoginLog.Method.WECHAT,
+                    success=False,
+                    user=user,
+                    reason="AUTH_USER_DISABLED",
+                    client="miniapp",
+                )
                 return fail("AUTH_USER_DISABLED", "账号已停用", request=request, status=403)
+            recordLogin(request, method=LoginLog.Method.WECHAT, success=True, user=user, client="miniapp")
             return ok(issue_auth_payload(user), message="登录成功", request=request)
 
+        recordLogin(
+            request, method=LoginLog.Method.WECHAT, success=False, reason="WECHAT_NOT_BOUND", client="miniapp"
+        )
         bind_ticket = create_bind_ticket(openid, unionid)
         return fail(
             "WECHAT_NOT_BOUND",
@@ -123,6 +182,14 @@ class WechatBindView(APIView):
 
         user = authenticate(request, username=username, password=password)
         if user is None:
+            recordLogin(
+                request,
+                method=LoginLog.Method.WECHAT_BIND,
+                success=False,
+                username=username,
+                reason=_loginFailureReason(username),
+                client="miniapp",
+            )
             return fail("AUTH_INVALID_CREDENTIALS", "用户名或密码错误", request=request, status=400)
         if not user.is_active:
             return fail("AUTH_USER_DISABLED", "账号已停用", request=request, status=403)
@@ -131,6 +198,7 @@ class WechatBindView(APIView):
             return fail("WECHAT_ALREADY_BOUND", "该账号已绑定其他微信", request=request, status=409)
 
         WechatBinding.objects.create(user=user, openid=openid, unionid=unionid or "")
+        recordLogin(request, method=LoginLog.Method.WECHAT_BIND, success=True, user=user, client="miniapp")
         return ok(issue_auth_payload(user), message="绑定成功", request=request)
 
 
@@ -172,6 +240,9 @@ class UserViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
+        recordAuditChanges(
+            request, user, {}, snapshot(user, USER_AUDIT_FIELDS), action=AuditLog.Action.CREATE, target_label=user.username
+        )
         return ok(UserSerializer(user).data, message="账号已创建", request=request, status=201)
 
     def partial_update(self, request, *args, **kwargs):
@@ -189,10 +260,30 @@ class UserViewSet(viewsets.ModelViewSet):
                     request=request,
                     status=400,
                 )
+        was_active = instance.is_active
+        before = snapshot(instance, USER_AUDIT_FIELDS)
         serializer = self.get_serializer(instance, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
+        if was_active and not user.is_active:
+            revokeUserTokens(user)
+        recordAuditChanges(request, user, before, snapshot(user, USER_AUDIT_FIELDS), target_label=user.username)
         return ok(UserSerializer(user).data, message="更新成功", request=request)
+
+    @action(detail=True, methods=["post"], url_path="force-logout")
+    def force_logout(self, request, pk=None):
+        user = self.get_object()
+        if user.pk == request.user.pk:
+            return fail("USER_FORCE_LOGOUT_SELF", "不能强制下线自己", request=request, status=400)
+        revoked = revokeUserTokens(user)
+        recordAudit(
+            request,
+            target_type="user",
+            target_id=user.pk,
+            action=AuditLog.Action.FORCE_LOGOUT,
+            target_label=user.username,
+        )
+        return ok({"revoked_refresh_tokens": revoked}, message="已强制下线", request=request)
 
     @action(detail=True, methods=["post"], url_path="reset-password")
     def reset_password(self, request, pk=None):
@@ -201,6 +292,13 @@ class UserViewSet(viewsets.ModelViewSet):
         serializer.is_valid(raise_exception=True)
         user.set_password(serializer.validated_data["password"])
         user.save(update_fields=["password"])
+        recordAudit(
+            request,
+            target_type="user",
+            target_id=user.pk,
+            action=AuditLog.Action.RESET_PASSWORD,
+            target_label=user.username,
+        )
         return ok({}, message="密码已重置", request=request)
 
 
@@ -214,13 +312,46 @@ class RoleStageFilePermissionView(APIView):
         serializer = RoleStageFilePermissionMatrixSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         items = serializer.validated_data["items"]
+        before = _permissionMatrixSnapshot()
         for item in items:
             RoleStageFilePermission.objects.update_or_create(
                 role=item["role"],
                 stage=item["stage"],
                 defaults={"can_view": item["can_view"]},
             )
+        changes = diffValues(before, _permissionMatrixSnapshot())
+        if changes:
+            recordAudit(
+                request,
+                target_type="stage_file_permission",
+                target_id="matrix",
+                changes=changes,
+                target_label="阶段文件查看权限",
+            )
         return ok({"items": buildPermissionMatrixPayload()}, message="权限已更新", request=request)
+
+
+class LoginLogListView(APIView):
+    permission_classes = [IsAuthenticated, IsAdminRole]
+
+    def get(self, request):
+        query = LoginLogQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        params = query.validated_data
+        since = timezone.now() - timedelta(days=params["days"])
+        qs = LoginLog.objects.filter(created_at__gte=since)
+        if params["success"] is not None:
+            qs = qs.filter(success=params["success"])
+        if params["method"]:
+            qs = qs.filter(method=params["method"])
+        if params["user"]:
+            qs = qs.filter(user_id=params["user"])
+        keyword = params["search"].strip()
+        if keyword:
+            qs = qs.filter(Q(username__icontains=keyword) | Q(ip__startswith=keyword))
+        paginator = StandardPagination()
+        page = paginator.paginate_queryset(qs, request, view=self)
+        return paginator.get_paginated_response(LoginLogSerializer(page, many=True).data)
 
 
 class MentionableUsersView(APIView):

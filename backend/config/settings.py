@@ -1,6 +1,7 @@
 import os
 from datetime import timedelta
 from pathlib import Path
+from urllib.parse import quote
 
 from dotenv import load_dotenv
 
@@ -22,6 +23,7 @@ INSTALLED_APPS = [
     "corsheaders",
     "rest_framework",
     "rest_framework_simplejwt",
+    "rest_framework_simplejwt.token_blacklist",
     "django_rq",
     "apps.common",
     "apps.accounts",
@@ -33,6 +35,9 @@ INSTALLED_APPS = [
     "apps.proformas",
     "apps.notifications",
     "apps.calendar_events",
+    "apps.analytics",
+    "apps.audit",
+    "apps.console",
 ]
 
 MIDDLEWARE = [
@@ -45,6 +50,7 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "apps.common.middleware.RequestIdMiddleware",
+    "apps.analytics.middleware.ServerRequestMonitorMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -95,11 +101,15 @@ CACHES = {
 
 REDIS_HOST = os.getenv("REDIS_HOST")
 REDIS_PORT = int(os.getenv("REDIS_PORT", "6379"))
+REDIS_PASSWORD = os.getenv("REDIS_PASSWORD", "")
+# 口令可能含 @ : / 等字符，拼进 URL 前必须转义，否则会被当成 host 分隔符
+REDIS_AUTH_PART = f":{quote(REDIS_PASSWORD, safe='')}@" if REDIS_PASSWORD else ""
+
 if REDIS_HOST:
     CACHES = {
         "default": {
             "BACKEND": "django.core.cache.backends.redis.RedisCache",
-            "LOCATION": f"redis://{REDIS_HOST}:{REDIS_PORT}/1",
+            "LOCATION": f"redis://{REDIS_AUTH_PART}{REDIS_HOST}:{REDIS_PORT}/1",
         }
     }
 
@@ -108,12 +118,14 @@ RQ_QUEUES = {
         "HOST": REDIS_HOST or "localhost",
         "PORT": REDIS_PORT,
         "DB": 2,
+        "PASSWORD": REDIS_PASSWORD,
         "DEFAULT_TIMEOUT": 300,
     },
     "notify": {
         "HOST": REDIS_HOST or "localhost",
         "PORT": REDIS_PORT,
         "DB": 2,
+        "PASSWORD": REDIS_PASSWORD,
         "DEFAULT_TIMEOUT": 120,
     },
 }
@@ -177,7 +189,8 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 USE_X_FORWARDED_HOST = True
 
-CORS_ALLOW_ALL_ORIGINS = DEBUG
+# 独立开关，不跟随 DEBUG：临时开 DEBUG 排障时不应顺带放开跨域白名单
+CORS_ALLOW_ALL_ORIGINS = os.getenv("CORS_ALLOW_ALL_ORIGINS", "0") == "1"
 CORS_ALLOWED_ORIGINS = [
     o.strip()
     for o in os.getenv("CORS_ALLOWED_ORIGINS", "http://localhost:3000,http://localhost").split(",")
@@ -186,13 +199,19 @@ CORS_ALLOWED_ORIGINS = [
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": (
-        "rest_framework_simplejwt.authentication.JWTAuthentication",
+        "apps.accounts.authentication.RevocableJWTAuthentication",
     ),
     "DEFAULT_PERMISSION_CLASSES": ("rest_framework.permissions.IsAuthenticated",),
     "DEFAULT_PAGINATION_CLASS": "apps.common.pagination.StandardPagination",
     "PAGE_SIZE": 20,
     "EXCEPTION_HANDLER": "apps.common.exceptions.custom_exception_handler",
+    "DEFAULT_THROTTLE_RATES": {
+        "analytics_ingest": os.getenv("ANALYTICS_INGEST_RATE", "240/min"),    },
 }
+
+# 行为分析：服务端只记录慢请求与 5xx；原始事件按保留天数清理，看板读每日汇总
+ANALYTICS_SLOW_REQUEST_MS = int(os.getenv("ANALYTICS_SLOW_REQUEST_MS", "1000"))
+ANALYTICS_EVENT_RETENTION_DAYS = int(os.getenv("ANALYTICS_EVENT_RETENTION_DAYS", "180"))
 
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(hours=8),
@@ -218,9 +237,20 @@ GEMINI_TRANSLATE_MAX_CHARS = int(os.getenv("GEMINI_TRANSLATE_MAX_CHARS", "8000")
 GEMINI_TRANSLATE_RATE_LIMIT = int(os.getenv("GEMINI_TRANSLATE_RATE_LIMIT", "10"))
 GEMINI_TRANSLATE_RATE_WINDOW = int(os.getenv("GEMINI_TRANSLATE_RATE_WINDOW", "60"))
 GEMINI_TRANSLATE_CACHE_TTL = int(os.getenv("GEMINI_TRANSLATE_CACHE_TTL", "3600"))
+# 熔断：连续失败达阈值后进入冷却，避免 Gemini 故障时持续拖慢留言接口
+GEMINI_CIRCUIT_FAILURE_THRESHOLD = int(os.getenv("GEMINI_CIRCUIT_FAILURE_THRESHOLD", "3"))
+GEMINI_CIRCUIT_COOLDOWN = int(os.getenv("GEMINI_CIRCUIT_COOLDOWN", "60"))
 
 STAGE_MEDIA_SIGNED_MAX_AGE = int(os.getenv("STAGE_MEDIA_SIGNED_MAX_AGE", "3600"))
 LARGE_PDF_PREVIEW_BYTES = int(os.getenv("LARGE_PDF_PREVIEW_BYTES", str(5 * 1024 * 1024)))
+
+# 文件夹打包下载上限：超出后拒绝请求或截断归档，避免单个请求长时间占用 worker
+FOLDER_ARCHIVE_MAX_FILES = int(os.getenv("FOLDER_ARCHIVE_MAX_FILES", "500"))
+FOLDER_ARCHIVE_MAX_BYTES = int(os.getenv("FOLDER_ARCHIVE_MAX_BYTES", str(500 * 1024 * 1024)))
+
+# OSS 对象存在性缓存：命中为真长期有效；为假时较短，便于新上传对象及时被发现
+OSS_EXISTS_CACHE_TTL = int(os.getenv("OSS_EXISTS_CACHE_TTL", str(7 * 24 * 3600)))
+OSS_EXISTS_MISS_CACHE_TTL = int(os.getenv("OSS_EXISTS_MISS_CACHE_TTL", "3600"))
 
 
 def _parseIntList(raw: str, default: list[int]) -> list[int]:
@@ -251,4 +281,8 @@ LOGGING = {
     "disable_existing_loggers": False,
     "handlers": {"console": {"class": "logging.StreamHandler"}},
     "root": {"handlers": ["console"], "level": "INFO"},
+    "loggers": {
+        # 上传前的重名探测必然产生 NoSuchKey，属正常流程，降到 ERROR 避免刷屏
+        "oss2": {"handlers": ["console"], "level": "ERROR", "propagate": False},
+    },
 }

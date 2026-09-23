@@ -1,6 +1,7 @@
 import axios from 'axios'
 import { useAuthStore } from '@/stores/auth'
 import router from '@/router'
+import { trackApiResult } from '@/utils/tracker'
 
 export const DEFAULT_TIMEOUT = 30000
 /** Large file uploads (stage attachments, rich media, inventory images). */
@@ -16,11 +17,14 @@ http.interceptors.request.use((config) => {
   if (auth.accessToken) {
     config.headers.Authorization = `Bearer ${auth.accessToken}`
   }
+  config.headers['X-Client'] = 'web'
+  config.trackStartedAt = Date.now()
   return config
 })
 
 http.interceptors.response.use(
   (response) => {
+    trackApiResult(response.config, response.status)
     const payload = response.data
     if (payload && typeof payload === 'object' && 'code' in payload) {
       if (payload.code === 'OK') {
@@ -31,6 +35,9 @@ http.interceptors.response.use(
     return payload
   },
   async (error) => {
+    if (!axios.isCancel(error)) {
+      trackApiResult(error.config, error.response?.status || 0)
+    }
     if (error.response?.status === 401) {
       const auth = useAuthStore()
       auth.logout()
