@@ -191,160 +191,37 @@
         </div>
 
         <div ref="itemsTableRef" class="items-table-host">
+        <p v-if="canWrite" class="sheet-hint">{{ t('sheet.hint') }}</p>
         <el-table :data="form.items" border size="small" class="items-table" max-height="420">
-          <el-table-column :label="t('bom.seqNo')" width="64">
-            <template #default="{ row }">
-              <el-input v-model="row.seq_no" size="small" :disabled="!canWrite" />
-            </template>
-          </el-table-column>
-          <el-table-column :label="t('bom.partName')" min-width="120">
-            <template #default="{ row }">
-              <el-input
-                v-model="row.part_name"
-                size="small"
-                :disabled="!canWrite"
-                :class="{ 'is-group': row.row_type === 'group' }"
+          <el-table-column
+            v-for="col in sheetColumns"
+            :key="col.key"
+            :label="col.label"
+            :width="col.width"
+            :min-width="col.minWidth"
+          >
+            <template #default="{ row, $index }">
+              <SheetImageCell
+                v-if="col.type === 'image'"
+                :row="row"
+                :row-index="$index"
+                :column="col"
+                :locked="!canWrite"
+                :group="row.row_type === 'group'"
+                :upload-label="t('bom.uploadImage')"
+                :remove-label="t('bom.removeImage')"
+                :place="(files) => placeImages($index, files)"
+                :clear="() => clearImageTracked(row)"
               />
-            </template>
-          </el-table-column>
-          <el-table-column :label="t('bom.image')" width="110">
-            <template #default="{ row }">
-              <div v-if="row.row_type !== 'group'" class="img-cell">
-                <el-image
-                  v-if="row.image_url"
-                  :src="row.image_url"
-                  fit="cover"
-                  class="row-thumb"
-                  :preview-src-list="[row.image_url]"
-                  preview-teleported
-                />
-                <el-upload
-                  v-if="canWrite"
-                  :show-file-list="false"
-                  accept="image/*"
-                  :http-request="(opt) => uploadRowImage(row, opt)"
-                >
-                  <el-button size="small" link type="primary">{{ t('bom.uploadImage') }}</el-button>
-                </el-upload>
-                <el-button
-                  v-if="canWrite && row.image_id"
-                  size="small"
-                  link
-                  type="danger"
-                  @click="clearRowImage(row)"
-                >
-                  {{ t('bom.removeImage') }}
-                </el-button>
-              </div>
-              <span v-else class="muted">—</span>
-            </template>
-          </el-table-column>
-          <el-table-column :label="t('bom.description')" min-width="140">
-            <template #default="{ row }">
-              <el-input
-                v-if="row.row_type !== 'group'"
-                v-model="row.description"
-                type="textarea"
-                :rows="2"
-                size="small"
-                :disabled="!canWrite"
-              />
-            </template>
-          </el-table-column>
-          <el-table-column :label="t('bom.materialNote')" min-width="110">
-            <template #default="{ row }">
-              <el-input
-                v-if="row.row_type !== 'group'"
-                v-model="row.material_note"
-                size="small"
-                :disabled="!canWrite"
-              />
-            </template>
-          </el-table-column>
-          <el-table-column :label="t('bom.refNo')" width="90">
-            <template #default="{ row }">
-              <el-input
-                v-if="row.row_type !== 'group'"
-                v-model="row.ref_no"
-                size="small"
-                :disabled="!canWrite"
-              />
-            </template>
-          </el-table-column>
-          <el-table-column :label="t('bom.quantity')" width="80">
-            <template #default="{ row }">
-              <el-input
-                v-if="row.row_type !== 'group'"
-                v-model="row.quantity"
-                size="small"
-                :disabled="!canWrite"
-                @input="recalcRow(row)"
-              />
-            </template>
-          </el-table-column>
-          <el-table-column :label="t('bom.unitPrice')" width="90">
-            <template #default="{ row }">
-              <el-input
-                v-if="row.row_type !== 'group'"
-                v-model="row.unit_price"
-                size="small"
-                :disabled="!canWrite"
-                @input="recalcRow(row)"
-              />
-            </template>
-          </el-table-column>
-          <el-table-column :label="t('bom.amount')" width="90">
-            <template #default="{ row }">
-              <span v-if="row.row_type !== 'group'">{{ row.amount }}</span>
-            </template>
-          </el-table-column>
-          <el-table-column :label="t('bom.contentNote')" width="90">
-            <template #default="{ row }">
-              <el-input
-                v-if="row.row_type !== 'group'"
-                v-model="row.content_note"
-                size="small"
-                :disabled="!canWrite"
-              />
-            </template>
-          </el-table-column>
-          <el-table-column :label="t('bom.vendorName')" min-width="110">
-            <template #default="{ row }">
-              <el-input
-                v-if="row.row_type !== 'group'"
-                v-model="row.vendor_name"
-                size="small"
-                :disabled="!canWrite"
-              />
-            </template>
-          </el-table-column>
-          <el-table-column :label="t('bom.vendorContact')" width="100">
-            <template #default="{ row }">
-              <el-input
-                v-if="row.row_type !== 'group'"
-                v-model="row.vendor_contact"
-                size="small"
-                :disabled="!canWrite"
-              />
-            </template>
-          </el-table-column>
-          <el-table-column :label="t('bom.vendorPhone')" width="100">
-            <template #default="{ row }">
-              <el-input
-                v-if="row.row_type !== 'group'"
-                v-model="row.vendor_phone"
-                size="small"
-                :disabled="!canWrite"
-              />
-            </template>
-          </el-table-column>
-          <el-table-column :label="t('bom.remark')" min-width="100">
-            <template #default="{ row }">
-              <el-input
-                v-if="row.row_type !== 'group'"
-                v-model="row.remark"
-                size="small"
-                :disabled="!canWrite"
+              <SheetTextCell
+                v-else
+                :row="row"
+                :row-index="$index"
+                :column="col"
+                :locked="!canWrite"
+                :group="row.row_type === 'group'"
+                :input-class="row.row_type === 'group' && col.key === 'part_name' ? 'is-group' : ''"
+                @change="recalcRow(row)"
               />
             </template>
           </el-table-column>
@@ -393,7 +270,17 @@
     <PasteReviewDialog
       v-model:visible="pasteDialogVisible"
       :preview="pastePreview"
-      @confirm="onPasteConfirm"
+      @confirm="confirmPaste"
+    />
+    <SheetContextMenu
+      :open="menu.open"
+      :x="menu.x"
+      :y="menu.y"
+      @close="closeMenu"
+      @insert-above="insertAbove"
+      @insert-below="insertBelow"
+      @delete-rows="deleteSelectedRows"
+      @clear="clearSelectionContents"
     />
   </section>
 </template>
@@ -405,8 +292,10 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import StockItemPicker from '@/components/StockItemPicker.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import PasteReviewDialog from '@/components/PasteReviewDialog.vue'
-import { useTableKeyboardNav } from '@/composables/useTableKeyboardNav'
-import { useTablePaste } from '@/composables/useTablePaste'
+import SheetContextMenu from '@/components/SheetContextMenu.vue'
+import SheetImageCell from '@/components/SheetImageCell.vue'
+import SheetTextCell from '@/components/SheetTextCell.vue'
+import { useDocumentSheet } from '@/composables/useDocumentSheet'
 import {
   bomCreateApi,
   bomDocumentDeleteApi,
@@ -567,6 +456,8 @@ function genLabel(status) {
   return t(key)
 }
 
+let preserveSheetHistory = false
+
 function applyBom(s) {
   bom.value = s
   activeId.value = s?.id || null
@@ -574,6 +465,7 @@ function applyBom(s) {
   if (!s) {
     Object.assign(form, base)
     form.items = []
+    if (!preserveSheetHistory) clearHistory()
     return
   }
   Object.keys(base).forEach((key) => {
@@ -588,6 +480,7 @@ function applyBom(s) {
     recalcRow(row)
     return row
   })
+  if (!preserveSheetHistory) clearHistory()
 }
 
 async function loadList() {
@@ -891,60 +784,67 @@ async function save(status) {
 }
 
 function addItemRow() {
+  pushHistory()
   form.items.push(blankItem({ seq_no: String(form.items.filter((r) => r.row_type === 'item').length + 1) }))
 }
 
 function addGroupRow() {
+  pushHistory()
   form.items.push(blankItem({ row_type: 'group', part_name: t('bom.groupRow') }))
 }
 
 function removeRow(index) {
+  pushHistory()
   form.items.splice(index, 1)
 }
 
-const itemsTableRef = ref(null)
-useTableKeyboardNav({
-  containerRef: itemsTableRef,
-  canWrite,
-  addRow: addItemRow,
-  removeRow,
-  items: computed(() => form.items),
-})
+function isGroupRow(row) {
+  return row?.row_type === 'group'
+}
 
-const pasteDialogVisible = ref(false)
-const pastePreview = ref(null)
-const pasteColumns = computed(() => [
-  { key: 'seq_no', label: t('bom.seqNo'), type: 'text' },
-  { key: 'part_name', label: t('bom.partName'), type: 'text' },
-  { key: 'description', label: t('bom.description'), type: 'text' },
-  { key: 'material_note', label: t('bom.materialNote'), type: 'text' },
-  { key: 'ref_no', label: t('bom.refNo'), type: 'text' },
-  { key: 'quantity', label: t('bom.quantity'), type: 'number' },
-  { key: 'unit_price', label: t('bom.unitPrice'), type: 'number' },
-  { key: 'content_note', label: t('bom.contentNote'), type: 'text' },
-  { key: 'vendor_name', label: t('bom.vendorName'), type: 'text' },
-  { key: 'vendor_contact', label: t('bom.vendorContact'), type: 'text' },
-  { key: 'vendor_phone', label: t('bom.vendorPhone'), type: 'text' },
-  { key: 'remark', label: t('bom.remark'), type: 'text' },
+const itemsTableRef = ref(null)
+const sheetColumns = computed(() => [
+  { key: 'seq_no', label: t('bom.seqNo'), type: 'text', width: 64, groupEditable: true },
+  { key: 'part_name', label: t('bom.partName'), type: 'text', minWidth: 120, groupEditable: true },
+  { key: 'image', label: t('bom.image'), type: 'image', width: 110 },
+  { key: 'description', label: t('bom.description'), type: 'text', minWidth: 140, multiline: true },
+  { key: 'material_note', label: t('bom.materialNote'), type: 'text', minWidth: 110 },
+  { key: 'ref_no', label: t('bom.refNo'), type: 'text', width: 90 },
+  { key: 'quantity', label: t('bom.quantity'), type: 'number', width: 80 },
+  { key: 'unit_price', label: t('bom.unitPrice'), type: 'number', width: 90 },
+  { key: 'amount', label: t('bom.amount'), type: 'computed', width: 90, display: (row) => (row.row_type === 'group' ? '' : row.amount || '') },
+  { key: 'content_note', label: t('bom.contentNote'), type: 'text', width: 90 },
+  { key: 'vendor_name', label: t('bom.vendorName'), type: 'text', minWidth: 110 },
+  { key: 'vendor_contact', label: t('bom.vendorContact'), type: 'text', width: 100 },
+  { key: 'vendor_phone', label: t('bom.vendorPhone'), type: 'text', width: 100 },
+  { key: 'remark', label: t('bom.remark'), type: 'text', minWidth: 100 },
 ])
-const { applyPaste } = useTablePaste({
+const {
+  menu,
+  closeMenu,
+  insertAbove,
+  insertBelow,
+  deleteSelectedRows,
+  clearSelectionContents,
+  pasteDialogVisible,
+  pastePreview,
+  confirmPaste,
+  clearHistory,
+  pushHistory,
+  placeImages,
+  clearImageTracked,
+} = useDocumentSheet({
   containerRef: itemsTableRef,
   canWrite,
   items: () => form.items,
+  columns: sheetColumns,
   blankItem,
   recalcRow,
-  columns: pasteColumns,
-  skipRow: (row) => row?.row_type === 'group',
-  onPreview: (preview) => {
-    pastePreview.value = preview
-    pasteDialogVisible.value = true
-  },
+  skipRow: isGroupRow,
+  isGroupRow,
+  uploadImage: uploadRowImage,
+  clearImage: clearRowImage,
 })
-
-function onPasteConfirm(preview) {
-  applyPaste(preview)
-  pastePreview.value = null
-}
 
 function moveRow(index, delta) {
   const target = index + delta
@@ -973,20 +873,23 @@ function onPickStock(stocks) {
 
 async function ensureBomId() {
   if (bom.value?.id) return bom.value.id
-  await createBlank()
+  const kept = form.items.slice()
+  preserveSheetHistory = true
+  try {
+    await createBlank()
+    if (bom.value?.id) form.items.splice(0, form.items.length, ...kept)
+  } finally {
+    preserveSheetHistory = false
+  }
   return bom.value?.id
 }
 
-async function uploadRowImage(row, opt) {
-  try {
-    const bomId = await ensureBomId()
-    if (!bomId) return
-    const res = await bomUploadImageApi(bomId, opt.file)
-    row.image_id = res.data.id
-    row.image_url = res.data.url
-  } catch (e) {
-    ElMessage.error(e?.message || t('bom.saveFailed'))
-  }
+async function uploadRowImage(row, file) {
+  const bomId = await ensureBomId()
+  if (!bomId) throw new Error(t('bom.saveFailed'))
+  const res = await bomUploadImageApi(bomId, file)
+  row.image_id = res.data.id
+  row.image_url = res.data.url
 }
 
 function clearRowImage(row) {

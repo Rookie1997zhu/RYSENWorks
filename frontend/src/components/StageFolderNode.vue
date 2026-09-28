@@ -139,7 +139,7 @@ function metaOf(f) {
   padding: 4px 6px;
   border-radius: 8px;
 }
-.folder-row.selected { background: var(--erp-accent-soft, #eff6ff); }
+.folder-row.selected { background: var(--erp-accent-soft, #ccfbf1); }
 .toggle, .name {
   border: 0;
   background: transparent;

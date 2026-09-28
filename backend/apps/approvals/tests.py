@@ -1,0 +1,329 @@
+from datetime import date
+from decimal import Decimal
+from unittest.mock import patch
+
+from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase, override_settings
+from rest_framework.test import APIClient
+
+from apps.approvals.models import ApprovalRequest
+from apps.approvals.services import countLeaveDays, eligibleDate, translatableFields
+from apps.calendar_events.models import CalendarHoliday
+from apps.common.gemini_translate import GeminiNotConfiguredError
+
+User = get_user_model()
+
+MEMORY_STORAGE = {
+    "default": {"BACKEND": "django.core.files.storage.InMemoryStorage"},
+    "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+}
+
+
+def leave_body(**overrides):
+    body = {
+        "form_type": "leave",
+        "title": "",
+        "start_date": "2026-03-02",
+        "end_date": "2026-03-02",
+        "start_half": "am",
+        "end_half": "pm",
+        "content": {
+            "leave_category": "annual",
+            "reason": "家中有事",
+            "handover": "张三",
+            "emergency_phone": "13800000000",
+        },
+    }
+    body.update(overrides)
+    return body
+
+
+class LeaveQuotaTests(TestCase):
+    def test_eligible_date_and_feb29(self):
+        self.assertEqual(eligibleDate(date(2024, 3, 1)), date(2025, 3, 2))
+        self.assertEqual(eligibleDate(date(2024, 2, 29)), date(2025, 3, 1))
+        self.assertIsNone(eligibleDate(None))
+
+    def test_workday_skips_weekend_holiday_and_counts_makeup(self):
+        holidays = {
+            date(2026, 3, 4): "off",
+            date(2026, 3, 7): "workday",
+        }
+        # Mon 2, Tue 3, Wed 4 off, Thu 5, Fri 6, Sat 7 makeup
+        days = countLeaveDays(date(2026, 3, 2), date(2026, 3, 7), "am", "pm", holidays)
+        self.assertEqual(days, Decimal("5"))
+        half = countLeaveDays(date(2026, 3, 2), date(2026, 3, 2), "pm", "pm", {})
+        self.assertEqual(half, Decimal("0.5"))
+
+    def test_translatable_fields_skip_choices_dates_and_default_titles(self):
+        expense = ApprovalRequest(
+            form_type=ApprovalRequest.FormType.EXPENSE,
+            title="费用支出审批单",
+            content={
+                "payee": "供应商",
+                "reason": "买纸",
+                "expense_date": "2026-09-28",
+                "category": "office",
+                "items": [{"name": "纸", "remark": "A4", "quantity": "1", "unit_price": "36"}],
+            },
+            decision_comment="同意",
+        )
+        self.assertEqual(
+            set(translatableFields(expense)),
+            {
+                "content.payee",
+                "content.reason",
+                "content.items.0.name",
+                "content.items.0.remark",
+                "decision_comment",
+            },
+        )
+        proposal = ApprovalRequest(
+            form_type=ApprovalRequest.FormType.PROPOSAL,
+            title="更换空压机",
+            content={
+                "category": "equipment",
+                "background": "老化",
+                "purpose": "稳产",
+                "plan": "采购",
+                "expected_effect": "少停机",
+                "risk": "",
+                "execute_date": "2026-10-01",
+                "items": [{"name": "空压机", "remark": ""}],
+            },
+        )
+        proposal_fields = translatableFields(proposal)
+        self.assertIn("title", proposal_fields)
+        self.assertNotIn("content.risk", proposal_fields)
+        self.assertNotIn("content.execute_date", proposal_fields)
+        self.assertIn("content.items.0.name", proposal_fields)
+
+
+@override_settings(STORAGES=MEMORY_STORAGE)
+class ApprovalApiTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.admin = User.objects.create_user(username="admin", password="pass123", role="admin")
+        self.staff = User.objects.create_user(
+            username="staff",
+            password="pass123",
+            role="purchase",
+            hire_date=date(2024, 3, 1),
+        )
+        self.other = User.objects.create_user(
+            username="other",
+            password="pass123",
+            role="warehouse",
+            hire_date=date(2020, 1, 1),
+        )
+        self.newbie = User.objects.create_user(
+            username="newbie",
+            password="pass123",
+            role="production",
+            hire_date=date(2026, 1, 5),
+        )
+        self.customer = User.objects.create_user(username="cust", password="pass123", role="customer")
+
+    def _auth(self, user):
+        self.client.force_authenticate(user=user)
+
+    def _create_leave(self, user, **overrides):
+        self._auth(user)
+        return self.client.post("/api/approvals/", leave_body(**overrides), format="json")
+
+    def test_not_eligible_before_one_year(self):
+        res = self._create_leave(self.newbie, start_date="2026-03-02", end_date="2026-03-02")
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual(res.data["code"], "APPROVAL_LEAVE_NOT_ELIGIBLE")
+
+    def test_not_eligible_before_eligible_date_in_anniversary_year(self):
+        res = self._create_leave(self.staff, start_date="2025-02-28", end_date="2025-02-28")
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual(res.data["code"], "APPROVAL_LEAVE_NOT_ELIGIBLE")
+
+    def test_quota_on_eligible_year_and_next_year(self):
+        self._auth(self.staff)
+        balance = self.client.get("/api/approvals/leave-balance/", {"year": 2025})
+        self.assertEqual(balance.status_code, 200)
+        self.assertEqual(balance.data["data"]["total"], "12.0")
+        self.assertEqual(balance.data["data"]["eligible_date"], "2025-03-02")
+        later = self.client.get("/api/approvals/leave-balance/", {"year": 2026})
+        self.assertEqual(later.data["data"]["total"], "12.0")
+        res = self._create_leave(self.staff, start_date="2025-03-03", end_date="2025-03-03")
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertEqual(res.data["data"]["leave_days"], "1.0")
+        self.assertTrue(res.data["data"]["doc_no"].startswith("QJ-"))
+
+    def test_exceeds_balance(self):
+        res = self._create_leave(self.staff, start_date="2026-03-02", end_date="2026-03-17")
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertEqual(Decimal(res.data["data"]["leave_days"]), Decimal("12"))
+        again = self._create_leave(self.staff, start_date="2026-03-18", end_date="2026-03-18")
+        self.assertEqual(again.status_code, 400)
+        self.assertEqual(again.data["code"], "APPROVAL_LEAVE_BALANCE_INSUFFICIENT")
+        self.assertEqual(again.data["errors"]["remaining"], "0.0")
+
+    def test_sick_leave_does_not_consume_quota(self):
+        self._create_leave(self.staff, start_date="2026-03-02", end_date="2026-03-17")
+        self._auth(self.staff)
+        sick = self.client.post(
+            "/api/approvals/",
+            {
+                "form_type": "sick_leave",
+                "start_date": "2026-03-18",
+                "end_date": "2026-03-18",
+                "start_half": "am",
+                "end_half": "pm",
+                "content": {"symptom": "发烧", "hospital": ""},
+            },
+            format="json",
+        )
+        self.assertEqual(sick.status_code, 201, sick.data)
+        balance = self.client.get("/api/approvals/leave-balance/", {"year": 2026})
+        self.assertEqual(balance.data["data"]["remaining"], "0.0")
+        self.assertEqual(balance.data["data"]["used"], "12.0")
+
+    def test_reject_and_withdraw_release_balance(self):
+        created = self._create_leave(self.staff, start_date="2026-03-02", end_date="2026-03-17")
+        pk = created.data["data"]["id"]
+        self._auth(self.admin)
+        rejected = self.client.post(f"/api/approvals/{pk}/decision/", {"decision": "reject", "comment": "日期冲突"}, format="json")
+        self.assertEqual(rejected.status_code, 200, rejected.data)
+        self._auth(self.staff)
+        again = self._create_leave(self.staff, start_date="2026-03-02", end_date="2026-03-02")
+        self.assertEqual(again.status_code, 201, again.data)
+        withdrawn = self.client.post(f"/api/approvals/{again.data['data']['id']}/withdrawal/", {}, format="json")
+        self.assertEqual(withdrawn.status_code, 200)
+        balance = self.client.get("/api/approvals/leave-balance/", {"year": 2026})
+        self.assertEqual(balance.data["data"]["used"], "0.0")
+
+    def test_decide_twice_conflicts(self):
+        created = self._create_leave(self.staff)
+        pk = created.data["data"]["id"]
+        self._auth(self.admin)
+        first = self.client.post(f"/api/approvals/{pk}/decision/", {"decision": "approve", "comment": ""}, format="json")
+        self.assertEqual(first.status_code, 200, first.data)
+        second = self.client.post(f"/api/approvals/{pk}/decision/", {"decision": "approve", "comment": ""}, format="json")
+        self.assertEqual(second.status_code, 409)
+        self.assertEqual(second.data["code"], "APPROVAL_STATUS_INVALID")
+
+    def test_customer_forbidden_and_other_user_hidden(self):
+        created = self._create_leave(self.staff)
+        pk = created.data["data"]["id"]
+        self._auth(self.customer)
+        denied = self.client.get("/api/approvals/")
+        self.assertEqual(denied.status_code, 403)
+        self._auth(self.other)
+        hidden = self.client.get(f"/api/approvals/{pk}/")
+        self.assertEqual(hidden.status_code, 404)
+        self._auth(self.admin)
+        visible = self.client.get("/api/approvals/", {"scope": "todo"})
+        self.assertEqual(visible.status_code, 200)
+        self.assertGreaterEqual(visible.data["data"]["pagination"]["count"], 1)
+
+    def test_anonymous_unauthorized(self):
+        res = self.client.get("/api/approvals/")
+        self.assertEqual(res.status_code, 401)
+
+    def test_expense_requires_receipt_and_rejects_bad_files(self):
+        self._auth(self.staff)
+        missing = self.client.post(
+            "/api/approvals/",
+            {
+                "form_type": "expense",
+                "content": {
+                    "expense_date": "2026-03-02",
+                    "category": "traffic",
+                    "items": [{"name": "出租车", "quantity": "1", "unit_price": "36", "remark": ""}],
+                    "pay_method": "cash",
+                    "payee": "本人",
+                    "reason": "外出拜访",
+                },
+            },
+            format="json",
+        )
+        self.assertEqual(missing.status_code, 400)
+        self.assertEqual(missing.data["code"], "APPROVAL_ATTACHMENT_REQUIRED")
+
+        text = SimpleUploadedFile("note.txt", b"hello", content_type="text/plain")
+        bad = self.client.post(
+            "/api/approvals/",
+            {"data": "{}", "files": text},
+            format="multipart",
+        )
+        self.assertIn(bad.status_code, (400,))
+
+        huge = SimpleUploadedFile("big.png", b"x" * (10 * 1024 * 1024 + 1), content_type="image/png")
+        payload = (
+            '{"form_type":"expense","content":{"expense_date":"2026-03-02","category":"traffic",'
+            '"items":[{"name":"出租车","quantity":"1","unit_price":"36","remark":""}],'
+            '"pay_method":"cash","payee":"本人","reason":"外出拜访"}}'
+        )
+        too_big = self.client.post("/api/approvals/", {"data": payload, "files": huge}, format="multipart")
+        self.assertEqual(too_big.status_code, 400)
+        self.assertEqual(too_big.data["code"], "APPROVAL_ATTACHMENT_TOO_LARGE")
+
+        image = SimpleUploadedFile("ticket.png", b"\x89PNG\r\n", content_type="image/png")
+        ok_res = self.client.post("/api/approvals/", {"data": payload, "files": image}, format="multipart")
+        self.assertEqual(ok_res.status_code, 201, ok_res.data)
+        self.assertEqual(ok_res.data["data"]["amount"], "36.00")
+        self.assertEqual(len(ok_res.data["data"]["attachments"]), 1)
+
+    def test_holiday_off_is_not_a_workday(self):
+        CalendarHoliday.objects.create(date=date(2026, 3, 4), name="假", day_type="off")
+        res = self._create_leave(self.staff, start_date="2026-03-02", end_date="2026-03-04")
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertEqual(res.data["data"]["leave_days"], "2.0")
+
+    def _translate(self, user, pk, target_lang="ko-KR"):
+        self._auth(user)
+        return self.client.post(
+            f"/api/approvals/{pk}/translation/",
+            {"target_lang": target_lang},
+            format="json",
+        )
+
+    def test_translation_for_applicant_and_admin(self):
+        created = self._create_leave(self.staff)
+        pk = created.data["data"]["id"]
+
+        def fake_translate(fields, target_lang, user_id=None):
+            return {key: f"{target_lang}:{value}" for key, value in fields.items()}
+
+        with patch("apps.approvals.views.translate_fields", side_effect=fake_translate):
+            own = self._translate(self.staff, pk)
+            admin_res = self._translate(self.admin, pk)
+        self.assertEqual(own.status_code, 200, own.data)
+        self.assertEqual(
+            set(own.data["data"]["fields"]),
+            {"content.reason", "content.handover"},
+        )
+        self.assertEqual(own.data["data"]["fields"]["content.reason"], "ko-KR:家中有事")
+        self.assertNotIn("content.emergency_phone", own.data["data"]["fields"])
+        self.assertEqual(admin_res.status_code, 200)
+        self.assertEqual(set(admin_res.data["data"]["fields"]), set(own.data["data"]["fields"]))
+
+    def test_translation_hidden_from_others_and_customers(self):
+        created = self._create_leave(self.staff)
+        pk = created.data["data"]["id"]
+        with patch("apps.approvals.views.translate_fields") as mocked:
+            hidden = self._translate(self.other, pk)
+            denied = self._translate(self.customer, pk)
+        self.assertEqual(hidden.status_code, 404)
+        self.assertEqual(denied.status_code, 403)
+        mocked.assert_not_called()
+
+    def test_translation_not_configured_and_invalid_language(self):
+        created = self._create_leave(self.staff)
+        pk = created.data["data"]["id"]
+        with patch(
+            "apps.approvals.views.translate_fields",
+            side_effect=GeminiNotConfiguredError("missing"),
+        ):
+            missing = self._translate(self.staff, pk)
+        self.assertEqual(missing.status_code, 503)
+        self.assertEqual(missing.data["code"], "GEMINI_NOT_CONFIGURED")
+        bad = self._translate(self.staff, pk, target_lang="en-US")
+        self.assertEqual(bad.status_code, 400)
+        self.assertEqual(bad.data["code"], "VALIDATION_ERROR")

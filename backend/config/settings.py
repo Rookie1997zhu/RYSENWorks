@@ -38,6 +38,7 @@ INSTALLED_APPS = [
     "apps.analytics",
     "apps.audit",
     "apps.console",
+    "apps.approvals",
 ]
 
 MIDDLEWARE = [

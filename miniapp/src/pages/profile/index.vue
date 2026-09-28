@@ -43,6 +43,13 @@
       </view>
     </view>
 
+    <view v-if="showApprovals" class="card">
+      <view class="row clickable" @click="onApprovals">
+        <text class="label">{{ t('approval.title') }}</text>
+        <text class="value link">></text>
+      </view>
+    </view>
+
     <view class="card">
       <view class="row clickable" @click="onToggleLang">
         <text class="label">{{ t('profile.language') }}</text>
@@ -63,7 +70,9 @@ import { useI18n } from 'vue-i18n'
 import { meApi, wechatSubscribeTemplatesApi } from '../../api/index.js'
 import { setNavTitle, syncTabBarLocale, toggleLocale } from '../../i18n/index.js'
 import { clearAuth, getUser, isLoggedIn, setAuth } from '../../stores/auth.js'
+import { isCustomer } from '../../utils/permissions.js'
 import { requestSubscribe } from '../../utils/subscribe.js'
+import { refreshApprovalTabBadge } from '../../utils/tabBar.js'
 
 const { t, locale } = useI18n()
 const user = ref(getUser())
@@ -79,6 +88,12 @@ const roleLabel = computed(() => {
   const role = user.value?.role
   return role ? t(`roles.${role}`) : '-'
 })
+
+const showApprovals = computed(() => user.value && !isCustomer(user.value))
+
+function onApprovals() {
+  uni.navigateTo({ url: '/pages/approvals/index' })
+}
 
 function notifyLabel(key) {
   if (key === 'comment') return t('profile.notifyComment')
@@ -152,7 +167,9 @@ async function reload() {
 onShow(() => {
   setNavTitle('nav.profile')
   syncTabBarLocale()
-  reload()
+  reload().finally(() => {
+    refreshApprovalTabBadge()
+  })
 })
 </script>
 

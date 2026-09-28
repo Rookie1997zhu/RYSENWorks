@@ -52,6 +52,37 @@
       }
     },
     {
+      "path": "pages/bom-list/index",
+      "style": {
+        "navigationBarTitleText": "BOM 列表"
+      }
+    },
+    {
+      "path": "pages/bom-detail/index",
+      "style": {
+        "navigationBarTitleText": "BOM 详情"
+      }
+    },
+    {
+      "path": "pages/approvals/index",
+      "style": {
+        "navigationBarTitleText": "行政审批",
+        "enablePullDownRefresh": true
+      }
+    },
+    {
+      "path": "pages/approval-form/index",
+      "style": {
+        "navigationBarTitleText": "填写申请"
+      }
+    },
+    {
+      "path": "pages/approval-detail/index",
+      "style": {
+        "navigationBarTitleText": "审批详情"
+      }
+    },
+    {
       "path": "pages/notifications/index",
       "style": {
         "navigationBarTitleText": "通知",

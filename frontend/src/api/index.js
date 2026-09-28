@@ -532,3 +532,50 @@ export function consoleAiReportListApi(params) {
 export function consoleAiReportCreateApi(payload) {
   return http.post('/console/ai-reports/', payload)
 }
+
+export function approvalListApi(params) {
+  return http.get('/approvals/', { params })
+}
+
+export function approvalCreateApi(payload) {
+  if (typeof FormData !== 'undefined' && payload instanceof FormData) {
+    return http.post('/approvals/', payload, uploadRequestConfig())
+  }
+  return http.post('/approvals/', payload)
+}
+
+export function approvalDetailApi(id) {
+  return http.get(`/approvals/${id}/`)
+}
+
+export function approvalUpdateApi(id, payload) {
+  return http.patch(`/approvals/${id}/`, payload)
+}
+
+export function approvalDecisionApi(id, payload) {
+  return http.post(`/approvals/${id}/decision/`, payload)
+}
+
+export function approvalWithdrawalApi(id) {
+  return http.post(`/approvals/${id}/withdrawal/`, {})
+}
+
+export function approvalAttachmentUploadApi(id, formData) {
+  return http.post(`/approvals/${id}/attachments/`, formData, uploadRequestConfig())
+}
+
+export function approvalAttachmentDeleteApi(id, attachmentId) {
+  return http.delete(`/approvals/${id}/attachments/${attachmentId}/`)
+}
+
+export function leaveBalanceApi(params) {
+  return http.get('/approvals/leave-balance/', { params })
+}
+
+export function approvalSummaryApi() {
+  return http.get('/approvals/summary/')
+}
+
+export function approvalTranslationApi(id, targetLang) {
+  return http.post(`/approvals/${id}/translation/`, { target_lang: targetLang })
+}

@@ -70,6 +70,24 @@ const router = createRouter({
           component: () => import('@/views/CustomersView.vue'),
           meta: { customersPage: true },
         },
+        {
+          path: 'approvals',
+          name: 'approvals',
+          component: () => import('@/views/ApprovalListView.vue'),
+          meta: { denyCustomer: true },
+        },
+        {
+          path: 'approvals/new/:type',
+          name: 'approval-new',
+          component: () => import('@/views/ApprovalFormView.vue'),
+          meta: { denyCustomer: true },
+        },
+        {
+          path: 'approvals/:id',
+          name: 'approval-detail',
+          component: () => import('@/views/ApprovalDetailView.vue'),
+          meta: { denyCustomer: true },
+        },
       ],
     },
     {

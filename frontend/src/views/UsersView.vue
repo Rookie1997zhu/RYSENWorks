@@ -97,6 +97,14 @@
           <el-table-column :label="t('users.role')" width="120">
             <template #default="{ row }">{{ t(`roles.${row.role}`) }}</template>
           </el-table-column>
+          <el-table-column :label="t('users.hireDate')" width="150">
+            <template #default="{ row }">
+              <span>{{ row.hire_date || '—' }}</span>
+              <el-button size="small" link type="primary" @click="openHireDate(row)">
+                {{ t('common.edit') }}
+              </el-button>
+            </template>
+          </el-table-column>
           <el-table-column :label="t('users.customer')" min-width="120">
             <template #default="{ row }">{{ row.customer_name || '—' }}</template>
           </el-table-column>
@@ -169,6 +177,9 @@
         <el-form-item :label="t('users.name')">
           <el-input v-model="form.first_name" />
         </el-form-item>
+        <el-form-item :label="t('users.hireDate')">
+          <el-date-picker v-model="form.hire_date" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
+        </el-form-item>
         <el-form-item :label="t('users.role')" prop="role">
           <el-select v-model="form.role" style="width: 100%" @change="onCreateRoleChange">
             <el-option v-for="r in roles" :key="r" :label="t(`roles.${r}`)" :value="r" />
@@ -220,6 +231,14 @@
       <template #footer>
         <el-button @click="resetVisible = false">{{ t('common.cancel') }}</el-button>
         <el-button type="primary" @click="confirmReset">{{ t('common.confirm') }}</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="hireVisible" :title="t('users.hireDate')" class="responsive-dialog" width="400px">
+      <el-date-picker v-model="hireForm.hire_date" type="date" value-format="YYYY-MM-DD" clearable style="width: 100%" />
+      <template #footer>
+        <el-button @click="hireVisible = false">{{ t('common.cancel') }}</el-button>
+        <el-button type="primary" :loading="hireSaving" @click="saveHireDate">{{ t('common.save') }}</el-button>
       </template>
     </el-dialog>
   </div>
@@ -300,8 +319,13 @@ const form = reactive({
   first_name: '',
   role: 'purchase',
   customer: null,
+  hire_date: '',
   is_active: true,
 })
+const hireVisible = ref(false)
+const hireSaving = ref(false)
+const hireTargetId = ref(null)
+const hireForm = reactive({ hire_date: '' })
 const resetForm = reactive({
   password: '',
 })
@@ -574,6 +598,7 @@ function openCreate() {
   form.first_name = ''
   form.role = 'purchase'
   form.customer = null
+  form.hire_date = ''
   createVisible.value = true
 }
 
@@ -591,6 +616,7 @@ async function createUser() {
       first_name: form.first_name,
       role: form.role,
       is_active: form.is_active,
+      hire_date: form.hire_date || null,
     }
     if (form.role === 'customer') {
       payload.customer = form.customer
@@ -603,6 +629,25 @@ async function createUser() {
     ElMessage.error(e?.message || t('common.error'))
   } finally {
     saving.value = false
+  }
+}
+
+function openHireDate(row) {
+  hireTargetId.value = row.id
+  hireForm.hire_date = row.hire_date || ''
+  hireVisible.value = true
+}
+
+async function saveHireDate() {
+  hireSaving.value = true
+  try {
+    await userUpdateApi(hireTargetId.value, { hire_date: hireForm.hire_date || null })
+    hireVisible.value = false
+    await load()
+  } catch (e) {
+    ElMessage.error(e?.message || t('common.error'))
+  } finally {
+    hireSaving.value = false
   }
 }
 

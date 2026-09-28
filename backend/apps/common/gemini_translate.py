@@ -1,4 +1,5 @@
 import hashlib
+import json
 import logging
 import re
 import time
@@ -164,6 +165,109 @@ def translate_html(html: str, target_lang: str, *, user_id: int | None = None) -
         elapsed_ms = int((time.perf_counter() - started) * 1000)
         logger.exception(
             "Gemini translate failed elapsed_ms=%s target_lang=%s user_id=%s: %s",
+            elapsed_ms,
+            target_lang,
+            user_id,
+            exc,
+        )
+        _record_failure()
+        raise GeminiTranslateError(str(exc)) from exc
+
+
+def _fields_cache_key(fields: dict, target_lang: str) -> str:
+    payload = json.dumps(fields, ensure_ascii=False, sort_keys=True)
+    digest = hashlib.sha256(f"{target_lang}:{payload}".encode("utf-8")).hexdigest()
+    return f"gemini:translate-fields:{digest}"
+
+
+def _parse_translated_fields(raw: str, fields: dict) -> dict:
+    text = (raw or "").strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```(?:json)?\s*", "", text)
+        text = re.sub(r"\s*```$", "", text)
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise GeminiTranslateError("translation response is not valid JSON") from exc
+    if not isinstance(parsed, dict):
+        raise GeminiTranslateError("translation response is not an object")
+    result = {}
+    for key in fields:
+        value = parsed.get(key)
+        if not isinstance(value, str) or not value.strip():
+            raise GeminiTranslateError(f"missing translation for {key}")
+        result[key] = value.strip()
+    return result
+
+
+def translate_fields(fields: dict, target_lang: str, *, user_id: int | None = None) -> dict:
+    """把扁平字符串字段译成目标语言，返回与输入相同的 key。"""
+    from apps.common.system_settings import aiConfig
+
+    cleaned = {key: str(value).strip() for key, value in (fields or {}).items() if str(value or "").strip()}
+    if not cleaned:
+        return {}
+
+    ai_config = aiConfig()
+    if not ai_config["api_key"]:
+        raise GeminiNotConfiguredError("Gemini API key not configured")
+    if target_lang not in LANG_MAP:
+        raise ValueError(f"Unsupported target_lang: {target_lang}")
+
+    max_chars = getattr(settings, "GEMINI_TRANSLATE_MAX_CHARS", 8000)
+    if sum(len(value) for value in cleaned.values()) > max_chars:
+        raise GeminiTranslateError(f"input exceeds {max_chars} characters")
+
+    if user_id is not None:
+        _check_rate_limit(user_id)
+
+    cache_key = _fields_cache_key(cleaned, target_lang)
+    cached = cache.get(cache_key)
+    if isinstance(cached, dict):
+        logger.info("Gemini field translate cache hit target_lang=%s user_id=%s", target_lang, user_id)
+        return cached
+
+    _check_circuit()
+    model = configuredGeminiModel(ai_config)
+    target_name = LANG_MAP[target_lang]
+    payload = json.dumps(cleaned, ensure_ascii=False)
+    prompt = (
+        f"You are a professional translator. Translate every string value in the following JSON "
+        f"object to {target_name}.\n\n"
+        "Rules:\n"
+        "- Keep every key exactly the same.\n"
+        "- Translate only the string values. Do not add, remove, or rename keys.\n"
+        "- Do NOT wrap the output in markdown code blocks.\n"
+        "- Return only the JSON object, no explanations.\n\n"
+        f"JSON:\n{payload}"
+    )
+
+    timeout = getattr(settings, "GEMINI_TRANSLATE_TIMEOUT", 8)
+    started = time.perf_counter()
+    try:
+        response = model.generate_content(prompt, request_options={"timeout": timeout})
+        translated = _parse_translated_fields(getattr(response, "text", ""), cleaned)
+        elapsed_ms = int((time.perf_counter() - started) * 1000)
+        logger.info(
+            "Gemini field translate ok elapsed_ms=%s target_lang=%s user_id=%s fields=%s",
+            elapsed_ms,
+            target_lang,
+            user_id,
+            len(cleaned),
+        )
+        cache_ttl = getattr(settings, "GEMINI_TRANSLATE_CACHE_TTL", 3600)
+        cache.set(cache_key, translated, timeout=cache_ttl)
+        _record_success()
+        return translated
+    except GeminiRateLimitError:
+        raise
+    except GeminiTranslateError:
+        _record_failure()
+        raise
+    except Exception as exc:
+        elapsed_ms = int((time.perf_counter() - started) * 1000)
+        logger.exception(
+            "Gemini field translate failed elapsed_ms=%s target_lang=%s user_id=%s: %s",
             elapsed_ms,
             target_lang,
             user_id,

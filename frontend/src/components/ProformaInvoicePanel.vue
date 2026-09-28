@@ -225,90 +225,35 @@
         </div>
 
         <div ref="itemsTableRef" class="items-table-host">
+        <p v-if="canWrite" class="sheet-hint">{{ t('sheet.hint') }}</p>
         <el-table :data="form.items" border size="small" class="items-table" max-height="380">
-          <el-table-column :label="t('proforma.itemNo')" width="58">
-            <template #default="{ $index }">{{ $index + 1 }}</template>
-          </el-table-column>
-          <el-table-column :label="t('proforma.model')" min-width="140">
-            <template #default="{ row }">
-              <el-input v-model="row.model_name" size="small" :disabled="!canWrite" />
-            </template>
-          </el-table-column>
-          <el-table-column :label="t('proforma.specification')" min-width="120">
-            <template #default="{ row }">
-              <el-input v-model="row.specification" size="small" :disabled="!canWrite" />
-            </template>
-          </el-table-column>
-          <el-table-column :label="t('proforma.picture')" width="110">
-            <template #default="{ row }">
-              <div class="img-cell">
-                <el-image
-                  v-if="row.image_url"
-                  :src="row.image_url"
-                  fit="cover"
-                  class="row-thumb"
-                  :preview-src-list="[row.image_url]"
-                  preview-teleported
-                />
-                <el-upload
-                  v-if="canWrite"
-                  :show-file-list="false"
-                  accept="image/*"
-                  :http-request="(opt) => uploadRowImage(row, opt)"
-                >
-                  <el-button size="small" link type="primary">{{ t('proforma.uploadImage') }}</el-button>
-                </el-upload>
-                <el-button
-                  v-if="canWrite && row.image_id"
-                  size="small"
-                  link
-                  type="danger"
-                  @click="clearRowImage(row)"
-                >
-                  {{ t('proforma.removeImage') }}
-                </el-button>
-                <span v-if="!row.image_url && !canWrite" class="muted">—</span>
-              </div>
-            </template>
-          </el-table-column>
-          <el-table-column :label="t('proforma.endCustomer')" width="100">
-            <template #default="{ row }">
-              <el-input v-model="row.end_customer" size="small" :disabled="!canWrite" />
-            </template>
-          </el-table-column>
-          <el-table-column :label="t('proforma.quantity')" width="90">
-            <template #default="{ row }">
-              <el-input v-model="row.quantity" size="small" :disabled="!canWrite" @input="recalcRow(row)" />
-            </template>
-          </el-table-column>
-          <el-table-column :label="t('proforma.unitPrice')" width="100">
-            <template #default="{ row }">
-              <el-input v-model="row.unit_price" size="small" :disabled="!canWrite" @input="recalcRow(row)" />
-            </template>
-          </el-table-column>
-          <el-table-column :label="t('proforma.total')" width="100">
-            <template #default="{ row }">{{ row.total || '—' }}</template>
-          </el-table-column>
-          <el-table-column :label="t('proforma.realPrice')" width="100">
-            <template #default="{ row }">
-              <el-input v-model="row.real_price" size="small" :disabled="!canWrite" @input="recalcRow(row)" />
-            </template>
-          </el-table-column>
-          <el-table-column :label="t('proforma.totalReal')" width="100">
-            <template #default="{ row }">{{ row.total_real || '—' }}</template>
-          </el-table-column>
-          <el-table-column :label="t('proforma.profit')" width="90">
-            <template #default="{ row }">{{ row.profit || '—' }}</template>
-          </el-table-column>
-          <el-table-column :label="t('proforma.profitTotal')" width="100">
-            <template #default="{ row }">{{ row.profit_total || '—' }}</template>
-          </el-table-column>
-          <el-table-column :label="t('proforma.percentage')" width="90">
-            <template #default="{ row }">{{ formatPct(row.percentage) }}</template>
-          </el-table-column>
-          <el-table-column :label="t('proforma.itemRemark')" min-width="100">
-            <template #default="{ row }">
-              <el-input v-model="row.remark" size="small" :disabled="!canWrite" />
+          <el-table-column
+            v-for="col in sheetColumns"
+            :key="col.key"
+            :label="col.label"
+            :width="col.width"
+            :min-width="col.minWidth"
+          >
+            <template #default="{ row, $index }">
+              <SheetImageCell
+                v-if="col.type === 'image'"
+                :row="row"
+                :row-index="$index"
+                :column="col"
+                :locked="!canWrite"
+                :upload-label="t('proforma.uploadImage')"
+                :remove-label="t('proforma.removeImage')"
+                :place="(files) => placeImages($index, files)"
+                :clear="() => clearImageTracked(row)"
+              />
+              <SheetTextCell
+                v-else
+                :row="row"
+                :row-index="$index"
+                :column="col"
+                :locked="!canWrite"
+                @change="recalcRow(row)"
+              />
             </template>
           </el-table-column>
           <el-table-column v-if="canWrite" :label="t('common.actions')" width="150" fixed="right">
@@ -367,7 +312,17 @@
     <PasteReviewDialog
       v-model:visible="pasteDialogVisible"
       :preview="pastePreview"
-      @confirm="onPasteConfirm"
+      @confirm="confirmPaste"
+    />
+    <SheetContextMenu
+      :open="menu.open"
+      :x="menu.x"
+      :y="menu.y"
+      @close="closeMenu"
+      @insert-above="insertAbove"
+      @insert-below="insertBelow"
+      @delete-rows="deleteSelectedRows"
+      @clear="clearSelectionContents"
     />
   </section>
 </template>
@@ -379,8 +334,10 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import StockItemPicker from '@/components/StockItemPicker.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import PasteReviewDialog from '@/components/PasteReviewDialog.vue'
-import { useTableKeyboardNav } from '@/composables/useTableKeyboardNav'
-import { useTablePaste } from '@/composables/useTablePaste'
+import SheetContextMenu from '@/components/SheetContextMenu.vue'
+import SheetImageCell from '@/components/SheetImageCell.vue'
+import SheetTextCell from '@/components/SheetTextCell.vue'
+import { useDocumentSheet } from '@/composables/useDocumentSheet'
 import {
   customerListApi,
   orderDetailApi,
@@ -621,6 +578,8 @@ async function onCustomerChange(id) {
   applyCustomerSnapshot(c)
 }
 
+let preserveSheetHistory = false
+
 function applyProforma(p) {
   proforma.value = p
   activeId.value = p?.id || null
@@ -629,6 +588,7 @@ function applyProforma(p) {
     Object.assign(form, base)
     form.items = []
     snapshotDirty.value = false
+    if (!preserveSheetHistory) clearHistory()
     return
   }
   Object.keys(base).forEach((key) => {
@@ -644,6 +604,7 @@ function applyProforma(p) {
     return row
   })
   snapshotDirty.value = false
+  if (!preserveSheetHistory) clearHistory()
 }
 
 async function loadCustomers() {
@@ -951,50 +912,56 @@ async function save(status) {
 }
 
 function addItemRow() {
+  pushHistory()
   form.items.push(blankItem())
 }
 
 function removeRow(index) {
+  pushHistory()
   form.items.splice(index, 1)
 }
 
 const itemsTableRef = ref(null)
-useTableKeyboardNav({
-  containerRef: itemsTableRef,
-  canWrite,
-  addRow: addItemRow,
-  removeRow,
-  items: computed(() => form.items),
-})
-
-const pasteDialogVisible = ref(false)
-const pastePreview = ref(null)
-const pasteColumns = computed(() => [
-  { key: 'model_name', label: t('proforma.model'), type: 'text' },
-  { key: 'specification', label: t('proforma.specification'), type: 'text' },
-  { key: 'end_customer', label: t('proforma.endCustomer'), type: 'text' },
-  { key: 'quantity', label: t('proforma.quantity'), type: 'number' },
-  { key: 'unit_price', label: t('proforma.unitPrice'), type: 'number' },
-  { key: 'real_price', label: t('proforma.realPrice'), type: 'number' },
-  { key: 'remark', label: t('proforma.itemRemark'), type: 'text' },
+const sheetColumns = computed(() => [
+  { key: 'line_no', label: t('proforma.itemNo'), type: 'computed', width: 58, display: (_row, index) => index + 1 },
+  { key: 'model_name', label: t('proforma.model'), type: 'text', minWidth: 140 },
+  { key: 'specification', label: t('proforma.specification'), type: 'text', minWidth: 120 },
+  { key: 'image', label: t('proforma.picture'), type: 'image', width: 110 },
+  { key: 'end_customer', label: t('proforma.endCustomer'), type: 'text', width: 100 },
+  { key: 'quantity', label: t('proforma.quantity'), type: 'number', width: 90 },
+  { key: 'unit_price', label: t('proforma.unitPrice'), type: 'number', width: 100 },
+  { key: 'total', label: t('proforma.total'), type: 'computed', width: 100, display: (row) => row.total || '—' },
+  { key: 'real_price', label: t('proforma.realPrice'), type: 'number', width: 100 },
+  { key: 'total_real', label: t('proforma.totalReal'), type: 'computed', width: 100, display: (row) => row.total_real || '—' },
+  { key: 'profit', label: t('proforma.profit'), type: 'computed', width: 90, display: (row) => row.profit || '—' },
+  { key: 'profit_total', label: t('proforma.profitTotal'), type: 'computed', width: 100, display: (row) => row.profit_total || '—' },
+  { key: 'percentage', label: t('proforma.percentage'), type: 'computed', width: 90, display: (row) => formatPct(row.percentage) },
+  { key: 'remark', label: t('proforma.itemRemark'), type: 'text', minWidth: 100 },
 ])
-const { applyPaste } = useTablePaste({
+const {
+  menu,
+  closeMenu,
+  insertAbove,
+  insertBelow,
+  deleteSelectedRows,
+  clearSelectionContents,
+  pasteDialogVisible,
+  pastePreview,
+  confirmPaste,
+  clearHistory,
+  pushHistory,
+  placeImages,
+  clearImageTracked,
+} = useDocumentSheet({
   containerRef: itemsTableRef,
   canWrite,
   items: () => form.items,
+  columns: sheetColumns,
   blankItem,
   recalcRow,
-  columns: pasteColumns,
-  onPreview: (preview) => {
-    pastePreview.value = preview
-    pasteDialogVisible.value = true
-  },
+  uploadImage: uploadRowImage,
+  clearImage: clearRowImage,
 })
-
-function onPasteConfirm(preview) {
-  applyPaste(preview)
-  pastePreview.value = null
-}
 
 function moveRow(index, delta) {
   const target = index + delta
@@ -1024,20 +991,23 @@ function onPickStock(stocks) {
 
 async function ensureProformaId() {
   if (proforma.value?.id) return proforma.value.id
-  await createBlank()
+  const kept = form.items.slice()
+  preserveSheetHistory = true
+  try {
+    await createBlank()
+    if (proforma.value?.id) form.items.splice(0, form.items.length, ...kept)
+  } finally {
+    preserveSheetHistory = false
+  }
   return proforma.value?.id
 }
 
-async function uploadRowImage(row, opt) {
-  try {
-    const piId = await ensureProformaId()
-    if (!piId) return
-    const res = await proformaUploadImageApi(piId, opt.file)
-    row.image_id = res.data.id
-    row.image_url = res.data.url
-  } catch (e) {
-    ElMessage.error(e?.message || t('proforma.saveFailed'))
-  }
+async function uploadRowImage(row, file) {
+  const piId = await ensureProformaId()
+  if (!piId) throw new Error(t('proforma.saveFailed'))
+  const res = await proformaUploadImageApi(piId, file)
+  row.image_id = res.data.id
+  row.image_url = res.data.url
 }
 
 function clearRowImage(row) {

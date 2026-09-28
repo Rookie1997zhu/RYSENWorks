@@ -38,7 +38,7 @@
       <el-table
         :data="payload.delivery || []"
         v-loading="loading"
-        empty-text="—"
+        :empty-text="t('common.emptyDash')"
         highlight-current-row
         style="cursor: pointer"
         @row-click="openOrder"
@@ -58,9 +58,11 @@
           </template>
         </el-table-column>
       </el-table>
-      <div v-if="!loading && !(payload.delivery || []).length" class="muted empty-hint">
-        {{ t('dashboard.deliveryEmpty') }}
-      </div>
+      <EmptyState
+        v-if="!loading && !(payload.delivery || []).length"
+        class="empty-hint"
+        :text="t('dashboard.deliveryEmpty')"
+      />
     </div>
 
     <div ref="milestoneSection" class="panel">
@@ -68,7 +70,7 @@
       <el-table
         :data="payload.milestone || []"
         v-loading="loading"
-        empty-text="—"
+        :empty-text="t('common.emptyDash')"
         highlight-current-row
         style="cursor: pointer"
         @row-click="openOrder"
@@ -86,9 +88,11 @@
           </template>
         </el-table-column>
       </el-table>
-      <div v-if="!loading && !(payload.milestone || []).length" class="muted empty-hint">
-        {{ t('dashboard.milestoneEmpty') }}
-      </div>
+      <EmptyState
+        v-if="!loading && !(payload.milestone || []).length"
+        class="empty-hint"
+        :text="t('dashboard.milestoneEmpty')"
+      />
     </div>
 
     <div class="panel">
@@ -99,7 +103,7 @@
       <el-table
         :data="otherItems"
         v-loading="otherLoading"
-        empty-text="—"
+        :empty-text="t('common.emptyDash')"
         highlight-current-row
         style="cursor: pointer"
         @row-click="openOrder"
@@ -119,9 +123,11 @@
           </template>
         </el-table-column>
       </el-table>
-      <div v-if="!otherLoading && !otherItems.length" class="muted empty-hint">
-        {{ t('dashboard.otherDeliveryEmpty') }}
-      </div>
+      <EmptyState
+        v-if="!otherLoading && !otherItems.length"
+        class="empty-hint"
+        :text="t('dashboard.otherDeliveryEmpty')"
+      />
       <div v-if="otherPagination.count > otherPagination.page_size" class="pager-row">
         <el-pagination
           background
@@ -142,6 +148,7 @@ import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { orderAttentionApi, orderOtherDeliveryApi } from '@/api'
+import EmptyState from '@/components/EmptyState.vue'
 import { ATTENTION_AHEAD_DAYS, formatAttentionOffset } from '@/utils/attention'
 
 const MILESTONE_KIND_KEYS = {
@@ -316,8 +323,8 @@ onMounted(refreshAll)
   margin-bottom: 16px;
 }
 .metric-card {
-  border: 1px solid var(--erp-border, #e2e8f0);
-  border-radius: 12px;
+  border: 1px solid var(--erp-border, #e5e7eb);
+  border-radius: var(--erp-radius-lg, 12px);
   background: #fff;
   padding: 14px 12px;
   text-align: left;
@@ -325,7 +332,7 @@ onMounted(refreshAll)
   transition: box-shadow 0.15s ease, transform 0.15s ease;
 }
 .metric-card:hover {
-  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.08);
+  box-shadow: var(--erp-shadow-lg, 0 6px 18px rgba(15, 23, 42, 0.08));
   transform: translateY(-1px);
 }
 .metric-value {
@@ -337,28 +344,28 @@ onMounted(refreshAll)
 .metric-label {
   margin-top: 6px;
   font-size: 13px;
-  color: #64748b;
+  color: var(--erp-muted, #6b7280);
 }
 .tone-danger {
-  border-color: #fecaca;
-  background: linear-gradient(180deg, #fff5f5 0%, #fff 70%);
+  border-color: var(--erp-level-overdue-border, #fecaca);
+  background: linear-gradient(180deg, var(--erp-level-overdue-bg, #fff5f5) 0%, #fff 70%);
 }
 .tone-danger .metric-value {
-  color: #dc2626;
+  color: var(--erp-level-overdue, #dc2626);
 }
 .tone-warn {
-  border-color: #fed7aa;
-  background: linear-gradient(180deg, #fff7ed 0%, #fff 70%);
+  border-color: var(--erp-level-today-border, #fed7aa);
+  background: linear-gradient(180deg, var(--erp-level-today-bg, #fff7ed) 0%, #fff 70%);
 }
 .tone-warn .metric-value {
-  color: #ea580c;
+  color: var(--erp-level-today, #ea580c);
 }
 .tone-info {
-  border-color: #bfdbfe;
-  background: linear-gradient(180deg, #eff6ff 0%, #fff 70%);
+  border-color: var(--erp-level-soon-border, #bfdbfe);
+  background: linear-gradient(180deg, var(--erp-level-soon-bg, #eff6ff) 0%, #fff 70%);
 }
 .tone-info .metric-value {
-  color: #2563eb;
+  color: var(--erp-level-soon, #2563eb);
 }
 .panel {
   margin-bottom: 16px;
@@ -376,7 +383,7 @@ onMounted(refreshAll)
 .section-count {
   font-size: 13px;
   font-weight: 500;
-  color: #64748b;
+  color: var(--erp-muted, #6b7280);
 }
 .backlog-chips {
   display: flex;
@@ -386,7 +393,7 @@ onMounted(refreshAll)
 .backlog-chip {
   display: inline-flex;
   padding: 4px 10px;
-  border-radius: 999px;
+  border-radius: var(--erp-radius-pill, 999px);
   background: #f1f5f9;
   color: #334155;
   font-size: 13px;
@@ -395,13 +402,13 @@ onMounted(refreshAll)
   font-weight: 600;
 }
 .level-tag.overdue {
-  color: #dc2626;
+  color: var(--erp-level-overdue, #dc2626);
 }
 .level-tag.today {
-  color: #ea580c;
+  color: var(--erp-level-today, #ea580c);
 }
 .level-tag.soon {
-  color: #2563eb;
+  color: var(--erp-level-soon, #2563eb);
 }
 .empty-hint {
   margin-top: 8px;

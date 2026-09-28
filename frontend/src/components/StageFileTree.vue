@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <section class="panel-inner file-tree-section" :class="{ 'in-dialog': inDialog }">
     <div class="section-head">
       <h3 v-if="!inDialog">{{ t('order.filesOnly') }}</h3>
@@ -74,9 +74,10 @@
       <el-progress :percentage="uploadProgress" :stroke-width="10" :show-text="false" />
     </div>
 
-    <div v-if="!currentFolders.length && !currentFiles.length" class="muted">
-      {{ t('order.noFilesOnly') }}
-    </div>
+    <EmptyState
+      v-if="!currentFolders.length && !currentFiles.length"
+      :text="t('order.noFilesOnly')"
+    />
     <div v-else class="explorer-table">
       <div class="explorer-header">
         <span class="col-name">{{ t('order.colName') }}</span>
@@ -234,6 +235,7 @@ import {
 } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 import AttachmentFileRow from '@/components/AttachmentFileRow.vue'
+import EmptyState from '@/components/EmptyState.vue'
 import { downloadFile } from '@/utils/fileDownload'
 import { collectDropFileEntries, segmentsFromRelativePath } from '@/utils/folderUpload'
 import { formatDateTime } from '@/utils/formatDateTime'
@@ -898,13 +900,13 @@ defineExpose({ reload: load })
 .crumb {
   border: 0;
   background: transparent;
-  color: var(--erp-accent, #2563eb);
+  color: var(--erp-accent, #0f766e);
   cursor: pointer;
   padding: 2px 4px;
   border-radius: 4px;
 }
 .crumb.current {
-  color: var(--erp-ink, #111);
+  color: var(--erp-ink, #1f2933);
   font-weight: 600;
   cursor: default;
 }
@@ -912,7 +914,7 @@ defineExpose({ reload: load })
   background: #f1f5f9;
 }
 .crumb-sep {
-  color: var(--erp-muted, #94a3b8);
+  color: var(--erp-muted, #6b7280);
 }
 .folder-input {
   display: none;
@@ -924,27 +926,27 @@ defineExpose({ reload: load })
   gap: 10px 16px;
   margin-bottom: 12px;
   padding: 12px 14px;
-  border: 1px dashed var(--erp-border, #e2e8f0);
+  border: 1px dashed var(--erp-border, #e5e7eb);
   border-radius: 10px;
   background: #fafafa;
   transition: border-color 0.15s ease, background 0.15s ease;
 }
 .drop-zone.is-dragover {
-  border-color: var(--erp-accent, #2563eb);
-  background: var(--erp-accent-soft, #eff6ff);
+  border-color: var(--erp-accent, #0f766e);
+  background: var(--erp-accent-soft, #ccfbf1);
 }
 .drop-hint {
   margin: 0;
-  color: var(--erp-muted, #64748b);
+  color: var(--erp-muted, #6b7280);
   font-size: 13px;
 }
 .upload-target {
-  color: var(--erp-ink, #0f172a);
+  color: var(--erp-ink, #1f2933);
 }
 .upload-progress {
   margin-bottom: 12px;
   padding: 12px 14px;
-  border: 1px solid var(--erp-border, #e2e8f0);
+  border: 1px solid var(--erp-border, #e5e7eb);
   border-radius: 10px;
   background: #fff;
 }
@@ -962,15 +964,15 @@ defineExpose({ reload: load })
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--erp-ink, #0f172a);
+  color: var(--erp-ink, #1f2933);
 }
 .upload-progress-percent {
   flex-shrink: 0;
   font-variant-numeric: tabular-nums;
-  color: var(--erp-muted, #64748b);
+  color: var(--erp-muted, #6b7280);
 }
 .explorer-table {
-  border: 1px solid var(--erp-border, #e2e8f0);
+  border: 1px solid var(--erp-border, #e5e7eb);
   border-radius: 10px;
   overflow: hidden;
 }
@@ -985,8 +987,8 @@ defineExpose({ reload: load })
 .explorer-header {
   background: #f8fafc;
   font-size: 12px;
-  color: var(--erp-muted, #64748b);
-  border-bottom: 1px solid var(--erp-border, #e2e8f0);
+  color: var(--erp-muted, #6b7280);
+  border-bottom: 1px solid var(--erp-border, #e5e7eb);
 }
 .explorer-row {
   border-bottom: 1px solid #f1f5f9;
@@ -1006,7 +1008,7 @@ defineExpose({ reload: load })
   cursor: pointer;
   padding: 0;
   text-align: left;
-  color: var(--erp-ink, #0f172a);
+  color: var(--erp-ink, #1f2933);
   min-width: 0;
 }
 .name-text {
@@ -1028,7 +1030,7 @@ defineExpose({ reload: load })
   justify-content: flex-end;
 }
 .muted {
-  color: var(--erp-muted, #64748b);
+  color: var(--erp-muted, #6b7280);
 }
 
 @media (max-width: 720px) {

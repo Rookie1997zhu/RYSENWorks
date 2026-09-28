@@ -839,8 +839,7 @@ function onDetailLoaded() {
     return
   }
   selectedStage.value = 'order'
-  const query = { order: String(selectedOrderId.value), stage: 'order' }
-  router.replace({ name: 'orders', query })
+  patchReserved({ order: String(selectedOrderId.value), stage: 'order' })
 }
 
 async function submitForm() {

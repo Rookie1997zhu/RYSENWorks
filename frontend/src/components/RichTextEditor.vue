@@ -103,8 +103,8 @@ const props = defineProps({
   dropHint: { type: String, default: '支持拖拽或粘贴文件/图片' },
   enableMention: { type: Boolean, default: false },
   fetchMentionUsers: { type: Function, default: null },
-  mentionLoadingLabel: { type: String, default: '加载中…' },
-  mentionEmptyLabel: { type: String, default: '无匹配用户' },
+  mentionLoadingLabel: { type: String, default: '' },
+  mentionEmptyLabel: { type: String, default: '' },
 })
 
 const emit = defineEmits(['update:modelValue'])
@@ -654,8 +654,8 @@ defineExpose({ getHtml, hasContent, clear, getMentionedUserIds })
   transition: border-color 0.15s ease, background 0.15s ease;
 }
 .rich-editor-wrap.is-dragover {
-  border-color: var(--erp-accent, #2563eb);
-  background: var(--erp-accent-soft, #eff6ff);
+  border-color: var(--erp-accent, #0f766e);
+  background: var(--erp-accent-soft, #ccfbf1);
 }
 .rich-toolbar-extra {
   display: flex;
@@ -676,8 +676,8 @@ defineExpose({ getHtml, hasContent, clear, getMentionedUserIds })
   cursor: pointer;
 }
 .tool-btn:hover {
-  border-color: var(--erp-accent, #2563eb);
-  color: var(--erp-accent, #2563eb);
+  border-color: var(--erp-accent, #0f766e);
+  color: var(--erp-accent, #0f766e);
 }
 .tool-hint {
   font-size: 12px;
@@ -702,7 +702,7 @@ defineExpose({ getHtml, hasContent, clear, getMentionedUserIds })
   border-radius: 6px;
 }
 .rich-editor-wrap :deep(.ql-editor img.is-resizable-selected) {
-  outline: 2px solid var(--erp-accent, #2563eb);
+  outline: 2px solid var(--erp-accent, #0f766e);
   outline-offset: 2px;
 }
 .img-resize-overlay {
@@ -710,7 +710,7 @@ defineExpose({ getHtml, hasContent, clear, getMentionedUserIds })
   z-index: 5;
   pointer-events: none;
   box-sizing: border-box;
-  border: 2px solid var(--erp-accent, #2563eb);
+  border: 2px solid var(--erp-accent, #0f766e);
   border-radius: 6px;
 }
 .img-resize-presets {
@@ -733,8 +733,8 @@ defineExpose({ getHtml, hasContent, clear, getMentionedUserIds })
 }
 .preset-btn:hover,
 .preset-btn.active {
-  border-color: var(--erp-accent, #2563eb);
-  color: var(--erp-accent, #2563eb);
+  border-color: var(--erp-accent, #0f766e);
+  color: var(--erp-accent, #0f766e);
 }
 .img-resize-handle {
   position: absolute;
@@ -743,7 +743,7 @@ defineExpose({ getHtml, hasContent, clear, getMentionedUserIds })
   width: 14px;
   height: 14px;
   border-radius: 3px;
-  background: var(--erp-accent, #2563eb);
+  background: var(--erp-accent, #0f766e);
   border: 2px solid #fff;
   cursor: nwse-resize;
   pointer-events: auto;
@@ -784,7 +784,7 @@ defineExpose({ getHtml, hasContent, clear, getMentionedUserIds })
 }
 .mention-name {
   font-size: 13px;
-  color: var(--erp-ink, #111827);
+  color: var(--erp-ink, #1f2933);
 }
 .mention-user {
   font-size: 12px;

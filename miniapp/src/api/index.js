@@ -272,6 +272,70 @@ export function bomGenerateDocumentApi(bomId) {
   return request({ url: `/boms/${bomId}/generate-document/`, method: 'POST' })
 }
 
+export function approvalListApi(params = {}) {
+  return request({ url: '/approvals/', method: 'GET', data: params })
+}
+
+export function approvalDetailApi(id) {
+  return request({ url: `/approvals/${id}/`, method: 'GET' })
+}
+
+export function approvalCreateApi(payload) {
+  return request({ url: '/approvals/', method: 'POST', data: payload })
+}
+
+export function approvalCreateWithFileApi(payload, filePath) {
+  return uploadFile({
+    url: '/approvals/',
+    filePath,
+    name: 'files',
+    formData: { data: JSON.stringify(payload) },
+  })
+}
+
+export function approvalUpdateApi(id, payload) {
+  return request({ url: `/approvals/${id}/`, method: 'PATCH', data: payload })
+}
+
+export function approvalDecisionApi(id, payload) {
+  return request({ url: `/approvals/${id}/decision/`, method: 'POST', data: payload })
+}
+
+export function approvalWithdrawalApi(id) {
+  return request({ url: `/approvals/${id}/withdrawal/`, method: 'POST', data: {} })
+}
+
+export function approvalAttachmentUploadApi(id, filePath) {
+  return uploadFile({
+    url: `/approvals/${id}/attachments/`,
+    filePath,
+    name: 'file',
+  })
+}
+
+export function approvalAttachmentDeleteApi(id, attachmentId) {
+  return request({
+    url: `/approvals/${id}/attachments/${attachmentId}/`,
+    method: 'DELETE',
+  })
+}
+
+export function leaveBalanceApi(params = {}) {
+  return request({ url: '/approvals/leave-balance/', method: 'GET', data: params })
+}
+
+export function approvalSummaryApi() {
+  return request({ url: '/approvals/summary/', method: 'GET' })
+}
+
+export function approvalTranslationApi(id, targetLang) {
+  return request({
+    url: `/approvals/${id}/translation/`,
+    method: 'POST',
+    data: { target_lang: targetLang },
+  })
+}
+
 export function analyticsEventBatchCreateApi(payload) {
   return request({ url: '/analytics/events/', method: 'POST', data: payload, skipTracking: true })
 }

@@ -40,11 +40,11 @@ SUMMARY_TOTAL_ROW = 14
 
 LAST_COL = 14
 
-IMAGE_COL_WIDTH_PX = 110
-IMAGE_MAX_HEIGHT_PX = 140
+IMAGE_COL_WIDTH_PX = 200
+IMAGE_MAX_HEIGHT_PX = 190
 IMAGE_MAX_COUNT = 200
-DEFAULT_ROW_HEIGHT = 18
-DATA_ROW_MIN_HEIGHT = 36
+DEFAULT_ROW_HEIGHT = 160
+DATA_ROW_MIN_HEIGHT = 160
 GROUP_ROW_HEIGHT = 25.75
 GROUP_FILL = PatternFill("solid", fgColor="FF000000")
 GROUP_FONT = Font(name="나눔스퀘어_ac", size=16, bold=True, color="FFFFFFFF")
@@ -205,20 +205,15 @@ def _writeItemImages(ws, items, first_data_row: int) -> list[tuple[str, bool]]:
         try:
             img = XLImage(path)
             w, h = float(img.width or 1), float(img.height or 1)
-            scale = IMAGE_COL_WIDTH_PX / w
-            disp_w = IMAGE_COL_WIDTH_PX
-            disp_h = h * scale
-            if disp_h > IMAGE_MAX_HEIGHT_PX:
-                scale2 = IMAGE_MAX_HEIGHT_PX / disp_h
-                disp_w = disp_w * scale2
-                disp_h = IMAGE_MAX_HEIGHT_PX
+            box_w, box_h = IMAGE_COL_WIDTH_PX, IMAGE_MAX_HEIGHT_PX
+            scale = min(box_w / w, box_h / h)
+            disp_w, disp_h = w * scale, h * scale
             img.width = int(disp_w)
             img.height = int(disp_h)
             row = first_data_row + idx
             ws.add_image(img, f"C{row}")
-            row_h = max(DEFAULT_ROW_HEIGHT, disp_h * 0.75 + 4)
-            current = ws.row_dimensions[row].height or DEFAULT_ROW_HEIGHT
-            ws.row_dimensions[row].height = max(current, row_h)
+            # 明细 item 行高固定为 DEFAULT_ROW_HEIGHT，贴图不压矮也不额外抬高
+            ws.row_dimensions[row].height = DEFAULT_ROW_HEIGHT
             written += 1
         except Exception:
             logger.exception("embed bom image failed item=%s", item.id)
@@ -263,9 +258,7 @@ def renderBomWorkbook(bom: Bom) -> tuple[str, bytes]:
         _set(ws, f"L{row}", item.vendor_contact or "")
         _set(ws, f"M{row}", item.vendor_phone or "")
         _set(ws, f"N{row}", item.remark or "")
-        ws.row_dimensions[row].height = max(
-            ws.row_dimensions[row].height or DEFAULT_ROW_HEIGHT, DATA_ROW_MIN_HEIGHT
-        )
+        ws.row_dimensions[row].height = DATA_ROW_MIN_HEIGHT
 
     mc_row = _summaryRow(SUMMARY_MC_ROW, item_count)
     sale_row = _summaryRow(SUMMARY_SALE_ROW, item_count)

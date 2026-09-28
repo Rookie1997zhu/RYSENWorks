@@ -44,7 +44,7 @@ from apps.orders.serializers import user_display_name
 
 User = get_user_model()
 
-USER_AUDIT_FIELDS = ("username", "first_name", "role", "email", "is_active", "customer")
+USER_AUDIT_FIELDS = ("username", "first_name", "role", "email", "is_active", "hire_date", "customer")
 
 
 def _permissionMatrixSnapshot():
@@ -81,14 +81,17 @@ class LoginView(TokenObtainPairView):
         except TokenError as exc:
             raise InvalidToken(exc.args[0]) from exc
         except AuthenticationFailed:
+            reason = _loginFailureReason(username)
             recordLogin(
                 request,
                 method=LoginLog.Method.PASSWORD,
                 success=False,
                 username=username,
-                reason=_loginFailureReason(username),
+                reason=reason,
             )
-            raise
+            if reason == "AUTH_USER_DISABLED":
+                return fail("AUTH_USER_DISABLED", "账号已停用", request=request, status=403)
+            return fail("AUTH_INVALID_CREDENTIALS", "用户名或密码错误", request=request, status=401)
         except ValidationError:
             recordLogin(
                 request, method=LoginLog.Method.PASSWORD, success=False, username=username, reason="VALIDATION_ERROR"

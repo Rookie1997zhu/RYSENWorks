@@ -11,6 +11,10 @@
         <router-link to="/orders">{{ auth.isCustomer ? t('nav.myOrders') : t('nav.orders') }}</router-link>
         <router-link to="/schedule">{{ auth.isCustomer ? t('nav.mySchedule') : t('nav.schedule') }}</router-link>
         <router-link v-if="auth.canViewInventory" to="/inventory">{{ t('nav.inventory') }}</router-link>
+        <router-link v-if="!auth.isCustomer" to="/approvals" class="notif-link">
+          {{ t('nav.approvals') }}
+          <span v-if="auth.isAdmin && todoCount > 0" class="badge">{{ todoCount }}</span>
+        </router-link>
         <router-link to="/notifications" class="notif-link">
           {{ t('nav.notifications') }}
           <span v-if="unread > 0" class="badge">{{ unread }}</span>
@@ -49,6 +53,10 @@
           {{ auth.isCustomer ? t('nav.mySchedule') : t('nav.schedule') }}
         </router-link>
         <router-link v-if="auth.canViewInventory" to="/inventory" @click="drawerOpen = false">{{ t('nav.inventory') }}</router-link>
+        <router-link v-if="!auth.isCustomer" to="/approvals" class="notif-link" @click="drawerOpen = false">
+          {{ t('nav.approvals') }}
+          <span v-if="auth.isAdmin && todoCount > 0" class="badge">{{ todoCount }}</span>
+        </router-link>
         <router-link to="/notifications" class="notif-link" @click="drawerOpen = false">
           {{ t('nav.notifications') }}
           <span v-if="unread > 0" class="badge">{{ unread }}</span>
@@ -79,17 +87,19 @@
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { notificationUnreadApi } from '@/api'
 import { setLocale } from '@/i18n'
+import { startApprovalTodoPolling, stopApprovalTodoPolling, useApprovalTodo } from '@/composables/useApprovalTodo'
 
 const { t, locale } = useI18n()
 const auth = useAuthStore()
 const router = useRouter()
 const unread = ref(0)
+const { todoCount } = useApprovalTodo()
 const lang = ref(locale.value)
 const drawerOpen = ref(false)
 
@@ -123,9 +133,13 @@ async function refreshSession() {
     // keep cached user; 401 interceptor handles logout
   }
   await loadUnread()
+  if (auth.isAdmin) startApprovalTodoPolling()
 }
 
-onMounted(refreshSession)
+onMounted(() => {
+  refreshSession()
+})
+onBeforeUnmount(() => stopApprovalTodoPolling())
 defineExpose({ loadUnread })
 </script>
 

@@ -21,6 +21,7 @@ urlpatterns = [
     path("api/", include("apps.calendar_events.urls")),
     path("api/", include("apps.analytics.urls")),
     path("api/console/", include("apps.console.urls")),
+    path("api/", include("apps.approvals.urls")),
 ]
 
 if settings.DEBUG:

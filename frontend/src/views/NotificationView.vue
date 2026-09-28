@@ -5,7 +5,7 @@
       <el-button @click="markAll">{{ t('notification.markAllRead') }}</el-button>
     </div>
     <div class="panel">
-      <div v-if="items.length === 0" class="muted">{{ t('notification.empty') }}</div>
+      <EmptyState v-if="items.length === 0" :text="t('notification.empty')" />
       <div
         v-for="n in items"
         :key="n.id"
@@ -33,6 +33,7 @@ import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { notificationListApi, notificationReadAllApi, notificationReadApi } from '@/api'
 import { formatDateTime } from '@/utils/formatDateTime'
+import EmptyState from '@/components/EmptyState.vue'
 
 const { t, locale } = useI18n()
 const router = useRouter()

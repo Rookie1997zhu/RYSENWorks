@@ -190,86 +190,23 @@
         </div>
 
         <div ref="itemsTableRef" class="items-table-wrap">
+          <p v-if="canWrite" class="sheet-hint">{{ t('sheet.hint') }}</p>
           <el-table :data="form.items" border size="small" class="items-table">
-            <el-table-column type="index" width="44" />
-            <el-table-column :label="t('shipment.description')" min-width="140">
-              <template #default="{ row }">
-                <el-input v-model="row.description" size="small" :disabled="!canWrite" />
-              </template>
-            </el-table-column>
-            <el-table-column v-if="form.transport_mode === 'sea'" :label="t('shipment.nameCn')" min-width="100">
-              <template #default="{ row }">
-                <el-input v-model="row.name_cn" size="small" :disabled="!canWrite" />
-              </template>
-            </el-table-column>
-            <el-table-column v-if="form.transport_mode === 'sea'" :label="t('shipment.artNo')" width="100">
-              <template #default="{ row }">
-                <el-input v-model="row.art_no" size="small" :disabled="!canWrite" />
-              </template>
-            </el-table-column>
-            <el-table-column :label="t('shipment.quantity')" width="90">
-              <template #default="{ row }">
-                <el-input v-model="row.quantity" size="small" :disabled="!canWrite" @change="recalcRow(row)" />
-              </template>
-            </el-table-column>
-            <el-table-column :label="t('shipment.qtyPerCarton')" width="90">
-              <template #default="{ row }">
-                <el-input v-model="row.qty_per_carton" size="small" :disabled="!canWrite" @change="recalcRow(row)" />
-              </template>
-            </el-table-column>
-            <el-table-column :label="t('shipment.cartons')" width="80">
-              <template #default="{ row }">
-                <span>{{ displayNum(row.cartons) }}</span>
-              </template>
-            </el-table-column>
-            <el-table-column :label="t('shipment.grossPerCarton')" width="90">
-              <template #default="{ row }">
-                <el-input v-model="row.gross_per_carton" size="small" :disabled="!canWrite" @change="recalcRow(row)" />
-              </template>
-            </el-table-column>
-            <el-table-column :label="t('shipment.grossWeight')" width="90">
-              <template #default="{ row }">
-                <span>{{ displayNum(row.gross_weight) }}</span>
-              </template>
-            </el-table-column>
-            <el-table-column v-if="form.transport_mode === 'sea'" :label="t('shipment.netPerCarton')" width="90">
-              <template #default="{ row }">
-                <el-input v-model="row.net_per_carton" size="small" :disabled="!canWrite" @change="recalcRow(row)" />
-              </template>
-            </el-table-column>
-            <el-table-column :label="t('shipment.L')" width="70">
-              <template #default="{ row }">
-                <el-input v-model="row.length_cm" size="small" :disabled="!canWrite" @change="recalcRow(row)" />
-              </template>
-            </el-table-column>
-            <el-table-column :label="t('shipment.W')" width="70">
-              <template #default="{ row }">
-                <el-input v-model="row.width_cm" size="small" :disabled="!canWrite" @change="recalcRow(row)" />
-              </template>
-            </el-table-column>
-            <el-table-column :label="t('shipment.H')" width="70">
-              <template #default="{ row }">
-                <el-input v-model="row.height_cm" size="small" :disabled="!canWrite" @change="recalcRow(row)" />
-              </template>
-            </el-table-column>
-            <el-table-column :label="t('shipment.cbm')" width="90">
-              <template #default="{ row }">
-                <span>{{ displayNum(row.cbm) }}</span>
-              </template>
-            </el-table-column>
-            <el-table-column :label="t('shipment.unitPrice')" width="90">
-              <template #default="{ row }">
-                <el-input v-model="row.unit_price" size="small" :disabled="!canWrite" @change="recalcRow(row)" />
-              </template>
-            </el-table-column>
-            <el-table-column :label="t('shipment.amount')" width="90">
-              <template #default="{ row }">
-                <span>{{ displayNum(row.amount) }}</span>
-              </template>
-            </el-table-column>
-            <el-table-column :label="t('shipment.hsCode')" width="110">
-              <template #default="{ row }">
-                <el-input v-model="row.hs_code" size="small" :disabled="!canWrite" />
+            <el-table-column
+              v-for="col in sheetColumns"
+              :key="col.key"
+              :label="col.label"
+              :width="col.width"
+              :min-width="col.minWidth"
+            >
+              <template #default="{ row, $index }">
+                <SheetTextCell
+                  :row="row"
+                  :row-index="$index"
+                  :column="col"
+                  :locked="!canWrite"
+                  @change="recalcRow(row)"
+                />
               </template>
             </el-table-column>
             <el-table-column v-if="canWrite" width="60" fixed="right">
@@ -316,7 +253,17 @@
     <PasteReviewDialog
       v-model:visible="pasteDialogVisible"
       :preview="pastePreview"
-      @confirm="onPasteConfirm"
+      @confirm="confirmPaste"
+    />
+    <SheetContextMenu
+      :open="menu.open"
+      :x="menu.x"
+      :y="menu.y"
+      @close="closeMenu"
+      @insert-above="insertAbove"
+      @insert-below="insertBelow"
+      @delete-rows="deleteSelectedRows"
+      @clear="clearSelectionContents"
     />
   </section>
 </template>
@@ -337,8 +284,9 @@ import {
 import { useAuthStore } from '@/stores/auth'
 import EmptyState from '@/components/EmptyState.vue'
 import PasteReviewDialog from '@/components/PasteReviewDialog.vue'
-import { useTableKeyboardNav } from '@/composables/useTableKeyboardNav'
-import { useTablePaste } from '@/composables/useTablePaste'
+import SheetContextMenu from '@/components/SheetContextMenu.vue'
+import SheetTextCell from '@/components/SheetTextCell.vue'
+import { useDocumentSheet } from '@/composables/useDocumentSheet'
 import { registerPoll, unregisterPoll } from '@/utils/pollScheduler'
 
 const props = defineProps({
@@ -551,6 +499,7 @@ function applyShipment(s) {
     selectedCustomerId.value = null
     selectedEndCustomerId.value = null
     consigneeSourceType.value = 'end_customer'
+    clearHistory()
     return
   }
   Object.keys(base).forEach((key) => {
@@ -558,6 +507,7 @@ function applyShipment(s) {
     form[key] = s[key] ?? base[key]
   })
   form.items = (s.items || []).map((it) => ({ ...blankItem(), ...it }))
+  clearHistory()
   selectedCustomerId.value = s.customer || null
   selectedEndCustomerId.value = s.end_customer || null
   consigneeSourceType.value = s.end_customer ? 'end_customer' : 'customer'
@@ -694,66 +644,68 @@ function onModeChange() {
 }
 
 function addItem() {
+  pushHistory()
   form.items.push(blankItem())
 }
 
 function removeItem(index) {
+  pushHistory()
   form.items.splice(index, 1)
 }
 
 const itemsTableRef = ref(null)
-useTableKeyboardNav({
-  containerRef: itemsTableRef,
-  canWrite,
-  addRow: addItem,
-  removeRow: removeItem,
-  items: computed(() => form.items),
-})
-
-const pasteDialogVisible = ref(false)
-const pastePreview = ref(null)
-const pasteColumns = computed(() => {
-  const cols = [{ key: 'description', label: t('shipment.description'), type: 'text' }]
+const sheetColumns = computed(() => {
+  const cols = [
+    { key: 'line_no', label: '', type: 'computed', width: 44, display: (_row, index) => index + 1 },
+    { key: 'description', label: t('shipment.description'), type: 'text', minWidth: 140 },
+  ]
   if (form.transport_mode === 'sea') {
     cols.push(
-      { key: 'name_cn', label: t('shipment.nameCn'), type: 'text' },
-      { key: 'art_no', label: t('shipment.artNo'), type: 'text' },
+      { key: 'name_cn', label: t('shipment.nameCn'), type: 'text', minWidth: 100 },
+      { key: 'art_no', label: t('shipment.artNo'), type: 'text', width: 100 },
     )
   }
   cols.push(
-    { key: 'quantity', label: t('shipment.quantity'), type: 'number' },
-    { key: 'qty_per_carton', label: t('shipment.qtyPerCarton'), type: 'number' },
-    { key: 'gross_per_carton', label: t('shipment.grossPerCarton'), type: 'number' },
+    { key: 'quantity', label: t('shipment.quantity'), type: 'number', width: 90 },
+    { key: 'qty_per_carton', label: t('shipment.qtyPerCarton'), type: 'number', width: 90 },
+    { key: 'cartons', label: t('shipment.cartons'), type: 'computed', width: 80, display: (row) => displayNum(row.cartons) },
+    { key: 'gross_per_carton', label: t('shipment.grossPerCarton'), type: 'number', width: 90 },
+    { key: 'gross_weight', label: t('shipment.grossWeight'), type: 'computed', width: 90, display: (row) => displayNum(row.gross_weight) },
   )
   if (form.transport_mode === 'sea') {
-    cols.push({ key: 'net_per_carton', label: t('shipment.netPerCarton'), type: 'number' })
+    cols.push({ key: 'net_per_carton', label: t('shipment.netPerCarton'), type: 'number', width: 90 })
   }
   cols.push(
-    { key: 'length_cm', label: t('shipment.L'), type: 'number' },
-    { key: 'width_cm', label: t('shipment.W'), type: 'number' },
-    { key: 'height_cm', label: t('shipment.H'), type: 'number' },
-    { key: 'unit_price', label: t('shipment.unitPrice'), type: 'number' },
-    { key: 'hs_code', label: t('shipment.hsCode'), type: 'text' },
+    { key: 'length_cm', label: t('shipment.L'), type: 'number', width: 70 },
+    { key: 'width_cm', label: t('shipment.W'), type: 'number', width: 70 },
+    { key: 'height_cm', label: t('shipment.H'), type: 'number', width: 70 },
+    { key: 'cbm', label: t('shipment.cbm'), type: 'computed', width: 90, display: (row) => displayNum(row.cbm) },
+    { key: 'unit_price', label: t('shipment.unitPrice'), type: 'number', width: 90 },
+    { key: 'amount', label: t('shipment.amount'), type: 'computed', width: 90, display: (row) => displayNum(row.amount) },
+    { key: 'hs_code', label: t('shipment.hsCode'), type: 'text', width: 110 },
   )
   return cols
 })
-const { applyPaste } = useTablePaste({
+const {
+  menu,
+  closeMenu,
+  insertAbove,
+  insertBelow,
+  deleteSelectedRows,
+  clearSelectionContents,
+  pasteDialogVisible,
+  pastePreview,
+  confirmPaste,
+  clearHistory,
+  pushHistory,
+} = useDocumentSheet({
   containerRef: itemsTableRef,
   canWrite,
   items: () => form.items,
+  columns: sheetColumns,
   blankItem,
   recalcRow,
-  columns: pasteColumns,
-  onPreview: (preview) => {
-    pastePreview.value = preview
-    pasteDialogVisible.value = true
-  },
 })
-
-function onPasteConfirm(preview) {
-  applyPaste(preview)
-  pastePreview.value = null
-}
 
 function buildPayload() {
   const items = form.items.map((it, idx) => {

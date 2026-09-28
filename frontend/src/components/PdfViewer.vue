@@ -223,7 +223,7 @@ onBeforeUnmount(() => {
 .pdf-page-label,
 .pdf-zoom-label {
   font-size: 13px;
-  color: var(--erp-muted, #64748b);
+  color: var(--erp-muted, #6b7280);
 }
 .pdf-progress {
   padding: 4px 0 8px;
@@ -231,7 +231,7 @@ onBeforeUnmount(() => {
 .pdf-scroll {
   max-height: calc(92vh - 140px);
   overflow: auto;
-  border: 1px solid var(--erp-border, #e2e8f0);
+  border: 1px solid var(--erp-border, #e5e7eb);
   border-radius: 8px;
   background: #f1f5f9;
   text-align: center;
@@ -247,6 +247,6 @@ onBeforeUnmount(() => {
 .muted {
   margin: 6px 0 0;
   font-size: 12px;
-  color: var(--erp-muted, #64748b);
+  color: var(--erp-muted, #6b7280);
 }
 </style>

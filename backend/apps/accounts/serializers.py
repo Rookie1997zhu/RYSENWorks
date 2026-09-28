@@ -28,6 +28,7 @@ class UserSerializer(serializers.ModelSerializer):
             "role",
             "email",
             "is_active",
+            "hire_date",
             "customer",
             "customer_name",
             "wechat_bound",
@@ -68,6 +69,7 @@ class UserCreateSerializer(serializers.ModelSerializer):
             "role",
             "email",
             "is_active",
+            "hire_date",
             "customer",
         )
 
@@ -97,7 +99,7 @@ class UserCreateSerializer(serializers.ModelSerializer):
 class UserUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
-        fields = ("first_name", "last_name", "role", "email", "is_active", "customer")
+        fields = ("first_name", "last_name", "role", "email", "is_active", "hire_date", "customer")
 
     def validate_role(self, value):
         valid = {c[0] for c in User.Role.choices}

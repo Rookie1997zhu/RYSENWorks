@@ -1,7 +1,11 @@
 <script>
+import { refreshApprovalTabBadge } from './utils/tabBar.js'
+
 export default {
   onLaunch() {},
-  onShow() {},
+  onShow() {
+    refreshApprovalTabBadge()
+  },
   onHide() {},
 }
 </script>

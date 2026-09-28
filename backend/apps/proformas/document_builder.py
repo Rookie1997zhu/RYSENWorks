@@ -33,10 +33,10 @@ REMARK_LABEL_OFFSET = 5 # total+5 : "2. Remark：" (sample A27)
 SIGN_OFFSET = 7         # total+7 : customer signature (sample A29)
 LAST_COL = 15
 
-IMAGE_COL_WIDTH_PX = 110
-IMAGE_MAX_HEIGHT_PX = 70
+IMAGE_COL_WIDTH_PX = 200
+IMAGE_MAX_HEIGHT_PX = 190
 IMAGE_MAX_COUNT = 100
-DEFAULT_ROW_HEIGHT = 44.5
+DEFAULT_ROW_HEIGHT = 160
 
 DEFAULT_LOGISTICS_NOTE = "국제물류 / 송금방식 확인중…"
 DEFAULT_OFFER_NOTE = "We take the pleasure in offering you as follows :"
@@ -269,20 +269,15 @@ def _writeItemImages(ws, items, first_data_row: int) -> list[tuple[str, bool]]:
         try:
             img = XLImage(path)
             w, h = float(img.width or 1), float(img.height or 1)
-            scale = IMAGE_COL_WIDTH_PX / w
-            disp_w = IMAGE_COL_WIDTH_PX
-            disp_h = h * scale
-            if disp_h > IMAGE_MAX_HEIGHT_PX:
-                scale2 = IMAGE_MAX_HEIGHT_PX / disp_h
-                disp_w *= scale2
-                disp_h = IMAGE_MAX_HEIGHT_PX
+            box_w, box_h = IMAGE_COL_WIDTH_PX, IMAGE_MAX_HEIGHT_PX
+            scale = min(box_w / w, box_h / h)
+            disp_w, disp_h = w * scale, h * scale
             img.width = int(disp_w)
             img.height = int(disp_h)
             row = first_data_row + idx
             ws.add_image(img, f"E{row}")
-            row_h = max(DEFAULT_ROW_HEIGHT, disp_h * 0.75 + 4)
-            current = ws.row_dimensions[row].height or DEFAULT_ROW_HEIGHT
-            ws.row_dimensions[row].height = max(current, row_h)
+            # 明细行高固定为 DEFAULT_ROW_HEIGHT，贴图不压矮也不额外抬高
+            ws.row_dimensions[row].height = DEFAULT_ROW_HEIGHT
             written += 1
         except Exception:
             logger.exception("embed pi image failed item=%s", item.id)
@@ -359,6 +354,7 @@ def renderProformaWorkbook(proforma: ProformaInvoice) -> tuple[str, bytes]:
         ws[f"O{row}"].value = f'=IF(K{row}=0,"",H{row}/K{row}-1)'
         ws[f"O{row}"].number_format = PCT_FMT
         _merge(ws, f"B{row}:C{row}")
+        ws.row_dimensions[row].height = DEFAULT_ROW_HEIGHT
 
     # Totals (sample merge A{total}:F{total})
     _set(ws, f"A{total_row}", "Total(￥)")
