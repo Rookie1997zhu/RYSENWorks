@@ -1,0 +1,14 @@
+[Unit]
+Description=ERP release agent
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=simple
+WorkingDirectory=/root/easy ERP
+ExecStart=/bin/bash "/root/easy ERP/deploy/release-agent.sh"
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -1067,5 +1067,13 @@ export default {
     GEMINI_TRANSLATE_FAILED: '翻译失败，请稍后重试',
     ORDER_ALREADY_DONE: '订单已完成',
     ORDER_AT_FIRST_STAGE: '已在首个阶段，无法回档',
+    RELEASE_PASSWORD_INVALID: '密码不正确',
+    RELEASE_JOB_IN_PROGRESS: '已有发布任务正在进行',
+    RELEASE_JOB_NOT_CANCELLABLE: '只能取消尚未开始的发布',
+    RELEASE_RATE_LIMITED: '发布过于频繁，请稍后再试',
+    RELEASE_JOB_STALE: '发布任务超时未结束',
+    EXPORT_TOO_MANY_ROWS: '导出行数超过 50000，请缩小日期区间',
+    EXPORT_RANGE_INVALID: '请选择有效的日期区间',
+    STORAGE_SCAN_IN_PROGRESS: '已有存储统计正在进行',
   },
 }

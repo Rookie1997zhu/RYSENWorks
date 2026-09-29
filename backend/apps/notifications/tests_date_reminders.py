@@ -176,3 +176,19 @@ class OrderAttentionApiTests(TestCase):
         denied = self.client.get("/api/orders/attention/")
         self.assertEqual(denied.status_code, 403)
         self.assertEqual(denied.data["code"], "AUTH_FORBIDDEN")
+
+    def test_cover_image_url(self):
+        self.client.force_authenticate(self.admin)
+        with mock.patch("apps.orders.views.timezone.localdate", return_value=self.today):
+            empty = self.client.get("/api/orders/attention/")
+        self.assertEqual(empty.status_code, 200, empty.data)
+        self.assertEqual(empty.data["data"]["delivery"][0]["cover_image_url"], "")
+        self.assertEqual(empty.data["data"]["milestone"][0]["cover_image_url"], "")
+
+        self.order.image_html = '<p><img src="https://cdn.example/cover.png"></p>'
+        self.order.save(update_fields=["image_html", "updated_at"])
+        with mock.patch("apps.orders.views.timezone.localdate", return_value=self.today):
+            filled = self.client.get("/api/orders/attention/")
+        self.assertEqual(filled.status_code, 200, filled.data)
+        self.assertEqual(filled.data["data"]["delivery"][0]["cover_image_url"], "https://cdn.example/cover.png")
+        self.assertEqual(filled.data["data"]["milestone"][0]["cover_image_url"], "https://cdn.example/cover.png")

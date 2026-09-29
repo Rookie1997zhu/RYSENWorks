@@ -135,6 +135,22 @@ class OtherDeliveryApiTests(TestCase):
         backlog_total = sum(row["count"] for row in att.data["data"]["stage_backlog"])
         self.assertEqual(len(delivery_ids) + other.data["data"]["pagination"]["count"], backlog_total)
 
+    def test_cover_image_url(self):
+        with mock.patch("apps.orders.views.timezone.localdate", return_value=self.today):
+            empty = self.client.get("/api/orders/other-delivery/", {"page_size": 20})
+        self.assertEqual(empty.status_code, 200, empty.data)
+        by_no = {item["order_no"]: item for item in empty.data["data"]["items"]}
+        self.assertEqual(by_no["OD-FAR-A"]["cover_image_url"], "")
+
+        self.far_a.image_html = '<p><img src="https://cdn.example/far-a.png"></p>'
+        self.far_a.save(update_fields=["image_html", "updated_at"])
+        with mock.patch("apps.orders.views.timezone.localdate", return_value=self.today):
+            filled = self.client.get("/api/orders/other-delivery/", {"page_size": 20})
+        self.assertEqual(filled.status_code, 200, filled.data)
+        by_no = {item["order_no"]: item for item in filled.data["data"]["items"]}
+        self.assertEqual(by_no["OD-FAR-A"]["cover_image_url"], "https://cdn.example/far-a.png")
+        self.assertEqual(by_no["OD-FAR-B"]["cover_image_url"], "")
+
     def test_customer_forbidden(self):
         self.client.force_authenticate(user=self.customer_user)
         res = self.client.get("/api/orders/other-delivery/")

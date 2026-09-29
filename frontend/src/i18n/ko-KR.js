@@ -1066,5 +1066,13 @@ export default {
     GEMINI_TRANSLATE_FAILED: '번역에 실패했습니다. 잠시 후 다시 시도해 주세요',
     ORDER_ALREADY_DONE: '이미 완료된 주문입니다',
     ORDER_AT_FIRST_STAGE: '첫 단계라서 되돌릴 수 없습니다',
+    RELEASE_PASSWORD_INVALID: '비밀번호가 올바르지 않습니다',
+    RELEASE_JOB_IN_PROGRESS: '진행 중인 배포 작업이 있습니다',
+    RELEASE_JOB_NOT_CANCELLABLE: '아직 시작하지 않은 배포만 취소할 수 있습니다',
+    RELEASE_RATE_LIMITED: '배포 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요',
+    RELEASE_JOB_STALE: '배포 작업이 제한 시간 안에 끝나지 않았습니다',
+    EXPORT_TOO_MANY_ROWS: '내보내기 행이 50000을 초과했습니다. 날짜 구간을 줄이세요',
+    EXPORT_RANGE_INVALID: '올바른 날짜 구간을 선택하세요',
+    STORAGE_SCAN_IN_PROGRESS: '저장 용량 집계가 이미 진행 중입니다',
   },
 }

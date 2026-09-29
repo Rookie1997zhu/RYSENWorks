@@ -107,6 +107,10 @@ const TARGET_TYPES = [
   'companyprofile',
   'freightrate',
   'system_setting',
+  'approval',
+  'release_job',
+  'role_permission',
+  'export',
 ]
 const ACTION_TAG = { create: 'success', update: 'primary', delete: 'danger', reset_password: 'warning', force_logout: 'warning' }
 const PAGE_SIZE = 20

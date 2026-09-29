@@ -122,6 +122,21 @@ const router = createRouter({
           component: () => import('@/views/console/ConsoleMonitorView.vue'),
         },
         {
+          path: 'storage',
+          name: 'console-storage',
+          component: () => import('@/views/console/ConsoleStorageView.vue'),
+        },
+        {
+          path: 'export',
+          name: 'console-export',
+          component: () => import('@/views/console/ConsoleExportView.vue'),
+        },
+        {
+          path: 'release',
+          name: 'console-release',
+          component: () => import('@/views/console/ConsoleReleaseView.vue'),
+        },
+        {
           path: 'settings',
           name: 'console-settings',
           component: () => import('@/views/console/ConsoleSettingsView.vue'),

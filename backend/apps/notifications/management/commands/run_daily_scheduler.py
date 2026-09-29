@@ -8,6 +8,7 @@ from django.utils import timezone
 
 from apps.analytics.services import purgeEventsOlderThan, rollupRecentDays
 from apps.analytics.weekly_report import runScheduledWeeklyReport
+from apps.console.storage_scan import runScheduledStorageScan
 from apps.common.system_settings import reminderConfig
 from apps.common.scheduler_state import (
     HEARTBEAT_INTERVAL_SECONDS,
@@ -38,6 +39,7 @@ def _dailyJobs():
         ),
         # after rollup so last week's stats are complete
         ("weekly_ai_report", runScheduledWeeklyReport),
+        ("storage_scan", runScheduledStorageScan),
     ]
 
 

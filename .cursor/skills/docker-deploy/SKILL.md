@@ -60,6 +60,14 @@ cd <frontend_dir> && <build_cmd> && cd .. && <compose_cmd> restart <static_servi
 cd frontend && yarn build && cd .. && docker compose restart nginx
 ```
 
+**本仓库（easy ERP）**：`frontend/Dockerfile` 在镜像内执行 `npm ci` 与 `npm run build`，宿主机不需要 Node。更新前端执行：
+
+```bash
+docker compose up -d --build frontend
+```
+
+不要先在宿主机 `npm run build` 再只重启容器，那样不会把新页面打进镜像。
+
 ---
 
 ## 后端更新部署（可执行）

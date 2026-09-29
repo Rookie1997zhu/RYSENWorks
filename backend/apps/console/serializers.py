@@ -2,6 +2,7 @@ import re
 
 from rest_framework import serializers
 
+from apps.console.models import ReleaseJob
 from apps.common.permission_registry import (
     ALL_PERMISSION_CODES,
     CONFIGURABLE_ROLES,
@@ -102,3 +103,38 @@ class RolePermissionMatrixUpdateSerializer(serializers.Serializer):
                             f"取消 {code} 前须先取消：{', '.join(dependents)}"
                         )
         return value
+
+
+class ReleaseCreateSerializer(serializers.Serializer):
+    target = serializers.ChoiceField(choices=["frontend", "backend", "all"])
+    password = serializers.CharField(write_only=True, trim_whitespace=False)
+
+
+class ReleaseJobSerializer(serializers.ModelSerializer):
+    requested_by_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ReleaseJob
+        fields = (
+            "id",
+            "target",
+            "status",
+            "requested_by_name",
+            "created_at",
+            "started_at",
+            "finished_at",
+            "migrations_applied",
+            "backup_file",
+            "error_code",
+        )
+        read_only_fields = fields
+
+    def get_requested_by_name(self, obj):
+        user = obj.requested_by
+        return user.username if user else ""
+
+
+class ReleaseJobDetailSerializer(ReleaseJobSerializer):
+    class Meta(ReleaseJobSerializer.Meta):
+        fields = ReleaseJobSerializer.Meta.fields + ("log",)
+        read_only_fields = fields

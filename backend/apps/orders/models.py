@@ -101,6 +101,35 @@ class Order(models.Model):
         self.save(update_fields=["current_stage", "updated_at"])
 
 
+class OrderStageTransition(models.Model):
+    """One stage change recorded from the moment this feature ships. History is not backfilled."""
+
+    class Kind(models.TextChoices):
+        CREATE = "create", "新建"
+        ADVANCE = "advance", "推进"
+        ROLLBACK = "rollback", "回档"
+
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="stage_transitions")
+    from_stage = models.CharField(max_length=20, blank=True, default="")
+    to_stage = models.CharField(max_length=20)
+    kind = models.CharField(max_length=16, choices=Kind.choices)
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="stage_transitions",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        indexes = [
+            models.Index(fields=["order", "created_at"], name="stage_order_created"),
+            models.Index(fields=["to_stage", "created_at"], name="stage_to_created"),
+        ]
+
+
 class StageAttachment(models.Model):
     class ReviewStatus(models.TextChoices):
         NONE = "none", "无需审核"

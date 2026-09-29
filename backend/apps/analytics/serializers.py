@@ -99,7 +99,7 @@ class RankingQuerySerializer(RangeQuerySerializer):
 
     dimension = serializers.ChoiceField(choices=RANKING_DIMENSIONS)
     sort = serializers.ChoiceField(choices=SORT_FIELDS, required=False, default="count")
-    limit = serializers.IntegerField(required=False, default=20, min_value=1, max_value=100)
+    limit = serializers.IntegerField(required=False, default=20, min_value=1, max_value=500)
 
 
 class EventListQuerySerializer(RangeQuerySerializer):

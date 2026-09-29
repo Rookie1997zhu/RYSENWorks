@@ -23,6 +23,7 @@ from apps.analytics.weekly_report import (
     lastCompletedWeekStart,
     requestWeeklyReport,
 )
+from apps.analytics.insights import approvalInsights, orderStageInsights, userActivity
 from apps.analytics.services import (
     dayBounds,
     overviewForRange,
@@ -79,6 +80,33 @@ class AnalyticsRankingView(APIView):
             for item in items:
                 item["label"] = names.get(str(item["key"]), str(item["key"]))
         return ok({"items": items}, request=request)
+
+
+class AnalyticsOrderStageView(APIView):
+    permission_classes = [IsAuthenticated, IsAdminRole]
+
+    def get(self, request):
+        query = RangeQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        return ok(orderStageInsights(query.validated_data["days"]), request=request)
+
+
+class AnalyticsUserActivityView(APIView):
+    permission_classes = [IsAuthenticated, IsAdminRole]
+
+    def get(self, request):
+        query = RangeQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        return ok(userActivity(query.validated_data["days"]), request=request)
+
+
+class AnalyticsApprovalView(APIView):
+    permission_classes = [IsAuthenticated, IsAdminRole]
+
+    def get(self, request):
+        query = RangeQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        return ok(approvalInsights(query.validated_data["days"]), request=request)
 
 
 class WeeklyReportListCreateView(APIView):

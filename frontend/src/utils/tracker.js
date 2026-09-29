@@ -15,7 +15,7 @@ const RAGE_WINDOW_MS = 1000
 const RAGE_CLICK_COUNT = 3
 
 /** 成功的写操作按 URL 映射为业务动作；只收录关心的关键动作 */
-const ACTION_PATTERNS = [
+export const ACTION_PATTERNS = [
   ['post', /^\/orders\/?$/, 'order_create'],
   ['post', /^\/orders\/\d+\/advance\/?$/, 'order_advance'],
   ['post', /^\/orders\/\d+\/rollback\/?$/, 'order_rollback'],
@@ -28,6 +28,10 @@ const ACTION_PATTERNS = [
   ['post', /^\/orders\/\d+\/proforma-invoices\/?$/, 'pi_create'],
   ['post', /^\/proforma-invoices\/\d+\/generate-document\/?$/, 'pi_generate'],
   ['post', /^\/inventory\/items\/adjust\/?$/, 'inventory_adjust'],
+  ['post', /^\/approvals\/?$/, 'approval_create'],
+  ['post', /^\/approvals\/\d+\/decision\/?$/, 'approval_decide'],
+  ['post', /^\/approvals\/\d+\/withdrawal\/?$/, 'approval_withdraw'],
+  ['post', /^\/approvals\/\d+\/attachments\/?$/, 'approval_attachment_upload'],
 ]
 
 const state = {

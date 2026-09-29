@@ -65,8 +65,10 @@ from apps.orders.attention import (
     offsetDays,
     otherDeliveryQuerySet,
 )
-from apps.orders.models import Order, OrderMilestone, StageAttachment, StageComment, StageFolder
+from apps.orders.models import Order, OrderMilestone, OrderStageTransition, StageAttachment, StageComment, StageFolder
+from apps.orders.services import recordStageTransition
 from apps.orders.rich_media_urls import (
+    extractFirstImageSrc,
     markOssObjectExists,
     prefetchCoverImageExistence,
     resignMediaSrc,
@@ -373,6 +375,10 @@ class OrderViewSet(viewsets.ModelViewSet):
             request=request,
         )
 
+    def _coverImageUrl(self, order) -> str:
+        src = extractFirstImageSrc(getattr(order, "image_html", "") or "")
+        return resignMediaSrc(src, self.request)
+
     @action(detail=False, methods=["get"], url_path="attention")
     def attention(self, request):
         query = OrderAttentionQuerySerializer(data=request.query_params)
@@ -411,7 +417,8 @@ class OrderViewSet(viewsets.ModelViewSet):
             for row in stage_rows
         ]
 
-        delivery_items = []
+        delivery_rows = []
+        milestone_rows = []
         if limit > 0:
             delivery_qs = deliveryAttentionQuerySet(today, ahead, base_qs=base_qs)
             scored = []
@@ -419,45 +426,54 @@ class OrderViewSet(viewsets.ModelViewSet):
                 offset = offsetDays(order.delivery_date, today)
                 scored.append((offset, order))
             scored.sort(key=lambda item: (item[0], item[1].id))
-            for offset, order in scored[:limit]:
-                customer = order.customer
-                delivery_items.append(
-                    {
-                        "order_id": order.id,
-                        "order_no": order.order_no,
-                        "name": order.name,
-                        "customer_name": customer.display_name if customer else "",
-                        "delivery_date": order.delivery_date.isoformat(),
-                        "offset_days": offset,
-                        "level": attentionLevel(offset),
-                        "current_stage": order.current_stage,
-                        "current_stage_label": order.get_current_stage_display(),
-                    }
-                )
+            delivery_rows = scored[:limit]
 
-        milestone_items = []
-        if limit > 0:
             milestone_qs = milestoneAttentionQuerySet(today, ahead, overdue, base_qs=base_qs)
             scored = []
             for milestone in milestone_qs:
                 offset = offsetDays(milestone.date, today)
                 scored.append((offset, milestone))
             scored.sort(key=lambda item: (item[0], item[1].id))
-            for offset, milestone in scored[:limit]:
-                order = milestone.order
-                milestone_items.append(
-                    {
-                        "order_id": order.id,
-                        "order_no": order.order_no,
-                        "milestone_id": milestone.id,
-                        "kind": milestone.kind,
-                        "kind_label": milestone.get_kind_display(),
-                        "title": milestone.title,
-                        "date": milestone.date.isoformat(),
-                        "offset_days": offset,
-                        "level": attentionLevel(offset),
-                    }
-                )
+            milestone_rows = scored[:limit]
+            prefetchCoverImageExistence(
+                [order for _, order in delivery_rows] + [milestone.order for _, milestone in milestone_rows]
+            )
+
+        delivery_items = []
+        for offset, order in delivery_rows:
+            customer = order.customer
+            delivery_items.append(
+                {
+                    "order_id": order.id,
+                    "order_no": order.order_no,
+                    "name": order.name,
+                    "customer_name": customer.display_name if customer else "",
+                    "delivery_date": order.delivery_date.isoformat(),
+                    "offset_days": offset,
+                    "level": attentionLevel(offset),
+                    "current_stage": order.current_stage,
+                    "current_stage_label": order.get_current_stage_display(),
+                    "cover_image_url": self._coverImageUrl(order),
+                }
+            )
+
+        milestone_items = []
+        for offset, milestone in milestone_rows:
+            order = milestone.order
+            milestone_items.append(
+                {
+                    "order_id": order.id,
+                    "order_no": order.order_no,
+                    "milestone_id": milestone.id,
+                    "kind": milestone.kind,
+                    "kind_label": milestone.get_kind_display(),
+                    "title": milestone.title,
+                    "date": milestone.date.isoformat(),
+                    "offset_days": offset,
+                    "level": attentionLevel(offset),
+                    "cover_image_url": self._coverImageUrl(order),
+                }
+            )
 
         return ok(
             {
@@ -486,6 +502,7 @@ class OrderViewSet(viewsets.ModelViewSet):
         qs = otherDeliveryQuerySet(today, ahead, base_qs=self.get_queryset())
         page = self.paginate_queryset(qs)
         rows = page if page is not None else list(qs)
+        prefetchCoverImageExistence(rows)
 
         items = []
         for order in rows:
@@ -500,6 +517,7 @@ class OrderViewSet(viewsets.ModelViewSet):
                     "offset_days": offsetDays(order.delivery_date, today),
                     "current_stage": order.current_stage,
                     "current_stage_label": order.get_current_stage_display(),
+                    "cover_image_url": self._coverImageUrl(order),
                 }
             )
 
@@ -517,7 +535,15 @@ class OrderViewSet(viewsets.ModelViewSet):
         prev_stage = order.current_stage
         stage_labels = dict(Order.Stage.choices)
         try:
-            order.advance()
+            with transaction.atomic():
+                order.advance()
+                recordStageTransition(
+                    order=order,
+                    from_stage=prev_stage,
+                    to_stage=order.current_stage,
+                    kind=OrderStageTransition.Kind.ADVANCE,
+                    actor=request.user,
+                )
         except ValueError as exc:
             return fail("ORDER_ALREADY_DONE", str(exc), request=request, status=400)
         create_notification(
@@ -544,7 +570,15 @@ class OrderViewSet(viewsets.ModelViewSet):
         from_stage = order.current_stage
         stage_labels = dict(Order.Stage.choices)
         try:
-            order.rollback()
+            with transaction.atomic():
+                order.rollback()
+                recordStageTransition(
+                    order=order,
+                    from_stage=from_stage,
+                    to_stage=order.current_stage,
+                    kind=OrderStageTransition.Kind.ROLLBACK,
+                    actor=request.user,
+                )
         except ValueError as exc:
             return fail("ORDER_AT_FIRST_STAGE", str(exc), request=request, status=400)
         create_notification(

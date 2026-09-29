@@ -1,4 +1,5 @@
 import json
+import os
 
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404
@@ -239,6 +240,15 @@ class ApprovalAttachmentView(APIView):
             updated = addAttachments(approval, request.user, uploads)
         except ApprovalError as exc:
             return _error(exc, request)
+        names = [os.path.basename(getattr(item, "name", "") or "") for item in uploads]
+        recordAudit(
+            request,
+            target_type="approval",
+            target_id=updated.pk,
+            action=AuditLog.Action.CREATE,
+            target_label=updated.doc_no,
+            changes={"attachments": [None, names]},
+        )
         return ok(ApprovalSerializer(_reload(updated)).data, message="已上传", request=request, status=201)
 
 
@@ -252,10 +262,19 @@ class ApprovalAttachmentDetailView(APIView):
         attachment = approval.attachments.filter(pk=aid).first()
         if attachment is None:
             return fail("NOT_FOUND", "附件不存在", request=request, status=404)
+        name = attachment.original_name or os.path.basename(attachment.file.name or "")
         try:
             removeAttachment(approval, attachment, request.user)
         except ApprovalError as exc:
             return _error(exc, request)
+        recordAudit(
+            request,
+            target_type="approval",
+            target_id=approval.pk,
+            action=AuditLog.Action.DELETE,
+            target_label=approval.doc_no,
+            changes={"attachment": [name, None]},
+        )
         return ok({}, message="已删除", request=request)
 
 

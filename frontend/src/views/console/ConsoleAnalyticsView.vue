@@ -52,6 +52,9 @@
       <div class="table-scroll">
         <el-table :data="rankingItems" v-loading="rankingLoading" size="small" :empty-text="t('console.common.noData')">
           <el-table-column type="index" width="50" />
+          <el-table-column v-if="dimension === 'cold'" :label="t('console.analytics.col.kind')" width="90">
+            <template #default="{ row }">{{ t(`console.analytics.coldKind.${row.kind}`) }}</template>
+          </el-table-column>
           <el-table-column :label="t(`console.analytics.dimension.${dimension}`)" min-width="260">
             <template #default="{ row }">{{ rankingLabel(row) }}</template>
           </el-table-column>
@@ -79,6 +82,98 @@
           >
             <template #default="{ row }">{{ formatDuration(row.avg_duration_ms) }}</template>
           </el-table-column>
+        </el-table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h3 class="panel-title">{{ t('console.analytics.stagesTitle') }}</h3>
+      <p class="muted">{{ t('console.analytics.stagesHint') }}</p>
+      <div class="table-scroll">
+        <el-table :data="stageRows" v-loading="insightLoading" size="small" :empty-text="t('console.common.noData')">
+          <el-table-column :label="t('console.analytics.col.stage')" min-width="100">
+            <template #default="{ row }">{{ t(`order.stages.${row.stage}`) }}</template>
+          </el-table-column>
+          <el-table-column :label="t('console.analytics.col.completed')" prop="count" width="110" />
+          <el-table-column :label="t('console.analytics.col.avgDays')" width="110">
+            <template #default="{ row }">{{ formatDays(row.avg_days) }}</template>
+          </el-table-column>
+          <el-table-column :label="t('console.analytics.col.medianDays')" width="110">
+            <template #default="{ row }">{{ formatDays(row.median_days) }}</template>
+          </el-table-column>
+          <el-table-column :label="t('console.analytics.col.p90Days')" width="110">
+            <template #default="{ row }">{{ formatDays(row.p90_days) }}</template>
+          </el-table-column>
+          <el-table-column :label="t('console.analytics.col.currentCount')" prop="current_count" width="120" />
+        </el-table>
+      </div>
+      <h4 class="sub-title">{{ t('console.analytics.longestCurrent') }}</h4>
+      <div class="table-scroll">
+        <el-table :data="longestCurrent" size="small" :empty-text="t('console.common.noData')">
+          <el-table-column :label="t('console.analytics.col.order')" min-width="140">
+            <template #default="{ row }">
+              <router-link :to="{ name: 'order-detail', params: { id: row.order_id } }">{{ row.order_no }}</router-link>
+            </template>
+          </el-table-column>
+          <el-table-column :label="t('console.analytics.col.customer')" prop="customer_name" min-width="160" />
+          <el-table-column :label="t('console.analytics.col.stage')" width="100">
+            <template #default="{ row }">{{ t(`order.stages.${row.stage}`) }}</template>
+          </el-table-column>
+          <el-table-column :label="t('console.analytics.col.stayedDays')" prop="days" width="120" />
+        </el-table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h3 class="panel-title">{{ t('console.analytics.usersTitle') }}</h3>
+      <div class="table-scroll">
+        <el-table
+          :data="userRows"
+          v-loading="insightLoading"
+          size="small"
+          :empty-text="t('console.common.noData')"
+          :default-sort="{ prop: 'active_days', order: 'ascending' }"
+        >
+          <el-table-column :label="t('console.analytics.col.user')" min-width="140">
+            <template #default="{ row }">{{ row.display_name }}</template>
+          </el-table-column>
+          <el-table-column :label="t('console.analytics.col.activeDays')" prop="active_days" width="110" sortable />
+          <el-table-column :label="t('console.analytics.col.pageviews')" prop="pageviews" width="110" sortable />
+          <el-table-column :label="t('console.analytics.col.actions')" prop="actions" width="110" sortable />
+          <el-table-column :label="t('console.analytics.col.lastActive')" min-width="170">
+            <template #default="{ row }">{{ row.last_active_at ? formatDateTime(row.last_active_at, locale) : '-' }}</template>
+          </el-table-column>
+        </el-table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h3 class="panel-title">{{ t('console.analytics.approvalsTitle') }}</h3>
+      <div class="stat-grid compact">
+        <div class="stat-card">
+          <span class="stat-label">{{ t('console.analytics.pendingCount') }}</span>
+          <span class="stat-value">{{ approvalSummary.pending_count }}</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">{{ t('console.analytics.avgDecision') }}</span>
+          <span class="stat-value">{{ formatDecision(approvalSummary.avg_decision_seconds) }}</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">{{ t('console.analytics.oldestPending') }}</span>
+          <span class="stat-value stat-small">
+            {{ approvalSummary.oldest_pending_at ? formatDateTime(approvalSummary.oldest_pending_at, locale) : '-' }}
+          </span>
+        </div>
+      </div>
+      <div class="table-scroll">
+        <el-table :data="approvalRows" v-loading="insightLoading" size="small" :empty-text="t('console.common.noData')">
+          <el-table-column :label="t('console.analytics.col.formType')" min-width="140">
+            <template #default="{ row }">{{ t(`approval.types.${row.form_type}`) }}</template>
+          </el-table-column>
+          <el-table-column :label="t('console.analytics.col.status')" width="120">
+            <template #default="{ row }">{{ t(`approval.statuses.${row.status}`) }}</template>
+          </el-table-column>
+          <el-table-column :label="t('console.analytics.col.count')" prop="count" width="100" />
         </el-table>
       </div>
     </section>
@@ -152,15 +247,34 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import {
+  consoleAnalyticsApprovalApi,
   consoleAnalyticsEventListApi,
+  consoleAnalyticsOrderStageApi,
   consoleAnalyticsOverviewApi,
   consoleAnalyticsRankingApi,
+  consoleAnalyticsUserActivityApi,
 } from '@/api'
 import { formatDateTime } from '@/utils/formatDateTime'
+import { ACTION_PATTERNS } from '@/utils/tracker'
 
 const RANGE_OPTIONS = [1, 7, 30, 90]
 const TREND_METRICS = ['users', 'pageviews', 'actions', 'searches', 'errors']
-const DIMENSIONS = ['page', 'action', 'search', 'api', 'error', 'rage_click', 'user', 'client']
+const DIMENSIONS = ['page', 'action', 'search', 'api', 'error', 'rage_click', 'user', 'client', 'cold']
+const BUSINESS_PAGES = [
+  'dashboard',
+  'orders',
+  'schedule',
+  'orders/:id',
+  'inventory',
+  'notifications',
+  'help',
+  'profile',
+  'customers',
+  'approvals',
+  'approvals/new/:type',
+  'approvals/:id',
+]
+const ACTION_NAMES = ACTION_PATTERNS.map((row) => row[2])
 const EVENT_TYPES = [
   'pageview',
   'page_stay',
@@ -184,6 +298,12 @@ const trendMetric = ref('pageviews')
 const dimension = ref('page')
 const rankingItems = ref([])
 const rankingLoading = ref(false)
+const insightLoading = ref(false)
+const stageRows = ref([])
+const longestCurrent = ref([])
+const userRows = ref([])
+const approvalRows = ref([])
+const approvalSummary = ref({ pending_count: 0, avg_decision_seconds: null, oldest_pending_at: null })
 
 const eventFilter = reactive({ event_type: '', search: '' })
 const events = ref([])
@@ -223,7 +343,7 @@ const trendPoints = computed(() => {
   })
 })
 
-const showUserCount = computed(() => !['user', 'client'].includes(dimension.value))
+const showUserCount = computed(() => !['user', 'client', 'cold'].includes(dimension.value))
 const showErrorCount = computed(() => ['api', 'user'].includes(dimension.value))
 const showDuration = computed(() => ['page', 'api', 'user'].includes(dimension.value))
 
@@ -242,9 +362,42 @@ function actionLabel(key) {
 
 function rankingLabel(row) {
   if (dimension.value === 'user') return row.label || row.key
-  if (dimension.value === 'action') return actionLabel(row.key)
+  if (dimension.value === 'action' || (dimension.value === 'cold' && row.kind === 'action')) return actionLabel(row.key)
+  if (dimension.value === 'cold') return pageLabel(row.key)
   if (dimension.value === 'client') return t(`console.analytics.client.${row.key}`)
   return row.key || '-'
+}
+
+const PAGE_LABEL_KEYS = {
+  dashboard: 'dashboard',
+  orders: 'orders',
+  schedule: 'schedule',
+  'orders/:id': 'orderDetail',
+  inventory: 'inventory',
+  notifications: 'notifications',
+  help: 'help',
+  profile: 'profile',
+  customers: 'customers',
+  approvals: 'approvals',
+  'approvals/new/:type': 'approvalNew',
+  'approvals/:id': 'approvalDetail',
+}
+
+function pageLabel(key) {
+  const token = PAGE_LABEL_KEYS[key] || key
+  const path = `console.analytics.pageName.${token}`
+  return te(path) ? t(path) : key
+}
+
+function formatDays(value) {
+  return value == null ? '-' : value
+}
+
+function formatDecision(seconds) {
+  if (seconds == null) return '-'
+  if (seconds < 3600) return t('console.analytics.minutes', { n: Math.max(1, Math.round(seconds / 60)) })
+  if (seconds < 86400) return t('console.analytics.hours', { n: (seconds / 3600).toFixed(1) })
+  return t('console.analytics.days', { n: (seconds / 86400).toFixed(1) })
 }
 
 function targetLabel(row) {
@@ -269,6 +422,10 @@ async function loadOverview() {
 }
 
 async function loadRanking() {
+  if (dimension.value === 'cold') {
+    await loadCold()
+    return
+  }
   rankingLoading.value = true
   try {
     const res = await consoleAnalyticsRankingApi({ days: days.value, dimension: dimension.value, limit: 50 })
@@ -277,6 +434,49 @@ async function loadRanking() {
     showError(error)
   } finally {
     rankingLoading.value = false
+  }
+}
+
+async function loadCold() {
+  rankingLoading.value = true
+  try {
+    const [pages, actions] = await Promise.all([
+      consoleAnalyticsRankingApi({ days: days.value, dimension: 'page', limit: 500 }),
+      consoleAnalyticsRankingApi({ days: days.value, dimension: 'action', limit: 500 }),
+    ])
+    const pageMap = new Map((pages.data.items || []).map((item) => [item.key, item.count]))
+    const actionMap = new Map((actions.data.items || []).map((item) => [item.key, item.count]))
+    const pageRows = BUSINESS_PAGES.map((key) => ({ key, kind: 'page', count: pageMap.get(key) || 0 }))
+    const actionRows = ACTION_NAMES.map((key) => ({ key, kind: 'action', count: actionMap.get(key) || 0 }))
+    rankingItems.value = [...pageRows, ...actionRows].sort((a, b) => a.count - b.count || String(a.key).localeCompare(String(b.key)))
+  } catch (error) {
+    showError(error)
+  } finally {
+    rankingLoading.value = false
+  }
+}
+
+async function loadInsights() {
+  insightLoading.value = true
+  try {
+    const [stages, users, approvals] = await Promise.all([
+      consoleAnalyticsOrderStageApi({ days: days.value }),
+      consoleAnalyticsUserActivityApi({ days: days.value }),
+      consoleAnalyticsApprovalApi({ days: days.value }),
+    ])
+    stageRows.value = stages.data.stages || []
+    longestCurrent.value = stages.data.longest_current || []
+    userRows.value = users.data.items || []
+    approvalRows.value = approvals.data.by_type_status || []
+    approvalSummary.value = {
+      pending_count: approvals.data.pending_count || 0,
+      avg_decision_seconds: approvals.data.avg_decision_seconds,
+      oldest_pending_at: approvals.data.oldest_pending_at,
+    }
+  } catch (error) {
+    showError(error)
+  } finally {
+    insightLoading.value = false
   }
 }
 
@@ -312,6 +512,7 @@ function onEventPageChange(page) {
 function reloadAll() {
   loadOverview()
   loadRanking()
+  loadInsights()
   reloadEvents()
 }
 
@@ -359,6 +560,14 @@ onMounted(reloadAll)
   font-size: 22px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+}
+.stat-small {
+  font-size: 14px;
+}
+.sub-title {
+  margin: 14px 0 8px;
+  font-size: 13px;
+  font-weight: 600;
 }
 .stat-sub {
   font-size: 12px;

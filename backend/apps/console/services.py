@@ -3,6 +3,7 @@ reports its own failure instead of raising, so one broken dependency never blank
 
 import logging
 import os
+import shutil
 import time
 from datetime import datetime
 from datetime import timezone as dt_timezone
@@ -264,4 +265,63 @@ def latestBackup() -> dict:
             "age_hours": round((timezone.now() - modified).total_seconds() / 3600, 1),
             "files": [{"name": item.name, "size": item.stat().st_size} for item in files],
         },
+    }
+
+
+def _readCpuTimes():
+    with open("/proc/stat", encoding="utf-8") as handle:
+        parts = handle.readline().split()
+    values = [int(part) for part in parts[1:]]
+    idle = values[3] + (values[4] if len(values) > 4 else 0)
+    return sum(values), idle
+
+
+def _cpuPercent() -> float:
+    total_before, idle_before = _readCpuTimes()
+    time.sleep(0.3)
+    total_after, idle_after = _readCpuTimes()
+    total = total_after - total_before
+    idle = idle_after - idle_before
+    if total <= 0:
+        return 0.0
+    return round(100 * (1 - idle / total), 1)
+
+
+def _meminfo() -> dict:
+    values = {}
+    with open("/proc/meminfo", encoding="utf-8") as handle:
+        for line in handle:
+            key, _, rest = line.partition(":")
+            values[key] = int(rest.strip().split()[0]) * 1024
+    return {"total": values.get("MemTotal", 0), "available": values.get("MemAvailable", 0)}
+
+
+def hostResources() -> dict:
+    """Host CPU, memory and disk as seen from inside the container via /proc."""
+    try:
+        cpu = _cpuPercent()
+        memory = _meminfo()
+        with open("/proc/loadavg", encoding="utf-8") as handle:
+            load = [float(part) for part in handle.readline().split()[:3]]
+        with open("/proc/uptime", encoding="utf-8") as handle:
+            uptime = int(float(handle.readline().split()[0]))
+        disk = shutil.disk_usage("/")
+    except OSError as exc:
+        logger.warning("host resource read failed error=%s", exc)
+        return {"available": False, "detail": str(exc)}
+    total = memory["total"]
+    used = max(total - memory["available"], 0)
+    return {
+        "available": True,
+        "cpu_percent": cpu,
+        "memory_total": total,
+        "memory_used": used,
+        "memory_percent": round(100 * used / total, 1) if total else 0,
+        "load_1": load[0],
+        "load_5": load[1],
+        "load_15": load[2],
+        "uptime_seconds": uptime,
+        "disk_total": disk.total,
+        "disk_used": disk.used,
+        "disk_percent": round(100 * disk.used / disk.total, 1) if disk.total else 0,
     }

@@ -457,8 +457,57 @@ export function consoleAnalyticsEventListApi(params) {
   return http.get('/console/analytics/events/', { params })
 }
 
+export function consoleAnalyticsOrderStageApi(params) {
+  return http.get('/console/analytics/order-stages/', { params })
+}
+
+export function consoleAnalyticsUserActivityApi(params) {
+  return http.get('/console/analytics/user-activity/', { params })
+}
+
+export function consoleAnalyticsApprovalApi(params) {
+  return http.get('/console/analytics/approvals/', { params })
+}
+
+export function consoleStorageReportApi() {
+  return http.get('/console/storage/')
+}
+
+export function consoleStorageScanApi() {
+  return http.post('/console/storage/scans/')
+}
+
+async function parseBlobError(error) {
+  const blob = error instanceof Blob ? error : null
+  if (!blob) throw error
+  const text = await blob.text()
+  try {
+    throw JSON.parse(text)
+  } catch (inner) {
+    if (inner && inner.code) throw inner
+    throw error
+  }
+}
+
+export async function consoleExportDownload(kind, params) {
+  try {
+    const data = await http.get(`/console/exports/${kind}/`, { params, responseType: 'blob' })
+    if (data instanceof Blob && (data.type || '').includes('json')) {
+      throw JSON.parse(await data.text())
+    }
+    return data
+  } catch (error) {
+    await parseBlobError(error)
+    throw error
+  }
+}
+
 export function consoleMonitorHealthApi() {
   return http.get('/console/monitor/health/')
+}
+
+export function consoleMonitorResourcesApi() {
+  return http.get('/console/monitor/resources/')
 }
 
 export function consoleMonitorQueueApi() {
@@ -578,4 +627,20 @@ export function approvalSummaryApi() {
 
 export function approvalTranslationApi(id, targetLang) {
   return http.post(`/approvals/${id}/translation/`, { target_lang: targetLang })
+}
+
+export function releaseListApi(params) {
+  return http.get('/console/releases/', { params })
+}
+
+export function releaseCreateApi(payload) {
+  return http.post('/console/releases/', payload)
+}
+
+export function releaseDetailApi(id) {
+  return http.get(`/console/releases/${id}/`)
+}
+
+export function releaseCancelApi(id) {
+  return http.post(`/console/releases/${id}/cancel/`)
 }

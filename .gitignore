@@ -9,6 +9,7 @@ backend/staticfiles/
 backend/**/__pycache__/
 frontend/node_modules/
 frontend/dist/
+logs/release/
 *.pyc
 .venv/
 venv/

@@ -6,6 +6,9 @@ from apps.audit.urls import console_urlpatterns as audit_console_urls
 from apps.console.role_permission_views import RolePermissionMatrixView
 from apps.console.settings_views import AiSettingView, ReminderSettingView
 from apps.logistics.urls import console_urlpatterns as logistics_console_urls
+from apps.console.export_views import ConsoleExportView
+from apps.console.release_views import ReleaseCancelView, ReleaseDetailView, ReleaseListCreateView
+from apps.console.storage_views import StorageReportView, StorageScanCreateView
 from apps.console.views import (
     MonitorDocumentFailureListView,
     MonitorDocumentRetryView,
@@ -13,10 +16,12 @@ from apps.console.views import (
     MonitorFailedJobRequeueView,
     MonitorHealthView,
     MonitorQueueView,
+    MonitorResourcesView,
 )
 
 monitor_urlpatterns = [
     path("monitor/health/", MonitorHealthView.as_view(), name="console_monitor_health"),
+    path("monitor/resources/", MonitorResourcesView.as_view(), name="console_monitor_resources"),
     path("monitor/queues/", MonitorQueueView.as_view(), name="console_monitor_queues"),
     path("monitor/failed-jobs/", MonitorFailedJobListView.as_view(), name="console_monitor_failed_jobs"),
     path(
@@ -49,4 +54,10 @@ urlpatterns = [
     *settings_urlpatterns,
     *audit_console_urls,
     path("role-permissions/", RolePermissionMatrixView.as_view(), name="console_role_permissions"),
+    path("releases/", ReleaseListCreateView.as_view(), name="console_release_list"),
+    path("releases/<int:job_id>/", ReleaseDetailView.as_view(), name="console_release_detail"),
+    path("releases/<int:job_id>/cancel/", ReleaseCancelView.as_view(), name="console_release_cancel"),
+    path("storage/", StorageReportView.as_view(), name="console_storage"),
+    path("storage/scans/", StorageScanCreateView.as_view(), name="console_storage_scan"),
+    path("exports/<slug:kind>/", ConsoleExportView.as_view(), name="console_export"),
 ]

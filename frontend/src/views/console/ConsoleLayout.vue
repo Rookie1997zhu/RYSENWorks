@@ -69,6 +69,9 @@ const menuItems = [
   { name: 'console-login-logs', label: 'console.menu.loginLogs' },
   { name: 'console-audit', label: 'console.menu.audit' },
   { name: 'console-monitor', label: 'console.menu.monitor' },
+  { name: 'console-storage', label: 'console.menu.storage' },
+  { name: 'console-export', label: 'console.menu.export' },
+  { name: 'console-release', label: 'console.menu.release' },
   { name: 'console-settings', label: 'console.menu.settings' },
   { name: 'console-ai-reports', label: 'console.menu.aiReports' },
 ]

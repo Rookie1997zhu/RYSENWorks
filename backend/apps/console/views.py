@@ -6,11 +6,14 @@ from rest_framework.views import APIView
 
 from apps.common.permissions import IsAdminRole
 from apps.common.response import fail, ok
+from apps.console.metrics import containerStats
+from apps.console.release import agentOnline
 from apps.console.services import (
     DocumentRetryError,
     documentFailures,
     failedJobs,
     healthOverview,
+    hostResources,
     queueOverview,
     requeueFailedJob,
     retryDocumentGeneration,
@@ -36,6 +39,21 @@ def _queueUnavailable(request, exc):
 class MonitorHealthView(ConsoleAdminView):
     def get(self, request):
         return ok(healthOverview(), request=request)
+
+
+class MonitorResourcesView(ConsoleAdminView):
+    def get(self, request):
+        online = agentOnline()
+        stats = containerStats() if online else {"collected_at": None, "containers": []}
+        return ok(
+            {
+                "host": hostResources(),
+                "containers": stats["containers"],
+                "collected_at": stats["collected_at"],
+                "agent_online": online,
+            },
+            request=request,
+        )
 
 
 class MonitorQueueView(ConsoleAdminView):

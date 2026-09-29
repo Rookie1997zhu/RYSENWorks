@@ -34,8 +34,23 @@
     </div>
 
     <div ref="deliverySection" class="panel">
-      <h3 class="section-title">{{ t('dashboard.deliverySection') }}</h3>
+      <div class="section-head">
+        <h3 class="section-title">{{ t('dashboard.deliverySection') }}</h3>
+        <el-button-group class="view-toggle">
+          <el-tooltip :content="t('order.viewList')" placement="top">
+            <el-button :type="listViewMode === 'table' ? 'primary' : 'default'" @click="setListViewMode('table')">
+              <el-icon><List /></el-icon>
+            </el-button>
+          </el-tooltip>
+          <el-tooltip :content="t('order.viewCover')" placement="top">
+            <el-button :type="listViewMode === 'cover' ? 'primary' : 'default'" @click="setListViewMode('cover')">
+              <el-icon><Grid /></el-icon>
+            </el-button>
+          </el-tooltip>
+        </el-button-group>
+      </div>
       <el-table
+        v-if="listViewMode === 'table'"
         :data="payload.delivery || []"
         v-loading="loading"
         :empty-text="t('common.emptyDash')"
@@ -58,6 +73,33 @@
           </template>
         </el-table-column>
       </el-table>
+      <div v-else class="cover-grid">
+        <article
+          v-for="row in payload.delivery || []"
+          :key="row.order_id"
+          class="cover-card"
+          @click="openOrder(row)"
+        >
+          <div class="cover-media">
+            <el-image v-if="row.cover_image_url" :src="row.cover_image_url" fit="cover" class="cover-img" lazy />
+            <div v-else class="cover-placeholder">{{ t('order.noCover') }}</div>
+          </div>
+          <div class="cover-body">
+            <p class="cover-title" :title="`${row.order_no} ${row.name || ''}`">
+              <strong>{{ row.order_no }}</strong>
+              <span v-if="row.name"> · {{ row.name }}</span>
+            </p>
+            <p class="cover-meta muted">
+              <span>{{ row.customer_name || '—' }}</span>
+              <span>·</span>
+              <span>{{ stageLabel(row.current_stage) || '—' }}</span>
+              <span>·</span>
+              <span>{{ row.delivery_date || '—' }}</span>
+            </p>
+            <span class="level-tag" :class="row.level">{{ formatAttentionOffset(t, row.offset_days) }}</span>
+          </div>
+        </article>
+      </div>
       <EmptyState
         v-if="!loading && !(payload.delivery || []).length"
         class="empty-hint"
@@ -66,8 +108,23 @@
     </div>
 
     <div ref="milestoneSection" class="panel">
-      <h3 class="section-title">{{ t('dashboard.milestoneSection') }}</h3>
+      <div class="section-head">
+        <h3 class="section-title">{{ t('dashboard.milestoneSection') }}</h3>
+        <el-button-group class="view-toggle">
+          <el-tooltip :content="t('order.viewList')" placement="top">
+            <el-button :type="listViewMode === 'table' ? 'primary' : 'default'" @click="setListViewMode('table')">
+              <el-icon><List /></el-icon>
+            </el-button>
+          </el-tooltip>
+          <el-tooltip :content="t('order.viewCover')" placement="top">
+            <el-button :type="listViewMode === 'cover' ? 'primary' : 'default'" @click="setListViewMode('cover')">
+              <el-icon><Grid /></el-icon>
+            </el-button>
+          </el-tooltip>
+        </el-button-group>
+      </div>
       <el-table
+        v-if="listViewMode === 'table'"
         :data="payload.milestone || []"
         v-loading="loading"
         :empty-text="t('common.emptyDash')"
@@ -88,6 +145,30 @@
           </template>
         </el-table-column>
       </el-table>
+      <div v-else class="cover-grid">
+        <article
+          v-for="row in payload.milestone || []"
+          :key="row.milestone_id"
+          class="cover-card"
+          @click="openOrder(row)"
+        >
+          <div class="cover-media">
+            <el-image v-if="row.cover_image_url" :src="row.cover_image_url" fit="cover" class="cover-img" lazy />
+            <div v-else class="cover-placeholder">{{ t('order.noCover') }}</div>
+          </div>
+          <div class="cover-body">
+            <p class="cover-title" :title="row.order_no">
+              <strong>{{ row.order_no }}</strong>
+            </p>
+            <p class="cover-meta muted">
+              <span>{{ milestoneLabel(row) }}</span>
+              <span>·</span>
+              <span>{{ row.date || '—' }}</span>
+            </p>
+            <span class="level-tag" :class="row.level">{{ formatAttentionOffset(t, row.offset_days) }}</span>
+          </div>
+        </article>
+      </div>
       <EmptyState
         v-if="!loading && !(payload.milestone || []).length"
         class="empty-hint"
@@ -96,11 +177,26 @@
     </div>
 
     <div class="panel">
-      <h3 class="section-title section-title-row">
-        <span>{{ t('dashboard.otherDeliverySection') }}</span>
-        <span v-if="otherPagination.count" class="section-count">{{ otherPagination.count }}</span>
-      </h3>
+      <div class="section-head">
+        <h3 class="section-title section-title-row">
+          <span>{{ t('dashboard.otherDeliverySection') }}</span>
+          <span v-if="otherPagination.count" class="section-count">{{ otherPagination.count }}</span>
+        </h3>
+        <el-button-group class="view-toggle">
+          <el-tooltip :content="t('order.viewList')" placement="top">
+            <el-button :type="listViewMode === 'table' ? 'primary' : 'default'" @click="setListViewMode('table')">
+              <el-icon><List /></el-icon>
+            </el-button>
+          </el-tooltip>
+          <el-tooltip :content="t('order.viewCover')" placement="top">
+            <el-button :type="listViewMode === 'cover' ? 'primary' : 'default'" @click="setListViewMode('cover')">
+              <el-icon><Grid /></el-icon>
+            </el-button>
+          </el-tooltip>
+        </el-button-group>
+      </div>
       <el-table
+        v-if="listViewMode === 'table'"
         :data="otherItems"
         v-loading="otherLoading"
         :empty-text="t('common.emptyDash')"
@@ -123,6 +219,33 @@
           </template>
         </el-table-column>
       </el-table>
+      <div v-else class="cover-grid">
+        <article
+          v-for="row in otherItems"
+          :key="row.order_id"
+          class="cover-card"
+          @click="openOrder(row)"
+        >
+          <div class="cover-media">
+            <el-image v-if="row.cover_image_url" :src="row.cover_image_url" fit="cover" class="cover-img" lazy />
+            <div v-else class="cover-placeholder">{{ t('order.noCover') }}</div>
+          </div>
+          <div class="cover-body">
+            <p class="cover-title" :title="`${row.order_no} ${row.name || ''}`">
+              <strong>{{ row.order_no }}</strong>
+              <span v-if="row.name"> · {{ row.name }}</span>
+            </p>
+            <p class="cover-meta muted">
+              <span>{{ row.customer_name || '—' }}</span>
+              <span>·</span>
+              <span>{{ stageLabel(row.current_stage) || '—' }}</span>
+              <span>·</span>
+              <span>{{ row.delivery_date || '—' }}</span>
+            </p>
+            <span class="level-tag soon">{{ formatAttentionOffset(t, row.offset_days) }}</span>
+          </div>
+        </article>
+      </div>
       <EmptyState
         v-if="!otherLoading && !otherItems.length"
         class="empty-hint"
@@ -147,6 +270,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
+import { Grid, List } from '@element-plus/icons-vue'
 import { orderAttentionApi, orderOtherDeliveryApi } from '@/api'
 import EmptyState from '@/components/EmptyState.vue'
 import { ATTENTION_AHEAD_DAYS, formatAttentionOffset } from '@/utils/attention'
@@ -159,8 +283,32 @@ const MILESTONE_KIND_KEYS = {
   other: 'other',
 }
 
+const VIEW_MODE_KEY = 'erp.dashboardAttentionViewMode'
+
 const { t } = useI18n()
 const router = useRouter()
+
+function loadViewMode() {
+  try {
+    const raw = localStorage.getItem(VIEW_MODE_KEY)
+    if (raw === 'cover' || raw === 'table') return raw
+  } catch {
+    /* ignore */
+  }
+  return 'table'
+}
+
+const listViewMode = ref(loadViewMode())
+
+function setListViewMode(mode) {
+  if (mode !== 'table' && mode !== 'cover') return
+  listViewMode.value = mode
+  try {
+    localStorage.setItem(VIEW_MODE_KEY, mode)
+  } catch {
+    /* ignore */
+  }
+}
 
 function stageLabel(stage) {
   if (!stage) return ''
@@ -370,10 +518,85 @@ onMounted(refreshAll)
 .panel {
   margin-bottom: 16px;
 }
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.section-head .section-title {
+  margin: 0;
+}
+.view-toggle :deep(.el-button) {
+  padding: 8px 10px;
+}
 .section-title {
   margin: 0 0 12px;
   font-size: 16px;
   font-weight: 650;
+}
+.cover-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 14px;
+  padding: 4px 2px 12px;
+}
+.cover-card {
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border: 1px solid var(--erp-border, #e5e7eb);
+  border-radius: 12px;
+  overflow: hidden;
+  cursor: pointer;
+}
+.cover-card:hover {
+  border-color: var(--erp-accent, #0f766e);
+  box-shadow: var(--erp-shadow-md, 0 4px 14px rgba(15, 23, 42, 0.06));
+}
+.cover-media {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  background: #f1f5f9;
+}
+.cover-img {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.cover-img :deep(img) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.cover-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  color: #94a3b8;
+  font-size: 13px;
+}
+.cover-body {
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cover-title {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cover-meta {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
 }
 .section-title-row {
   display: flex;

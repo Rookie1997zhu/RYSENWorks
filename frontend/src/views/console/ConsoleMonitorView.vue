@@ -7,6 +7,40 @@
       </el-button>
     </div>
 
+    <section class="panel">
+      <div class="panel-head">
+        <h3 class="panel-title">{{ t('console.monitor.resources') }}</h3>
+        <span class="muted">{{ resourceCollectedLabel }}</span>
+      </div>
+      <p class="muted">{{ t('console.monitor.resourceNote') }}</p>
+      <p v-if="resources && resources.agent_online === false" class="muted">{{ t('console.monitor.agentOffline') }}</p>
+      <div class="service-grid" v-loading="resourceLoading">
+        <div v-for="card in hostCards" :key="card.key" class="service-card" :class="card.tone">
+          <div class="service-head">
+            <span class="service-name">{{ card.label }}</span>
+            <span class="service-state">{{ card.percent }}</span>
+          </div>
+          <span class="service-detail">{{ card.detail }}</span>
+        </div>
+      </div>
+      <div class="table-scroll">
+        <el-table :data="resources?.containers || []" size="small" :empty-text="t('console.monitor.noContainers')">
+          <el-table-column :label="t('console.monitor.container')" prop="name" min-width="180" />
+          <el-table-column :label="t('console.monitor.cpu')" width="120">
+            <template #default="{ row }">
+              <span :class="levelClass(row.cpu_percent)">{{ formatPercent(row.cpu_percent) }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column :label="t('console.monitor.memory')" prop="memory_usage" min-width="180" />
+          <el-table-column :label="t('console.monitor.memoryPercent')" width="120">
+            <template #default="{ row }">
+              <span :class="levelClass(row.memory_percent)">{{ formatPercent(row.memory_percent) }}</span>
+            </template>
+          </el-table-column>
+        </el-table>
+      </div>
+    </section>
+
     <section class="service-grid" v-loading="healthLoading">
       <div v-for="(service, name) in health?.services || {}" :key="name" class="service-card" :class="{ bad: !service.ok }">
         <div class="service-head">
@@ -142,7 +176,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import {
@@ -152,12 +186,16 @@ import {
   consoleFailedJobRequeueApi,
   consoleMonitorHealthApi,
   consoleMonitorQueueApi,
+  consoleMonitorResourcesApi,
 } from '@/api'
 import { formatDateTime } from '@/utils/formatDateTime'
 
 const BACKUP_STALE_HOURS = 36
 
 const { t, te, locale } = useI18n()
+const resources = ref(null)
+const resourceLoading = ref(false)
+let resourceTimer = null
 
 const health = ref(null)
 const healthLoading = ref(false)
@@ -287,14 +325,119 @@ async function retryDocument(row) {
   }
 }
 
+function formatBytes(value) {
+  if (value == null || Number.isNaN(Number(value))) return '-'
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  let size = Number(value)
+  let index = 0
+  while (size >= 1024 && index < units.length - 1) {
+    size /= 1024
+    index += 1
+  }
+  return `${index ? size.toFixed(1) : Math.round(size)} ${units[index]}`
+}
+
+function formatPercent(value) {
+  return value == null ? '-' : `${value}%`
+}
+
+function levelClass(value) {
+  if (value == null) return ''
+  if (value >= 90) return 'text-danger'
+  if (value >= 80) return 'text-warn'
+  return ''
+}
+
+function toneFor(value) {
+  if (value == null) return ''
+  if (value >= 90) return 'bad'
+  if (value >= 80) return 'warn'
+  return ''
+}
+
+const hostCards = computed(() => {
+  const host = resources.value?.host
+  if (!host || host.available === false) {
+    return [
+      {
+        key: 'unavailable',
+        label: t('console.monitor.resources'),
+        percent: '-',
+        detail: host?.detail || t('console.monitor.resourceUnavailable'),
+        tone: 'bad',
+      },
+    ]
+  }
+  return [
+    {
+      key: 'cpu',
+      label: t('console.monitor.cpu'),
+      percent: formatPercent(host.cpu_percent),
+      detail: t('console.monitor.load', { n: host.load_1 }),
+      tone: toneFor(host.cpu_percent),
+    },
+    {
+      key: 'memory',
+      label: t('console.monitor.memory'),
+      percent: formatPercent(host.memory_percent),
+      detail: `${formatBytes(host.memory_used)} / ${formatBytes(host.memory_total)}`,
+      tone: toneFor(host.memory_percent),
+    },
+    {
+      key: 'disk',
+      label: t('console.monitor.disk'),
+      percent: formatPercent(host.disk_percent),
+      detail: `${formatBytes(host.disk_used)} / ${formatBytes(host.disk_total)}`,
+      tone: toneFor(host.disk_percent),
+    },
+  ]
+})
+
+const resourceCollectedLabel = computed(() => {
+  const at = resources.value?.collected_at
+  if (!at) return ''
+  return t('console.monitor.collectedAt', { time: formatDateTime(at, locale.value) })
+})
+
+async function loadResources() {
+  resourceLoading.value = !resources.value
+  try {
+    const res = await consoleMonitorResourcesApi()
+    resources.value = res.data
+  } catch (error) {
+    showError(error)
+  } finally {
+    resourceLoading.value = false
+  }
+}
+
 function reloadAll() {
+  loadResources()
   loadHealth()
   loadQueues()
   loadFailedJobs()
   loadDocumentFailures()
 }
 
-onMounted(reloadAll)
+function startResourcePolling() {
+  stopResourcePolling()
+  resourceTimer = setInterval(() => {
+    if (document.visibilityState === 'visible') loadResources()
+  }, 15000)
+}
+
+function stopResourcePolling() {
+  if (resourceTimer) {
+    clearInterval(resourceTimer)
+    resourceTimer = null
+  }
+}
+
+onMounted(() => {
+  reloadAll()
+  startResourcePolling()
+})
+onUnmounted(stopResourcePolling)
 </script>
 
 <style scoped>
@@ -328,6 +471,15 @@ onMounted(reloadAll)
   --state-color: #dc2626;
   border-color: #fecaca;
   background: #fef2f2;
+}
+.service-card.warn {
+  --state-color: #d97706;
+  border-color: #fde68a;
+  background: #fffbeb;
+}
+.text-warn {
+  color: #d97706;
+  font-weight: 600;
 }
 .service-head {
   display: flex;

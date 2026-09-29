@@ -48,6 +48,10 @@ def custom_exception_handler(exc, context):
         code = "NOT_FOUND"
     elif response.status_code == 409:
         code = "CONFLICT"
+    elif response.status_code == 429:
+        path = getattr(request, "path", "") or ""
+        code = "RELEASE_RATE_LIMITED" if "/console/releases" in path else "RATE_LIMITED"
+        message = "发布过于频繁，请稍后再试" if code == "RELEASE_RATE_LIMITED" else "请求过于频繁，请稍后再试"
 
     response.data = {
         "code": code,

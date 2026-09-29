@@ -207,7 +207,10 @@ REST_FRAMEWORK = {
     "PAGE_SIZE": 20,
     "EXCEPTION_HANDLER": "apps.common.exceptions.custom_exception_handler",
     "DEFAULT_THROTTLE_RATES": {
-        "analytics_ingest": os.getenv("ANALYTICS_INGEST_RATE", "240/min"),    },
+        "analytics_ingest": os.getenv("ANALYTICS_INGEST_RATE", "240/min"),
+        "release_create": os.getenv("RELEASE_CREATE_RATE", "5/hour"),
+        "export": os.getenv("EXPORT_RATE", "30/hour"),
+    },
 }
 
 # 行为分析：服务端只记录慢请求与 5xx；原始事件按保留天数清理，看板读每日汇总

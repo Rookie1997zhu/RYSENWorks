@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
 
@@ -10,8 +11,9 @@ from apps.catalog.serializers import (
 )
 from apps.common.html_sanitize import html_has_content, sanitize_html
 from apps.orders.cover_image import extractFirstImageSrc
-from apps.orders.models import Order, OrderMilestone, StageAttachment, StageComment, StageFolder
+from apps.orders.models import Order, OrderMilestone, OrderStageTransition, StageAttachment, StageComment, StageFolder
 from apps.orders.rich_media_urls import normalizeRichMediaHtml, resignMediaSrc, resignRichMediaHtml
+from apps.orders.services import recordStageTransition
 
 
 def user_display_name(user):
@@ -416,13 +418,22 @@ class OrderCreateSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         user = self.context["request"].user
         order_no = validated_data.pop("order_no")
-        return Order.objects.create(
-            created_by=user,
-            current_stage=Order.Stage.ORDER,
-            start_date=timezone.localdate(),
-            order_no=order_no,
-            **validated_data,
-        )
+        with transaction.atomic():
+            order = Order.objects.create(
+                created_by=user,
+                current_stage=Order.Stage.ORDER,
+                start_date=timezone.localdate(),
+                order_no=order_no,
+                **validated_data,
+            )
+            recordStageTransition(
+                order=order,
+                from_stage="",
+                to_stage=order.current_stage,
+                kind=OrderStageTransition.Kind.CREATE,
+                actor=user,
+            )
+        return order
 
 
 class OrderUpdateSerializer(OrderWriteSerializer):
