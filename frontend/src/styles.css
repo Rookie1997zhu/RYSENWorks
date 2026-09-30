@@ -151,7 +151,9 @@ a {
   body.printing-order-detail .section-head .el-button,
   body.printing-order-detail .search-capsule,
   body.printing-order-detail .comment-head .el-button,
-  body.printing-order-detail .files-dialog {
+  body.printing-order-detail .files-dialog,
+  body.printing-order-detail .delivery-change-action,
+  body.printing-order-detail .delivery-change-log {
     display: none !important;
   }
 

@@ -62,10 +62,36 @@
             {{ t('order.milestones.add') }}
           </el-button>
         </div>
-        <p class="milestones-delivery muted">
-          {{ t('order.milestones.deliveryLabel') }}
-          · {{ order.delivery_date || '—' }}
-        </p>
+        <div class="milestones-delivery-row">
+          <p class="milestones-delivery muted">
+            {{ t('order.milestones.deliveryLabel') }}
+            · {{ order.delivery_date || '—' }}
+          </p>
+          <el-button
+            v-if="auth.canEditOrders"
+            class="delivery-change-action"
+            size="small"
+            text
+            type="primary"
+            @click="openDeliveryChange"
+          >
+            {{ t('order.deliveryChange.change') }}
+          </el-button>
+        </div>
+        <ul v-if="deliveryChanges.length" class="delivery-change-log">
+          <li v-for="row in deliveryChanges" :key="row.id" class="delivery-change-item">
+            <span>{{
+              t('order.deliveryChange.historyLine', {
+                from: formatMonthDay(row.from_date),
+                to: formatMonthDay(row.to_date),
+                reason: row.reason,
+              })
+            }}</span>
+            <span class="delivery-change-meta muted">
+              {{ row.actor_name || '—' }} · {{ formatTime(row.created_at) }}
+            </span>
+          </li>
+        </ul>
         <EmptyState
           v-if="!milestones.length"
           class="milestones-empty"
@@ -118,6 +144,53 @@
           </li>
         </ul>
       </div>
+
+      <el-dialog
+        v-model="deliveryChangeVisible"
+        :title="t('order.deliveryChange.change')"
+        width="440px"
+        append-to-body
+        @closed="resetDeliveryChangeForm"
+      >
+        <el-form
+          ref="deliveryChangeFormRef"
+          label-width="90px"
+          :model="deliveryChangeForm"
+          :rules="deliveryChangeRules"
+          scroll-to-error
+          @submit.prevent="saveDeliveryChange"
+        >
+          <el-form-item :label="t('order.deliveryDate')" prop="delivery_date" required>
+            <el-date-picker
+              v-model="deliveryChangeForm.delivery_date"
+              type="date"
+              value-format="YYYY-MM-DD"
+              style="width: 100%"
+            />
+          </el-form-item>
+          <el-form-item
+            v-if="deliveryChangeDateDiffers"
+            :label="t('order.deliveryChange.reason')"
+            prop="reason"
+            required
+          >
+            <el-input
+              v-model="deliveryChangeForm.reason"
+              type="textarea"
+              :rows="2"
+              maxlength="200"
+              show-word-limit
+              :placeholder="t('order.deliveryChange.reasonPlaceholder')"
+            />
+          </el-form-item>
+        </el-form>
+        <template #footer>
+          <el-button @click="deliveryChangeVisible = false">{{ t('common.cancel') }}</el-button>
+          <el-button type="primary" :loading="deliveryChangeSaving" @click="saveDeliveryChange">
+            {{ t('common.confirm') }}
+          </el-button>
+        </template>
+      </el-dialog>
 
       <el-dialog
         v-model="milestoneDialogVisible"
@@ -210,7 +283,7 @@
 import { computed, defineAsyncComponent, provide, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { orderAdvanceApi, orderDetailApi, orderMilestoneCreateApi, orderMilestoneDeleteApi, orderMilestoneListApi, orderMilestoneUpdateApi, orderRollbackApi } from '@/api'
+import { orderAdvanceApi, orderDetailApi, orderMilestoneCreateApi, orderMilestoneDeleteApi, orderMilestoneListApi, orderMilestoneUpdateApi, orderRollbackApi, orderUpdateApi } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 import { formatDateTime } from '@/utils/formatDateTime'
 import EmptyState from '@/components/EmptyState.vue'
@@ -247,6 +320,88 @@ const milestoneForm = reactive({
   title: '',
   quantity: null,
 })
+const deliveryChanges = computed(() => order.value?.delivery_changes || [])
+const deliveryChangeVisible = ref(false)
+const deliveryChangeSaving = ref(false)
+const deliveryChangeFormRef = ref(null)
+const deliveryChangeForm = reactive({
+  delivery_date: '',
+  reason: '',
+})
+const deliveryChangeDateDiffers = computed(() => {
+  return String(deliveryChangeForm.delivery_date || '') !== String(order.value?.delivery_date || '')
+})
+const deliveryChangeRules = computed(() => {
+  const rules = {
+    delivery_date: [{ required: true, message: t('order.fillRequired'), trigger: 'change' }],
+  }
+  if (deliveryChangeDateDiffers.value) {
+    rules.reason = [
+      {
+        required: true,
+        trigger: 'blur',
+        validator: (_rule, value, callback) => {
+          if (!String(value || '').trim()) callback(new Error(t('order.deliveryChange.reasonRequired')))
+          else callback()
+        },
+      },
+    ]
+  }
+  return rules
+})
+
+function resetDeliveryChangeForm() {
+  deliveryChangeForm.delivery_date = order.value?.delivery_date || ''
+  deliveryChangeForm.reason = ''
+  deliveryChangeFormRef.value?.clearValidate()
+}
+
+function openDeliveryChange() {
+  resetDeliveryChangeForm()
+  deliveryChangeVisible.value = true
+}
+
+function formatMonthDay(isoDate) {
+  const text = String(isoDate || '').slice(0, 10)
+  const parts = text.split('-')
+  if (parts.length !== 3) return text || '—'
+  const year = Number(parts[0])
+  const month = Number(parts[1])
+  const day = Number(parts[2])
+  if (!month || !day) return text
+  const thisYear = new Date().getFullYear()
+  if (locale.value === 'ko-KR') {
+    return year === thisYear ? `${month}월 ${day}일` : `${year}년 ${month}월 ${day}일`
+  }
+  return year === thisYear ? `${month}月${day}日` : `${year}年${month}月${day}日`
+}
+
+async function saveDeliveryChange() {
+  try {
+    await deliveryChangeFormRef.value?.validate()
+  } catch {
+    return
+  }
+  if (!deliveryChangeDateDiffers.value) {
+    deliveryChangeVisible.value = false
+    return
+  }
+  deliveryChangeSaving.value = true
+  try {
+    const res = await orderUpdateApi(order.value.id, {
+      delivery_date: deliveryChangeForm.delivery_date,
+      delivery_change_reason: deliveryChangeForm.reason.trim(),
+    })
+    order.value = res.data
+    deliveryChangeVisible.value = false
+    emit('changed', { order: res.data, refreshList: true })
+  } catch (e) {
+    ElMessage.error(e?.message || t('common.error'))
+  } finally {
+    deliveryChangeSaving.value = false
+  }
+}
+
 const milestoneFormRules = computed(() => {
   const rules = {
     date: [{ required: true, message: t('order.fillRequired'), trigger: 'change' }],
@@ -583,9 +738,32 @@ defineExpose({ reload: load })
   font-size: 15px;
   font-weight: 600;
 }
+.milestones-delivery-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
 .milestones-delivery {
-  margin: 0 0 8px;
+  margin: 0;
   font-size: 13px;
+}
+.delivery-change-log {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.delivery-change-item {
+  font-size: 13px;
+  line-height: 1.45;
+}
+.delivery-change-meta {
+  margin-left: 8px;
+  font-size: 12px;
 }
 .milestones-empty {
   margin: 0;

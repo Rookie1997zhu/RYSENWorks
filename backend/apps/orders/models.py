@@ -130,6 +130,29 @@ class OrderStageTransition(models.Model):
         ]
 
 
+class OrderDeliveryChange(models.Model):
+    """交货日期变更。只记录功能上线后的改期，不回填历史。"""
+
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="delivery_changes")
+    from_date = models.DateField()
+    to_date = models.DateField()
+    reason = models.CharField(max_length=200)
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="delivery_changes",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [
+            models.Index(fields=["order", "created_at"], name="delivery_chg_order_created"),
+        ]
+
+
 class StageAttachment(models.Model):
     class ReviewStatus(models.TextChoices):
         NONE = "none", "无需审核"

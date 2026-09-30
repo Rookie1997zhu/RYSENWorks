@@ -10,8 +10,17 @@ from apps.catalog.serializers import (
     ProductSerializer,
 )
 from apps.common.html_sanitize import html_has_content, sanitize_html
+from apps.common.permissions import isCustomerRole
 from apps.orders.cover_image import extractFirstImageSrc
-from apps.orders.models import Order, OrderMilestone, OrderStageTransition, StageAttachment, StageComment, StageFolder
+from apps.orders.models import (
+    Order,
+    OrderDeliveryChange,
+    OrderMilestone,
+    OrderStageTransition,
+    StageAttachment,
+    StageComment,
+    StageFolder,
+)
 from apps.orders.rich_media_urls import normalizeRichMediaHtml, resignMediaSrc, resignRichMediaHtml
 from apps.orders.services import recordStageTransition
 
@@ -295,14 +304,27 @@ class OrderListSerializer(serializers.ModelSerializer):
         return resignMediaSrc(src, self.context.get("request"))
 
 
+class OrderDeliveryChangeSerializer(serializers.ModelSerializer):
+    actor_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = OrderDeliveryChange
+        fields = ("id", "from_date", "to_date", "reason", "actor_name", "created_at")
+        read_only_fields = fields
+
+    def get_actor_name(self, obj):
+        return user_display_name(obj.actor)
+
+
 class OrderSerializer(OrderListSerializer):
     # 详情需要完整客户档案：出货单据据此带出收货方与终端客户选项
     customer_detail = CustomerSerializer(source="customer", read_only=True)
     end_customer_detail = EndCustomerSerializer(source="end_customer", read_only=True)
+    delivery_changes = serializers.SerializerMethodField()
 
     class Meta(OrderListSerializer.Meta):
-        fields = OrderListSerializer.Meta.fields + ("image_html",)
-        read_only_fields = OrderListSerializer.Meta.read_only_fields + ("image_html",)
+        fields = OrderListSerializer.Meta.fields + ("image_html", "delivery_changes")
+        read_only_fields = OrderListSerializer.Meta.read_only_fields + ("image_html", "delivery_changes")
 
     def get_unread_count(self, obj):
         if hasattr(obj, "_unread_count"):
@@ -319,12 +341,24 @@ class OrderSerializer(OrderListSerializer):
             .count()
         )
 
+    def get_delivery_changes(self, obj):
+        request = self.context.get("request")
+        user = getattr(request, "user", None) if request else None
+        if isCustomerRole(user):
+            return []
+        rows = obj.delivery_changes.select_related("actor").all()
+        return OrderDeliveryChangeSerializer(rows, many=True).data
+
     def to_representation(self, instance):
         data = super().to_representation(instance)
         data["image_html"] = resignRichMediaHtml(
             getattr(instance, "image_html", "") or "",
             self.context.get("request"),
         )
+        request = self.context.get("request")
+        user = getattr(request, "user", None) if request else None
+        if isCustomerRole(user):
+            data.pop("delivery_changes", None)
         return data
 
 
@@ -437,8 +471,22 @@ class OrderCreateSerializer(serializers.ModelSerializer):
 
 
 class OrderUpdateSerializer(OrderWriteSerializer):
+    delivery_change_reason = serializers.CharField(
+        required=False, allow_blank=True, write_only=True, max_length=200
+    )
+
     class Meta(OrderWriteSerializer.Meta):
-        fields = OrderWriteSerializer.Meta.fields + ("order_no",)
+        fields = OrderWriteSerializer.Meta.fields + ("order_no", "delivery_change_reason")
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        if "delivery_change_reason" in attrs:
+            attrs["delivery_change_reason"] = (attrs.get("delivery_change_reason") or "").strip()
+        return attrs
+
+    def update(self, instance, validated_data):
+        validated_data.pop("delivery_change_reason", None)
+        return super().update(instance, validated_data)
 
     def validate_order_no(self, value):
         value = (value or "").strip()

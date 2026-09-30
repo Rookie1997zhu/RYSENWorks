@@ -302,6 +302,21 @@
           <el-date-picker v-model="form.delivery_date" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
           <p v-if="!editingId" class="muted start-hint">{{ t('order.startDateAutoHint') }}</p>
         </el-form-item>
+        <el-form-item
+          v-if="deliveryDateChanged"
+          :label="t('order.deliveryChange.reason')"
+          prop="delivery_change_reason"
+          required
+        >
+          <el-input
+            v-model="form.delivery_change_reason"
+            type="textarea"
+            :rows="2"
+            maxlength="200"
+            show-word-limit
+            :placeholder="t('order.deliveryChange.reasonPlaceholder')"
+          />
+        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">{{ t('common.cancel') }}</el-button>
@@ -463,6 +478,12 @@ const form = reactive({
   order_no: '',
   name: '',
   delivery_date: '',
+  delivery_change_reason: '',
+})
+const originalDeliveryDate = ref('')
+const deliveryDateChanged = computed(() => {
+  if (!editingId.value) return false
+  return String(form.delivery_date || '') !== String(originalDeliveryDate.value || '')
 })
 const requiredMsg = () => t('order.fillRequired')
 const orderFormRules = computed(() => {
@@ -491,6 +512,18 @@ const orderFormRules = computed(() => {
   }
   if (!editingId.value) {
     rules.customer = [{ required: true, message: requiredMsg(), trigger: 'change' }]
+  }
+  if (deliveryDateChanged.value) {
+    rules.delivery_change_reason = [
+      {
+        required: true,
+        trigger: 'blur',
+        validator: (_rule, value, callback) => {
+          if (!String(value || '').trim()) callback(new Error(t('order.deliveryChange.reasonRequired')))
+          else callback()
+        },
+      },
+    ]
   }
   return rules
 })
@@ -756,6 +789,8 @@ function resetForm() {
   form.order_no = ''
   form.name = ''
   form.delivery_date = ''
+  form.delivery_change_reason = ''
+  originalDeliveryDate.value = ''
 }
 
 async function openCreate() {
@@ -780,6 +815,8 @@ async function openEdit(row) {
   form.order_no = row.order_no
   form.name = row.name || ''
   form.delivery_date = row.delivery_date
+  form.delivery_change_reason = ''
+  originalDeliveryDate.value = row.delivery_date || ''
   try {
     await ensureCustomersLoaded(true)
   } catch {
@@ -859,6 +896,9 @@ async function submitForm() {
         delivery_date: form.delivery_date,
         end_customer: form.end_customer || null,
         requirement: (form.requirement || '').trim(),
+        ...(deliveryDateChanged.value
+          ? { delivery_change_reason: form.delivery_change_reason.trim() }
+          : {}),
       }
     : {
         customer: form.customer,

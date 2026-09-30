@@ -65,7 +65,15 @@ from apps.orders.attention import (
     offsetDays,
     otherDeliveryQuerySet,
 )
-from apps.orders.models import Order, OrderMilestone, OrderStageTransition, StageAttachment, StageComment, StageFolder
+from apps.orders.models import (
+    Order,
+    OrderDeliveryChange,
+    OrderMilestone,
+    OrderStageTransition,
+    StageAttachment,
+    StageComment,
+    StageFolder,
+)
 from apps.orders.services import recordStageTransition
 from apps.orders.rich_media_urls import (
     extractFirstImageSrc,
@@ -310,8 +318,31 @@ class OrderViewSet(viewsets.ModelViewSet):
         before = snapshot(order, ORDER_AUDIT_FIELDS)
         serializer = self.get_serializer(order, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
-        order = serializer.save()
-        recordAuditChanges(request, order, before, snapshot(order, ORDER_AUDIT_FIELDS), order=order)
+        reason = (serializer.validated_data.get("delivery_change_reason") or "").strip()
+        new_date = serializer.validated_data.get("delivery_date", order.delivery_date)
+        old_date = order.delivery_date
+        if new_date != old_date and not reason:
+            return fail(
+                "ORDER_DELIVERY_REASON_REQUIRED",
+                "修改交货日期需要填写原因",
+                errors={"delivery_change_reason": "必填"},
+                request=request,
+            )
+        with transaction.atomic():
+            order = serializer.save()
+            if new_date != old_date:
+                OrderDeliveryChange.objects.create(
+                    order=order,
+                    from_date=old_date,
+                    to_date=new_date,
+                    reason=reason,
+                    actor=request.user,
+                )
+                before = {**before, "delivery_change_reason": ""}
+            after = snapshot(order, ORDER_AUDIT_FIELDS)
+            if new_date != old_date:
+                after = {**after, "delivery_change_reason": reason}
+            recordAuditChanges(request, order, before, after, order=order)
         order = self.get_queryset().get(pk=order.pk)
         return ok(
             OrderSerializer(order, context=self.get_serializer_context()).data,
