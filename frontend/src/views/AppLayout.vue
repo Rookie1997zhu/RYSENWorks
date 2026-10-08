@@ -11,6 +11,10 @@
         <router-link to="/orders">{{ auth.isCustomer ? t('nav.myOrders') : t('nav.orders') }}</router-link>
         <router-link to="/schedule">{{ auth.isCustomer ? t('nav.mySchedule') : t('nav.schedule') }}</router-link>
         <router-link v-if="auth.canViewInventory" to="/inventory">{{ t('nav.inventory') }}</router-link>
+        <router-link v-if="!auth.isCustomer" to="/arrivals" class="notif-link">
+          {{ t('nav.arrivals') }}
+          <span v-if="arrivalUnread > 0" class="badge">{{ arrivalUnread }}</span>
+        </router-link>
         <router-link v-if="!auth.isCustomer" to="/approvals" class="notif-link">
           {{ t('nav.approvals') }}
           <span v-if="auth.isAdmin && todoCount > 0" class="badge">{{ todoCount }}</span>
@@ -53,6 +57,10 @@
           {{ auth.isCustomer ? t('nav.mySchedule') : t('nav.schedule') }}
         </router-link>
         <router-link v-if="auth.canViewInventory" to="/inventory" @click="drawerOpen = false">{{ t('nav.inventory') }}</router-link>
+        <router-link v-if="!auth.isCustomer" to="/arrivals" class="notif-link" @click="drawerOpen = false">
+          {{ t('nav.arrivals') }}
+          <span v-if="arrivalUnread > 0" class="badge">{{ arrivalUnread }}</span>
+        </router-link>
         <router-link v-if="!auth.isCustomer" to="/approvals" class="notif-link" @click="drawerOpen = false">
           {{ t('nav.approvals') }}
           <span v-if="auth.isAdmin && todoCount > 0" class="badge">{{ todoCount }}</span>
@@ -94,12 +102,14 @@ import { useAuthStore } from '@/stores/auth'
 import { notificationUnreadApi } from '@/api'
 import { setLocale } from '@/i18n'
 import { startApprovalTodoPolling, stopApprovalTodoPolling, useApprovalTodo } from '@/composables/useApprovalTodo'
+import { refreshArrivalUnread, useArrivalUnread } from '@/composables/useArrivalUnread'
 
 const { t, locale } = useI18n()
 const auth = useAuthStore()
 const router = useRouter()
 const unread = ref(0)
 const { todoCount } = useApprovalTodo()
+const { unreadCount: arrivalUnread } = useArrivalUnread()
 const lang = ref(locale.value)
 const drawerOpen = ref(false)
 
@@ -133,6 +143,7 @@ async function refreshSession() {
     // keep cached user; 401 interceptor handles logout
   }
   await loadUnread()
+  await refreshArrivalUnread()
   if (auth.isAdmin) startApprovalTodoPolling()
 }
 

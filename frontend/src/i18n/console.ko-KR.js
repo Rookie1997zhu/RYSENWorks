@@ -341,6 +341,7 @@ export default {
       release_job: '버전 배포',
       role_permission: '기능 권한',
       export: '내보내기',
+      arrival_import: '입고 가져오기',
     },
   },
   aiReport: {

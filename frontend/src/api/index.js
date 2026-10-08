@@ -274,6 +274,32 @@ export function inventoryMovementDeleteApi(id) {
   return http.delete(`/inventory/movements/${id}/`)
 }
 
+export function arrivalListApi(params) {
+  return http.get('/material-arrivals/', { params })
+}
+
+export function arrivalPreviewApi(file) {
+  const form = new FormData()
+  form.append('file', file)
+  return http.post('/material-arrivals/imports/preview/', form, uploadRequestConfig())
+}
+
+export function arrivalCommitApi(previewToken) {
+  return http.post('/material-arrivals/imports/', { preview_token: previewToken })
+}
+
+export function arrivalHistoryApi() {
+  return http.get('/material-arrivals/imports/')
+}
+
+export function arrivalUnreadApi() {
+  return http.get('/material-arrivals/unread/')
+}
+
+export function arrivalReadApi() {
+  return http.post('/material-arrivals/read/')
+}
+
 export function notificationListApi(params) {
   return http.get('/notifications/', { params })
 }
@@ -623,6 +649,10 @@ export function leaveBalanceApi(params) {
 
 export function approvalSummaryApi() {
   return http.get('/approvals/summary/')
+}
+
+export function approvalCalendarApi(params) {
+  return http.get('/approvals/calendar/', { params })
 }
 
 export function approvalTranslationApi(id, targetLang) {

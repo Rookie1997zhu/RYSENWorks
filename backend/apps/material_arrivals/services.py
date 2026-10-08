@@ -1,0 +1,272 @@
+"""来料新旧比对、预览暂存与确认覆盖。"""
+
+from __future__ import annotations
+
+import json
+import uuid
+from collections import defaultdict
+from decimal import Decimal
+
+from django.core.cache import cache
+from django.core.files.base import ContentFile
+from django.db import transaction
+from django.db.models import Sum
+from django.utils import timezone
+
+from apps.audit.models import AuditLog
+from apps.audit.services import recordAudit
+from apps.material_arrivals.models import ArrivalImport, ArrivalReadState, ArrivalRow
+from apps.material_arrivals.parser import parse_workbook
+
+PREVIEW_TTL = 30 * 60
+COMPARE_FIELDS = (
+    "order_date",
+    "total_price",
+    "order_qty",
+    "delivered_qty",
+    "delay_qty",
+    "plan_date",
+    "supplier",
+)
+
+
+def _norm(value):
+    if value is None or value == "":
+        return None
+    if isinstance(value, Decimal):
+        return format(value.normalize(), "f")
+    return str(value)
+
+
+def row_key(row) -> tuple:
+    return (
+        row.get("customer_order_no") or "",
+        row.get("po_no") or "",
+        row.get("part_name") or "",
+        row.get("specification") or "",
+        _norm(row.get("unit_price")),
+    )
+
+
+def _same(left, right) -> bool:
+    for field in COMPARE_FIELDS:
+        if _norm(left.get(field)) != _norm(right.get(field)):
+            return False
+    return True
+
+
+def diff_rows(old_rows: list[dict], new_rows: list[dict]) -> dict:
+    old_groups = defaultdict(list)
+    new_groups = defaultdict(list)
+    for row in old_rows:
+        old_groups[row_key(row)].append(row)
+    for row in new_rows:
+        new_groups[row_key(row)].append(row)
+
+    added = updated = removed = 0
+    for key in set(old_groups) | set(new_groups):
+        olds = old_groups.get(key, [])
+        news = new_groups.get(key, [])
+        paired = min(len(olds), len(news))
+        for index in range(paired):
+            if _same(olds[index], news[index]):
+                news[index]["changed"] = False
+                news[index]["previous_import_id"] = olds[index].get("changed_import_id")
+            else:
+                news[index]["changed"] = True
+                news[index]["previous_import_id"] = None
+                updated += 1
+        for extra in news[paired:]:
+            extra["changed"] = True
+            extra["previous_import_id"] = None
+            added += 1
+        removed += max(0, len(olds) - len(news))
+    return {
+        "added_count": added,
+        "updated_count": updated,
+        "removed_count": removed,
+        "changed_count": added + updated + removed,
+    }
+
+
+def _json_row(row: dict) -> dict:
+    payload = {}
+    for key, value in row.items():
+        if isinstance(value, Decimal):
+            payload[key] = format(value, "f")
+        elif hasattr(value, "isoformat"):
+            payload[key] = value.isoformat()
+        else:
+            payload[key] = value
+    return payload
+
+
+def _current_rows() -> list[dict]:
+    rows = []
+    for row in ArrivalRow.objects.all().order_by("row_no", "id"):
+        rows.append(
+            {
+                "customer_order_no": row.customer_order_no,
+                "po_no": row.po_no,
+                "part_name": row.part_name,
+                "specification": row.specification,
+                "unit_price": row.unit_price,
+                "order_date": row.order_date,
+                "total_price": row.total_price,
+                "order_qty": row.order_qty,
+                "delivered_qty": row.delivered_qty,
+                "delay_qty": row.delay_qty,
+                "plan_date": row.plan_date,
+                "supplier": row.supplier,
+                "changed_import_id": row.changed_import_id,
+            }
+        )
+    return rows
+
+
+def build_preview(content: bytes, file_name: str) -> dict:
+    parsed = parse_workbook(content)
+    latest = ArrivalImport.objects.order_by("-id").first()
+    counts = diff_rows(_current_rows(), parsed["rows"])
+    token = uuid.uuid4().hex
+    examples = []
+    for row in parsed["rows"]:
+        if not row.get("changed"):
+            continue
+        examples.append(
+            {
+                "row_no": row["row_no"],
+                "customer_order_no": row["customer_order_no"],
+                "part_name": row["part_name"],
+                "delivered_qty": _norm(row.get("delivered_qty")),
+            }
+        )
+        if len(examples) >= 20:
+            break
+    cache.set(
+        f"arrival-preview:{token}",
+        json.dumps(
+            {
+                "file_name": file_name,
+                "sheet_name": parsed["sheet_name"],
+                "base_import_id": latest.pk if latest else None,
+                "counts": counts,
+                "rows": [_json_row(row) for row in parsed["rows"]],
+                "content_b64": None,
+            },
+            ensure_ascii=False,
+        ),
+        PREVIEW_TTL,
+    )
+    # 原文件单独放缓存，避免和行数据挤在同一个 JSON 里难以定位。
+    cache.set(f"arrival-preview-file:{token}", content, PREVIEW_TTL)
+    return {
+        "preview_token": token,
+        "sheet_name": parsed["sheet_name"],
+        "previous_sheet_name": latest.sheet_name if latest else "",
+        "sheet_changed": bool(latest and latest.sheet_name != parsed["sheet_name"]),
+        "row_count": len(parsed["rows"]),
+        "problem_count": parsed["problem_count"],
+        "problems": parsed["problems"],
+        "examples": examples,
+        **counts,
+    }
+
+
+def _loads_decimal(value, places):
+    if value is None or value == "":
+        return None
+    quant = Decimal("1").scaleb(-places)
+    return Decimal(str(value)).quantize(quant)
+
+
+def commit_preview(token: str, user, request) -> ArrivalImport:
+    raw = cache.get(f"arrival-preview:{token}")
+    content = cache.get(f"arrival-preview-file:{token}")
+    if not raw or content is None:
+        from apps.material_arrivals.parser import ArrivalImportError
+
+        raise ArrivalImportError("ARRIVAL_IMPORT_PREVIEW_EXPIRED", "预览已过期，请重新上传")
+    payload = json.loads(raw)
+    latest = ArrivalImport.objects.order_by("-id").first()
+    latest_id = latest.pk if latest else None
+    if payload.get("base_import_id") != latest_id:
+        from apps.material_arrivals.parser import ArrivalImportError
+
+        raise ArrivalImportError("ARRIVAL_IMPORT_STALE", "已有新的导入，请重新预览", errors={})
+
+    counts = payload["counts"]
+    with transaction.atomic():
+        record = ArrivalImport(
+            actor=user if getattr(user, "is_authenticated", False) else None,
+            file_name=(payload.get("file_name") or "arrival.xlsx")[:255],
+            sheet_name=payload["sheet_name"][:100],
+            row_count=len(payload["rows"]),
+            added_count=counts["added_count"],
+            updated_count=counts["updated_count"],
+            removed_count=counts["removed_count"],
+            changed_count=counts["changed_count"],
+        )
+        record.source_file.save(record.file_name, ContentFile(content), save=False)
+        record.save()
+        ArrivalRow.objects.all().delete()
+        batch = []
+        for row in payload["rows"]:
+            changed = bool(row.get("changed"))
+            batch.append(
+                ArrivalRow(
+                    customer_order_no=row.get("customer_order_no") or "",
+                    po_no=row.get("po_no") or "",
+                    order_date=row.get("order_date") or None,
+                    part_name=row.get("part_name") or "",
+                    specification=row.get("specification") or "",
+                    unit_price=_loads_decimal(row.get("unit_price"), 6),
+                    total_price=_loads_decimal(row.get("total_price"), 6),
+                    order_qty=_loads_decimal(row.get("order_qty"), 4),
+                    delivered_qty=_loads_decimal(row.get("delivered_qty"), 4),
+                    delay_qty=_loads_decimal(row.get("delay_qty"), 4),
+                    plan_date=row.get("plan_date") or None,
+                    supplier=row.get("supplier") or "",
+                    row_no=row["row_no"],
+                    status=row.get("status") or ArrivalRow.Status.PENDING,
+                    changed_import_id=record.pk if changed else row.get("previous_import_id"),
+                )
+            )
+            if len(batch) >= 500:
+                ArrivalRow.objects.bulk_create(batch)
+                batch = []
+        if batch:
+            ArrivalRow.objects.bulk_create(batch)
+        recordAudit(
+            request,
+            target_type="arrival_import",
+            target_id=record.pk,
+            action=AuditLog.Action.CREATE,
+            changes={
+                "sheet_name": ["", record.sheet_name],
+                "added_count": [0, record.added_count],
+                "updated_count": [0, record.updated_count],
+                "removed_count": [0, record.removed_count],
+            },
+            target_label=record.file_name,
+        )
+    cache.delete(f"arrival-preview:{token}")
+    cache.delete(f"arrival-preview-file:{token}")
+    return record
+
+
+def unread_count(user) -> int:
+    state = ArrivalReadState.objects.filter(user=user).first()
+    seen_id = state.last_seen_import_id if state else 0
+    total = (
+        ArrivalImport.objects.filter(id__gt=seen_id or 0).aggregate(total=Sum("changed_count")).get("total")
+    )
+    return int(total or 0)
+
+
+def mark_seen(user) -> None:
+    latest = ArrivalImport.objects.order_by("-id").first()
+    ArrivalReadState.objects.update_or_create(
+        user=user,
+        defaults={"last_seen_import": latest, "seen_at": timezone.now()},
+    )

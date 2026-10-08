@@ -22,6 +22,7 @@ urlpatterns = [
     path("api/", include("apps.analytics.urls")),
     path("api/console/", include("apps.console.urls")),
     path("api/", include("apps.approvals.urls")),
+    path("api/", include("apps.material_arrivals.urls")),
 ]
 
 if settings.DEBUG:

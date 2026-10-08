@@ -341,6 +341,7 @@ export default {
       release_job: '版本发布',
       role_permission: '功能权限',
       export: '导出',
+      arrival_import: '来料导入',
     },
   },
   aiReport: {

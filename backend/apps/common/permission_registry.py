@@ -15,7 +15,7 @@ from django.core.cache import cache
 CONFIGURABLE_ROLES = ("purchase", "warehouse", "production")
 INTERNAL_ROLES = CONFIGURABLE_ROLES
 CACHE_TTL = 600
-CACHE_KEY_PREFIX = "role_perms:v1:"
+CACHE_KEY_PREFIX = "role_perms:v2:"
 
 
 def _cacheEnabled() -> bool:
@@ -69,6 +69,7 @@ PERMISSIONS: tuple[PermissionDef, ...] = (
     PermissionDef("inventory.edit", "inventory", "edit", _only("warehouse"), depends_on="inventory.view"),
     PermissionDef("inventory.delete", "inventory", "delete", _only("warehouse"), depends_on="inventory.view"),
     PermissionDef("holiday.manage", "holiday", "manage", _all(False)),
+    PermissionDef("arrival.import", "arrival", "import", _only("purchase")),
 )
 
 PERMISSION_BY_CODE = {item.code: item for item in PERMISSIONS}

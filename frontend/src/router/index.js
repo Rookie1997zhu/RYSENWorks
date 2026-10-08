@@ -49,6 +49,12 @@ const router = createRouter({
           meta: { denyCustomer: true },
         },
         {
+          path: 'arrivals',
+          name: 'arrivals',
+          component: () => import('@/views/MaterialArrivalView.vue'),
+          meta: { denyCustomer: true },
+        },
+        {
           path: 'notifications',
           name: 'notifications',
           component: () => import('@/views/NotificationView.vue'),

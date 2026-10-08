@@ -277,7 +277,7 @@ const roles = ['admin', 'purchase', 'warehouse', 'production', 'customer']
 const fileStages = ['order', 'purchase', 'warehouse', 'production', 'shipping']
 const matrixRoles = ['purchase', 'warehouse', 'production', 'customer']
 const featureRoles = ['purchase', 'warehouse', 'production']
-const featureActions = ['view', 'create', 'edit', 'delete']
+const featureActions = ['view', 'create', 'edit', 'delete', 'import']
 const featureModuleOrder = [
   'order',
   'order_meta',
@@ -288,6 +288,7 @@ const featureModuleOrder = [
   'customer',
   'inventory',
   'holiday',
+  'arrival',
 ]
 const users = ref([])
 const customers = ref([])
