@@ -102,7 +102,7 @@ import { useAuthStore } from '@/stores/auth'
 import { notificationUnreadApi } from '@/api'
 import { setLocale } from '@/i18n'
 import { startApprovalTodoPolling, stopApprovalTodoPolling, useApprovalTodo } from '@/composables/useApprovalTodo'
-import { refreshArrivalUnread, useArrivalUnread } from '@/composables/useArrivalUnread'
+import { startArrivalUnreadPolling, stopArrivalUnreadPolling, useArrivalUnread } from '@/composables/useArrivalUnread'
 
 const { t, locale } = useI18n()
 const auth = useAuthStore()
@@ -127,6 +127,7 @@ function onLangChange(val) {
 }
 
 function logout() {
+  stopArrivalUnreadPolling()
   auth.logout()
   router.push({ name: 'login' })
 }
@@ -143,14 +144,21 @@ async function refreshSession() {
     // keep cached user; 401 interceptor handles logout
   }
   await loadUnread()
-  await refreshArrivalUnread()
+  if (auth.isCustomer) {
+    stopArrivalUnreadPolling()
+  } else {
+    startArrivalUnreadPolling()
+  }
   if (auth.isAdmin) startApprovalTodoPolling()
 }
 
 onMounted(() => {
   refreshSession()
 })
-onBeforeUnmount(() => stopApprovalTodoPolling())
+onBeforeUnmount(() => {
+  stopApprovalTodoPolling()
+  stopArrivalUnreadPolling()
+})
 defineExpose({ loadUnread })
 </script>
 

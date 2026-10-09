@@ -20,6 +20,8 @@ class ArrivalImport(models.Model):
     updated_count = models.PositiveIntegerField(default=0)
     removed_count = models.PositiveIntegerField(default=0)
     changed_count = models.PositiveIntegerField(default=0)
+    removed_rows = models.JSONField(default=list, blank=True)
+    removed_truncated = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -56,6 +58,8 @@ class ArrivalRow(models.Model):
         on_delete=models.SET_NULL,
         related_name="changed_rows",
     )
+    change_kind = models.CharField(max_length=16, blank=True, default="")
+    previous_values = models.JSONField(default=dict, blank=True)
 
     class Meta:
         ordering = ["row_no", "id"]

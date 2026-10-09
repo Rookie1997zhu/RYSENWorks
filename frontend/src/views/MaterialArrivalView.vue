@@ -8,8 +8,19 @@
       {{ t('arrival.latest', { name: latest.actor_name || '—', sheet: latest.sheet_name, time: formatTime(latest.created_at) }) }}
     </p>
 
+    <el-alert v-if="freshCount > 0" type="info" show-icon :closable="false" class="fresh-banner">
+      <template #title>
+        <span>{{ t('arrival.freshBanner', { count: freshCount }) }}</span>
+        <el-button link type="primary" @click="refreshFresh">{{ t('arrival.freshRefresh') }}</el-button>
+      </template>
+    </el-alert>
+
     <div class="panel">
       <div class="toolbar">
+        <el-radio-group v-model="viewMode" @change="onViewChange">
+          <el-radio-button value="lines">{{ t('arrival.viewLines') }}</el-radio-button>
+          <el-radio-button value="orders">{{ t('arrival.viewOrders') }}</el-radio-button>
+        </el-radio-group>
         <SearchCapsule
           v-model="listSearch"
           :placeholder="t('arrival.searchPlaceholder')"
@@ -23,23 +34,76 @@
           <el-option :label="t('arrival.statusPartial')" value="partial" />
           <el-option :label="t('arrival.statusPending')" value="pending" />
         </el-select>
-        <el-checkbox v-model="changedOnly" @change="reload">{{ t('arrival.changedOnly') }}</el-checkbox>
+        <el-checkbox v-if="viewMode === 'lines'" v-model="changedOnly" @change="reload">{{ t('arrival.changedOnly') }}</el-checkbox>
       </div>
 
-      <div class="table-scroll">
+      <el-collapse v-if="unmatchedTotal > 0" v-model="unmatchedOpen" class="removed-box">
+        <el-collapse-item name="unmatched" :title="t('arrival.unmatchedTitle', { count: unmatchedTotal })">
+          <p class="muted">{{ t('arrival.unmatchedHint') }}</p>
+          <div v-for="item in unmatchedItems" :key="item.customer_order_no" class="removed-line">
+            {{ item.customer_order_no || '—' }} · {{ t('arrival.rowCount', { count: item.row_count }) }}
+          </div>
+          <div v-if="unmatchedPages > 1" class="pager">
+            <el-pagination
+              background
+              layout="prev, pager, next"
+              :current-page="unmatchedPage"
+              :page-size="100"
+              :total="unmatchedTotal"
+              @current-change="onUnmatchedPage"
+            />
+          </div>
+        </el-collapse-item>
+      </el-collapse>
+
+      <el-collapse v-if="removedTotal > 0" v-model="removedOpen" class="removed-box">
+        <el-collapse-item name="removed" :title="t('arrival.removedTitle', { count: removedTotal })">
+          <div v-for="group in removedGroups" :key="group.import_id" class="removed-group">
+            <p class="muted">{{ formatTime(group.created_at) }}</p>
+            <p v-if="group.removed_truncated" class="muted">{{ t('arrival.removedTruncated') }}</p>
+            <div v-for="(item, index) in group.rows" :key="`${group.import_id}-${index}`" class="removed-line">
+              {{ item.customer_order_no || '—' }} · {{ item.part_name || '—' }} · {{ formatArrivalAmount(item.order_qty) || '—' }} / {{ formatArrivalAmount(item.delivered_qty) || '—' }}
+            </div>
+          </div>
+        </el-collapse-item>
+      </el-collapse>
+
+      <div v-if="viewMode === 'lines'" class="table-scroll">
         <el-table :data="rows" v-loading="loading" :row-class-name="rowClass" @sort-change="onSortChange">
-          <el-table-column prop="customer_order_no" :label="t('arrival.customerOrderNo')" min-width="150" sortable="custom" />
+          <el-table-column prop="customer_order_no" :label="t('arrival.customerOrderNo')" min-width="180" sortable="custom">
+            <template #default="{ row }">
+              <span>{{ row.customer_order_no || '—' }}</span>
+              <el-tag v-if="row.is_changed && row.change_kind === 'added'" size="small" class="kind-tag">{{ t('arrival.added') }}</el-tag>
+              <el-tag v-else-if="row.is_changed && row.change_kind === 'updated'" size="small" type="warning" class="kind-tag">{{ t('arrival.updated') }}</el-tag>
+            </template>
+          </el-table-column>
           <el-table-column prop="po_no" :label="t('arrival.poNo')" width="110" sortable="custom" />
-          <el-table-column prop="order_date" :label="t('arrival.orderDate')" width="120" sortable="custom" />
+          <el-table-column prop="order_date" :label="t('arrival.orderDate')" width="120" sortable="custom">
+            <template #default="{ row }"><ArrivalValueCell :row="row" field="order_date" /></template>
+          </el-table-column>
           <el-table-column prop="part_name" :label="t('arrival.partName')" min-width="140" sortable="custom" />
           <el-table-column prop="specification" :label="t('arrival.specification')" min-width="180" show-overflow-tooltip sortable="custom" />
-          <el-table-column v-if="showPrices" prop="unit_price" :label="t('arrival.unitPrice')" width="100" sortable="custom" />
-          <el-table-column v-if="showPrices" prop="total_price" :label="t('arrival.totalPrice')" width="110" sortable="custom" />
-          <el-table-column prop="order_qty" :label="t('arrival.orderQty')" width="100" sortable="custom" />
-          <el-table-column prop="delivered_qty" :label="t('arrival.deliveredQty')" width="100" sortable="custom" />
-          <el-table-column prop="delay_qty" :label="t('arrival.delayQty')" width="100" sortable="custom" />
-          <el-table-column prop="plan_date" :label="t('arrival.planDate')" width="130" sortable="custom" />
-          <el-table-column prop="supplier" :label="t('arrival.supplier')" min-width="140" show-overflow-tooltip sortable="custom" />
+          <el-table-column v-if="showPrices" prop="unit_price" :label="t('arrival.unitPrice')" width="100" sortable="custom">
+            <template #default="{ row }">{{ formatArrivalAmount(row.unit_price) || '—' }}</template>
+          </el-table-column>
+          <el-table-column v-if="showPrices" prop="total_price" :label="t('arrival.totalPrice')" width="110" sortable="custom">
+            <template #default="{ row }"><ArrivalValueCell :row="row" field="total_price" /></template>
+          </el-table-column>
+          <el-table-column prop="order_qty" :label="t('arrival.orderQty')" width="100" sortable="custom">
+            <template #default="{ row }"><ArrivalValueCell :row="row" field="order_qty" /></template>
+          </el-table-column>
+          <el-table-column prop="delivered_qty" :label="t('arrival.deliveredQty')" width="110" sortable="custom">
+            <template #default="{ row }"><ArrivalValueCell :row="row" field="delivered_qty" /></template>
+          </el-table-column>
+          <el-table-column prop="delay_qty" :label="t('arrival.delayQty')" width="100" sortable="custom">
+            <template #default="{ row }"><ArrivalValueCell :row="row" field="delay_qty" /></template>
+          </el-table-column>
+          <el-table-column prop="plan_date" :label="t('arrival.planDate')" width="140" sortable="custom">
+            <template #default="{ row }"><ArrivalValueCell :row="row" field="plan_date" /></template>
+          </el-table-column>
+          <el-table-column prop="supplier" :label="t('arrival.supplier')" min-width="140" sortable="custom">
+            <template #default="{ row }"><ArrivalValueCell :row="row" field="supplier" /></template>
+          </el-table-column>
           <el-table-column prop="status" :label="t('arrival.status')" width="110" sortable="custom">
             <template #default="{ row }">
               <el-tag :type="statusType(row.status)" size="small">{{ statusLabel(row.status) }}</el-tag>
@@ -47,7 +111,83 @@
           </el-table-column>
         </el-table>
       </div>
-      <EmptyState v-if="!loading && !rows.length" :text="t('arrival.empty')" />
+
+      <div v-else class="table-scroll">
+        <el-table :data="orders" v-loading="loading" row-key="customer_order_no" @expand-change="onOrderExpand" @sort-change="onOrderSort">
+          <el-table-column type="expand">
+            <template #default="{ row }">
+              <div v-loading="row.linesLoading" class="expand-lines">
+                <el-table :data="row.lines || []" :row-class-name="rowClass" size="small">
+                  <el-table-column :label="t('arrival.customerOrderNo')" min-width="160">
+                    <template #default="{ row: line }">
+                      <span>{{ line.customer_order_no || '—' }}</span>
+                      <el-tag v-if="line.is_changed && line.change_kind === 'added'" size="small" class="kind-tag">{{ t('arrival.added') }}</el-tag>
+                      <el-tag v-else-if="line.is_changed && line.change_kind === 'updated'" size="small" type="warning" class="kind-tag">{{ t('arrival.updated') }}</el-tag>
+                    </template>
+                  </el-table-column>
+                  <el-table-column prop="part_name" :label="t('arrival.partName')" min-width="120" />
+                  <el-table-column prop="specification" :label="t('arrival.specification')" min-width="140" show-overflow-tooltip />
+                  <el-table-column :label="t('arrival.orderQty')" width="100">
+                    <template #default="{ row: line }"><ArrivalValueCell :row="line" field="order_qty" /></template>
+                  </el-table-column>
+                  <el-table-column :label="t('arrival.deliveredQty')" width="110">
+                    <template #default="{ row: line }"><ArrivalValueCell :row="line" field="delivered_qty" /></template>
+                  </el-table-column>
+                  <el-table-column :label="t('arrival.planDate')" width="130">
+                    <template #default="{ row: line }"><ArrivalValueCell :row="line" field="plan_date" /></template>
+                  </el-table-column>
+                  <el-table-column prop="supplier" :label="t('arrival.supplier')" min-width="120" show-overflow-tooltip />
+                  <el-table-column :label="t('arrival.status')" width="100">
+                    <template #default="{ row: line }">
+                      <el-tag :type="statusType(line.status)" size="small">{{ statusLabel(line.status) }}</el-tag>
+                    </template>
+                  </el-table-column>
+                </el-table>
+                <p v-if="row.linesTotal > (row.lines || []).length" class="muted">{{ t('arrival.linesCapped') }}</p>
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column prop="customer_order_no" :label="t('arrival.customerOrderNo')" min-width="220" sortable="custom">
+            <template #default="{ row }">
+              <router-link
+                v-if="row.order_id"
+                class="order-link"
+                :to="{ name: 'orders', query: { order: String(row.order_id), stage: 'order' } }"
+              >
+                {{ row.customer_order_no || '—' }}
+              </router-link>
+              <template v-else>
+                <span>{{ row.customer_order_no || '—' }}</span>
+                <el-tag size="small" type="info" class="kind-tag">{{ t('arrival.unlinked') }}</el-tag>
+              </template>
+            </template>
+          </el-table-column>
+          <el-table-column :label="t('arrival.progressLabel')" min-width="220">
+            <template #default="{ row }">
+              <div class="progress-line">
+                <el-progress :percentage="progressPercent(row)" :stroke-width="8" :show-text="false" />
+                <span>{{ t('arrival.progress', { complete: row.complete, total: row.total }) }}</span>
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column :label="t('arrival.statusPartial')" width="110">
+            <template #default="{ row }">{{ t('arrival.partialCount', { count: row.partial }) }}</template>
+          </el-table-column>
+          <el-table-column :label="t('arrival.statusPending')" width="110">
+            <template #default="{ row }">{{ t('arrival.pendingCount', { count: row.pending }) }}</template>
+          </el-table-column>
+          <el-table-column prop="latest_plan_date" :label="t('arrival.latestPlanDate')" width="160" sortable="custom">
+            <template #default="{ row }">{{ row.latest_plan_date || '—' }}</template>
+          </el-table-column>
+          <el-table-column width="120">
+            <template #default="{ row }">
+              <el-tag v-if="row.changed" size="small" type="warning">{{ t('arrival.changedBadge', { count: row.changed }) }}</el-tag>
+            </template>
+          </el-table-column>
+        </el-table>
+      </div>
+
+      <EmptyState v-if="!loading && !currentRows.length" :text="t('arrival.empty')" />
       <div v-if="pagination.total_pages > 1" class="pager">
         <el-pagination
           background
@@ -62,13 +202,18 @@
 
     <input ref="fileRef" class="file-input" type="file" accept=".xlsx" @change="onFile" />
 
-    <el-dialog v-model="previewVisible" :title="t('arrival.previewTitle')" width="520px">
+    <el-dialog v-model="previewVisible" :title="t('arrival.previewTitle')" width="640px">
       <p>{{ t('arrival.previewSheet', { sheet: preview.sheet_name, count: preview.row_count }) }}</p>
       <p>{{ t('arrival.previewCounts', preview) }}</p>
       <p v-if="preview.sheet_changed" class="sheet-warn">
         {{ t('arrival.sheetSwitch', { from: preview.previous_sheet_name || '—', to: preview.sheet_name }) }}
       </p>
       <p v-if="preview.problem_count" class="muted">{{ t('arrival.problemCount', { count: preview.problem_count }) }}</p>
+      <ul v-if="preview.examples?.length" class="examples">
+        <li v-for="(example, index) in preview.examples" :key="index">
+          {{ example.customer_order_no || '—' }} · {{ example.part_name || '—' }}：{{ exampleText(example) }}
+        </li>
+      </ul>
       <template #footer>
         <el-button @click="previewVisible = false">{{ t('common.cancel') }}</el-button>
         <el-button type="primary" :loading="committing" @click="confirmImport">{{ t('arrival.confirmOverwrite') }}</el-button>
@@ -78,24 +223,31 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   arrivalCommitApi,
   arrivalHistoryApi,
   arrivalListApi,
+  arrivalOrdersApi,
   arrivalPreviewApi,
   arrivalReadApi,
+  arrivalRemovedApi,
+  arrivalUnmatchedApi,
   arrivalUnreadApi,
 } from '@/api'
-import { refreshArrivalUnread } from '@/composables/useArrivalUnread'
+import { refreshArrivalUnread, useArrivalUnread } from '@/composables/useArrivalUnread'
 import { useAuthStore } from '@/stores/auth'
 import { formatDateTime } from '@/utils/formatDateTime'
+import { formatArrivalAmount, formatArrivalChangeValue } from '@/utils/formatArrivalAmount'
 import SearchCapsule from '@/components/SearchCapsule.vue'
 import EmptyState from '@/components/EmptyState.vue'
+import ArrivalValueCell from '@/components/ArrivalValueCell.vue'
 import { toOrderingParam } from '@/composables/useListQuerySync'
 
+const VIEW_KEY = 'erp.arrival.view'
 const ARRIVAL_SORT_FIELDS = new Set([
   'customer_order_no',
   'po_no',
@@ -111,15 +263,28 @@ const ARRIVAL_SORT_FIELDS = new Set([
   'supplier',
   'status',
 ])
+const ORDER_SORT_FIELDS = new Set(['customer_order_no', 'latest_plan_date'])
+const FIELD_LABELS = {
+  order_date: 'arrival.orderDate',
+  total_price: 'arrival.totalPrice',
+  order_qty: 'arrival.orderQty',
+  delivered_qty: 'arrival.deliveredQty',
+  delay_qty: 'arrival.delayQty',
+  plan_date: 'arrival.planDate',
+  supplier: 'arrival.supplier',
+}
 
+const route = useRoute()
 const { t, locale } = useI18n()
 const auth = useAuthStore()
+const { unreadCount } = useArrivalUnread()
 const canImport = computed(() => auth.can('arrival.import'))
 const showPrices = computed(() => canImport.value)
 
 const rows = ref([])
+const orders = ref([])
 const loading = ref(false)
-const listSearch = ref('')
+const listSearch = ref(typeof route.query.search === 'string' ? route.query.search : '')
 const status = ref('')
 const changedOnly = ref(false)
 const page = ref(1)
@@ -133,7 +298,39 @@ const committing = ref(false)
 const highlightAfter = ref(0)
 const sortProp = ref('')
 const sortOrder = ref('')
+const orderSortProp = ref('')
+const orderSortOrder = ref('')
+const viewMode = ref(
+  route.query.view === 'orders' || route.query.view === 'lines'
+    ? route.query.view
+    : localStorage.getItem(VIEW_KEY) === 'orders'
+      ? 'orders'
+      : 'lines',
+)
+if (route.query.view === 'orders' || route.query.view === 'lines') {
+  localStorage.setItem(VIEW_KEY, route.query.view)
+}
+const freshCount = ref(0)
+const pageReady = ref(false)
+const suppressFresh = ref(false)
+const removedGroups = ref([])
+const removedOpen = ref([])
+const unmatchedItems = ref([])
+const unmatchedTotal = ref(0)
+const unmatchedPages = ref(1)
+const unmatchedPage = ref(1)
+const unmatchedOpen = ref([])
 let marked = false
+
+const currentRows = computed(() => (viewMode.value === 'orders' ? orders.value : rows.value))
+const removedTotal = computed(() =>
+  removedGroups.value.reduce((sum, group) => sum + (group.removed_count || (group.rows || []).length || 0), 0),
+)
+
+watch(unreadCount, (count) => {
+  if (!pageReady.value || suppressFresh.value) return
+  freshCount.value = count > 0 ? count : 0
+})
 
 function formatTime(value) {
   return formatDateTime(value, locale.value)
@@ -155,22 +352,87 @@ function rowClass({ row }) {
   return row.is_changed ? 'arrival-changed' : ''
 }
 
+function progressPercent(row) {
+  if (!row.total) return 0
+  return Math.round((row.complete / row.total) * 100)
+}
+
+function exampleText(example) {
+  if (example.change_kind === 'added') return t('arrival.added')
+  if (example.change_kind === 'removed') return t('arrival.previewRemoved')
+  const parts = Object.entries(example.changes || {}).map(([field, pair]) => {
+    const label = FIELD_LABELS[field] ? t(FIELD_LABELS[field]) : field
+    const before = formatArrivalChangeValue(field, pair?.[0])
+    const after = formatArrivalChangeValue(field, pair?.[1])
+    return `${label} ${before} → ${after}`
+  })
+  return parts.join('，') || t('arrival.updated')
+}
+
+async function loadLines() {
+  const params = {
+    search: listSearch.value.trim(),
+    status: status.value,
+    changed: changedOnly.value ? '1' : '',
+    changed_after: highlightAfter.value,
+    page: page.value,
+    page_size: pageSize,
+  }
+  const ordering = toOrderingParam(sortProp.value, sortOrder.value, ARRIVAL_SORT_FIELDS)
+  if (ordering) params.ordering = ordering
+  const res = await arrivalListApi(params)
+  rows.value = res.data.items || []
+  pagination.value = res.data.pagination || { count: 0, total_pages: 1 }
+}
+
+async function loadOrders() {
+  const params = {
+    search: listSearch.value.trim(),
+    status: status.value,
+    changed_after: highlightAfter.value,
+    page: page.value,
+    page_size: pageSize,
+  }
+  const ordering = toOrderingParam(orderSortProp.value, orderSortOrder.value, ORDER_SORT_FIELDS)
+  if (ordering) params.ordering = ordering
+  const res = await arrivalOrdersApi(params)
+  orders.value = res.data.items || []
+  pagination.value = res.data.pagination || { count: 0, total_pages: 1 }
+}
+
+async function loadRemoved() {
+  try {
+    const res = await arrivalRemovedApi({ changed_after: highlightAfter.value })
+    removedGroups.value = res.data.items || []
+  } catch {
+    removedGroups.value = []
+  }
+}
+
+async function loadUnmatched() {
+  try {
+    const res = await arrivalUnmatchedApi({ page: unmatchedPage.value, page_size: 100 })
+    unmatchedItems.value = res.data.items || []
+    unmatchedTotal.value = res.data.pagination?.count || unmatchedItems.value.length
+    unmatchedPages.value = res.data.pagination?.total_pages || 1
+  } catch {
+    unmatchedItems.value = []
+    unmatchedTotal.value = 0
+    unmatchedPages.value = 1
+  }
+}
+
+function onUnmatchedPage(next) {
+  unmatchedPage.value = next
+  loadUnmatched()
+}
+
 async function load() {
   loading.value = true
   try {
-    const params = {
-      search: listSearch.value.trim(),
-      status: status.value,
-      changed: changedOnly.value ? '1' : '',
-      changed_after: highlightAfter.value,
-      page: page.value,
-      page_size: pageSize,
-    }
-    const ordering = toOrderingParam(sortProp.value, sortOrder.value, ARRIVAL_SORT_FIELDS)
-    if (ordering) params.ordering = ordering
-    const res = await arrivalListApi(params)
-    rows.value = res.data.items || []
-    pagination.value = res.data.pagination || { count: 0, total_pages: 1 }
+    if (viewMode.value === 'orders') await loadOrders()
+    else await loadLines()
+    await Promise.all([loadRemoved(), loadUnmatched()])
   } catch (e) {
     ElMessage.error(e?.message || t('common.error'))
   } finally {
@@ -196,15 +458,46 @@ function onSearch() {
   reload()
 }
 
+function onViewChange(mode) {
+  localStorage.setItem(VIEW_KEY, mode)
+  reload()
+}
+
 function onSortChange({ prop, order }) {
   sortProp.value = prop || ''
   sortOrder.value = order || ''
   reload()
 }
 
+function onOrderSort({ prop, order }) {
+  orderSortProp.value = prop || ''
+  orderSortOrder.value = order || ''
+  reload()
+}
+
 function onPage(next) {
   page.value = next
   load()
+}
+
+async function onOrderExpand(row, expandedRows) {
+  const opened = expandedRows.some((item) => item.customer_order_no === row.customer_order_no)
+  if (!opened || row.linesLoaded) return
+  row.linesLoading = true
+  try {
+    const res = await arrivalListApi({
+      order_no: row.customer_order_no || '',
+      page_size: 100,
+      changed_after: highlightAfter.value,
+    })
+    row.lines = res.data.items || []
+    row.linesTotal = res.data.pagination?.count || row.lines.length
+    row.linesLoaded = true
+  } catch (e) {
+    ElMessage.error(e?.message || t('common.error'))
+  } finally {
+    row.linesLoading = false
+  }
 }
 
 function pickFile() {
@@ -231,12 +524,14 @@ async function confirmImport() {
     return
   }
   committing.value = true
+  suppressFresh.value = true
   try {
     await arrivalCommitApi(preview.value.preview_token)
     previewVisible.value = false
     ElMessage.success(t('arrival.imported'))
     highlightAfter.value = 0
     marked = false
+    freshCount.value = 0
     await refreshArrivalUnread()
     const unread = await arrivalUnreadApi()
     highlightAfter.value = unread.data?.seen_import_id || 0
@@ -249,8 +544,44 @@ async function confirmImport() {
     if (e !== 'cancel') ElMessage.error(e?.message || t('common.error'))
   } finally {
     committing.value = false
+    suppressFresh.value = false
   }
 }
+
+async function refreshFresh() {
+  suppressFresh.value = true
+  try {
+    const unread = await arrivalUnreadApi()
+    highlightAfter.value = unread.data?.seen_import_id || 0
+    freshCount.value = 0
+    await load()
+    await loadLatest()
+    await arrivalReadApi()
+    marked = true
+    await refreshArrivalUnread()
+  } catch (e) {
+    ElMessage.error(e?.message || t('common.error'))
+  } finally {
+    suppressFresh.value = false
+  }
+}
+
+watch(
+  () => [route.query.view, route.query.search],
+  ([view, search]) => {
+    let changed = false
+    if ((view === 'orders' || view === 'lines') && viewMode.value !== view) {
+      viewMode.value = view
+      localStorage.setItem(VIEW_KEY, view)
+      changed = true
+    }
+    if (typeof search === 'string' && search !== listSearch.value) {
+      listSearch.value = search
+      changed = true
+    }
+    if (changed && pageReady.value) reload()
+  },
+)
 
 onMounted(async () => {
   try {
@@ -269,6 +600,7 @@ onMounted(async () => {
     }
     await refreshArrivalUnread()
   }
+  pageReady.value = true
 })
 </script>
 
@@ -282,6 +614,9 @@ onMounted(async () => {
 .latest {
   margin: -8px 0 12px;
   font-size: 13px;
+}
+.fresh-banner {
+  margin-bottom: 12px;
 }
 .toolbar {
   display: flex;
@@ -300,6 +635,36 @@ onMounted(async () => {
 }
 .sheet-warn {
   color: var(--el-color-warning);
+}
+.kind-tag {
+  margin-left: 6px;
+}
+.order-link {
+  color: var(--el-color-primary);
+  text-decoration: none;
+}
+.removed-box {
+  margin-bottom: 12px;
+}
+.removed-line {
+  font-size: 13px;
+  line-height: 1.6;
+}
+.expand-lines {
+  padding: 8px 12px 8px 48px;
+}
+.progress-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.progress-line :deep(.el-progress) {
+  flex: 1;
+}
+.examples {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  font-size: 13px;
 }
 :deep(.arrival-changed) {
   background: var(--erp-accent-soft);

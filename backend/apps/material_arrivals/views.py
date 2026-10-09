@@ -1,4 +1,4 @@
-from django.db.models import Q
+from django.db.models import Count, Exists, F, Max, Min, OuterRef, Q, Subquery
 from rest_framework import serializers
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
@@ -9,7 +9,16 @@ from apps.common.permissions import IsNotCustomerRole, RequirePermission, userHa
 from apps.common.response import fail, ok
 from apps.material_arrivals.models import ArrivalImport, ArrivalRow
 from apps.material_arrivals.parser import ArrivalImportError
-from apps.material_arrivals.services import build_preview, commit_preview, mark_seen, unread_count
+from apps.material_arrivals.services import (
+    arrivalOrderNorm,
+    build_preview,
+    commit_preview,
+    mark_seen,
+    normalizeOrderNo,
+    systemOrderNorm,
+    unread_count,
+)
+from apps.orders.models import Order
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 PRICE_FIELDS = ("unit_price", "total_price")
@@ -58,6 +67,7 @@ class ArrivalQuerySerializer(serializers.Serializer):
     ordering = serializers.CharField(required=False, allow_blank=True, default="")
     changed = serializers.CharField(required=False, allow_blank=True, default="")
     changed_after = serializers.IntegerField(required=False, min_value=0)
+    order_no = serializers.CharField(required=False, allow_blank=True)
 
 
 class ArrivalRowSerializer(serializers.ModelSerializer):
@@ -82,6 +92,8 @@ class ArrivalRowSerializer(serializers.ModelSerializer):
             "supplier",
             "status",
             "is_changed",
+            "change_kind",
+            "previous_values",
         )
         read_only_fields = fields
 
@@ -91,7 +103,15 @@ class ArrivalRowSerializer(serializers.ModelSerializer):
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
-        if not self.context.get("show_prices"):
+        show_prices = self.context.get("show_prices")
+        if not data.get("is_changed"):
+            data["change_kind"] = ""
+            data["previous_values"] = {}
+        elif not show_prices:
+            previous = dict(data.get("previous_values") or {})
+            previous.pop("total_price", None)
+            data["previous_values"] = previous
+        if not show_prices:
             for field in PRICE_FIELDS:
                 data.pop(field, None)
         return data
@@ -150,6 +170,10 @@ class ArrivalListView(APIView):
                 | Q(specification__icontains=search)
                 | Q(supplier__icontains=search)
             )
+        if "order_no" in params:
+            qs = qs.annotate(_order_norm=arrivalOrderNorm()).filter(
+                _order_norm=normalizeOrderNo(params["order_no"])
+            )
         status = params["status"]
         if status == "open":
             qs = qs.filter(status__in=[ArrivalRow.Status.PARTIAL, ArrivalRow.Status.PENDING])
@@ -171,6 +195,182 @@ class ArrivalListView(APIView):
             context={"request": request, "show_prices": show_prices, "seen_import_id": highlight_after},
         )
         return paginator.get_paginated_response(serializer.data)
+
+
+class ArrivalOrderSummaryView(APIView):
+    """按客户订单编号汇总。搜索先命中行，再汇总这些订单的全部行。"""
+
+    permission_classes = [IsAuthenticated, IsNotCustomerRole]
+
+    def get(self, request):
+        query = ArrivalQuerySerializer(data=request.query_params)
+        if not query.is_valid():
+            return fail("VALIDATION_ERROR", "查询参数不正确", errors=query.errors, request=request)
+        params = query.validated_data
+        base = ArrivalRow.objects.all()
+        search = params["search"].strip()
+        if search:
+            matched = base.filter(
+                Q(customer_order_no__icontains=search)
+                | Q(po_no__icontains=search)
+                | Q(part_name__icontains=search)
+                | Q(specification__icontains=search)
+                | Q(supplier__icontains=search)
+            ).values_list("customer_order_no", flat=True)
+            base = ArrivalRow.objects.filter(customer_order_no__in=matched)
+        seen_id = _seen_import_id(request.user)
+        highlight_after = params.get("changed_after")
+        if highlight_after is None:
+            highlight_after = seen_id or 0
+        order_id_query = (
+            Order.objects.annotate(_norm=systemOrderNorm())
+            .filter(_norm=OuterRef("norm_no"))
+            .values("id")[:1]
+        )
+        grouped = (
+            base.annotate(norm_no=arrivalOrderNorm())
+            .values("customer_order_no", "norm_no")
+            .annotate(
+                total=Count("id"),
+                complete=Count("id", filter=Q(status=ArrivalRow.Status.COMPLETE)),
+                partial=Count("id", filter=Q(status=ArrivalRow.Status.PARTIAL)),
+                pending=Count("id", filter=Q(status=ArrivalRow.Status.PENDING)),
+                changed=Count("id", filter=Q(changed_import_id__gt=highlight_after)),
+                latest_plan_date=Max("plan_date"),
+                order_id=Subquery(order_id_query),
+            )
+        )
+        status = params["status"]
+        if status == "open":
+            grouped = grouped.filter(Q(partial__gt=0) | Q(pending__gt=0))
+        elif status == "complete":
+            grouped = grouped.filter(partial=0, pending=0)
+        elif status == "partial":
+            grouped = grouped.filter(partial__gt=0)
+        elif status == "pending":
+            grouped = grouped.filter(pending__gt=0)
+        ordering = (params["ordering"] or "").strip()
+        if ordering in ("customer_order_no", "-customer_order_no"):
+            grouped = grouped.order_by(ordering)
+        elif ordering in ("latest_plan_date", "-latest_plan_date"):
+            grouped = grouped.order_by(ordering, "customer_order_no")
+        else:
+            grouped = grouped.annotate(open_count=F("partial") + F("pending")).order_by(
+                "-open_count", "customer_order_no"
+            )
+        paginator = StandardPagination()
+        page = paginator.paginate_queryset(grouped, request, view=self)
+        items = [
+            {
+                "customer_order_no": row["customer_order_no"],
+                "total": row["total"],
+                "complete": row["complete"],
+                "partial": row["partial"],
+                "pending": row["pending"],
+                "changed": row["changed"],
+                "latest_plan_date": row["latest_plan_date"].isoformat() if row["latest_plan_date"] else None,
+                "order_id": row["order_id"],
+            }
+            for row in page
+        ]
+        return paginator.get_paginated_response(items)
+
+
+class ArrivalOrderStatusView(APIView):
+    """按传入的系统订单号返回来料到齐情况。来料表里没有的订单号不返回。"""
+
+    permission_classes = [IsAuthenticated, IsNotCustomerRole]
+
+    def get(self, request):
+        raw = request.query_params.get("order_nos")
+        if raw is None:
+            return fail("VALIDATION_ERROR", "查询参数不正确", errors={"order_nos": "必填"}, request=request)
+        originals = [part.strip() for part in str(raw).split(",") if part.strip()]
+        if len(originals) > 100:
+            return fail(
+                "VALIDATION_ERROR",
+                "一次最多查询 100 个订单号",
+                errors={"order_nos": "最多 100 个"},
+                request=request,
+            )
+        norms = {normalizeOrderNo(item) for item in originals}
+        grouped = (
+            ArrivalRow.objects.annotate(norm_no=arrivalOrderNorm())
+            .filter(norm_no__in=norms)
+            .values("norm_no")
+            .annotate(
+                total=Count("id"),
+                complete=Count("id", filter=Q(status=ArrivalRow.Status.COMPLETE)),
+                partial=Count("id", filter=Q(status=ArrivalRow.Status.PARTIAL)),
+                pending=Count("id", filter=Q(status=ArrivalRow.Status.PENDING)),
+            )
+        )
+        by_norm = {row["norm_no"]: row for row in grouped}
+        items = {}
+        for original in originals:
+            row = by_norm.get(normalizeOrderNo(original))
+            if not row:
+                continue
+            items[original] = {
+                "total": row["total"],
+                "complete": row["complete"],
+                "partial": row["partial"],
+                "pending": row["pending"],
+            }
+        return ok({"items": items}, request=request)
+
+
+class ArrivalUnmatchedView(APIView):
+    """来料表里有、系统订单里找不到的订单号。空订单号不列出。"""
+
+    permission_classes = [IsAuthenticated, IsNotCustomerRole]
+
+    def get(self, request):
+        linked = Order.objects.annotate(_norm=systemOrderNorm()).filter(_norm=OuterRef("norm_no"))
+        grouped = (
+            ArrivalRow.objects.annotate(norm_no=arrivalOrderNorm())
+            .exclude(norm_no="")
+            .annotate(_linked=Exists(linked))
+            .filter(_linked=False)
+            .values("norm_no")
+            .annotate(row_count=Count("id"), customer_order_no=Min("customer_order_no"))
+            .order_by("customer_order_no")
+        )
+        paginator = StandardPagination()
+        page = paginator.paginate_queryset(grouped, request, view=self)
+        items = [
+            {"customer_order_no": row["customer_order_no"], "row_count": row["row_count"]}
+            for row in page
+        ]
+        return paginator.get_paginated_response(items)
+
+
+class ArrivalRemovedView(APIView):
+    permission_classes = [IsAuthenticated, IsNotCustomerRole]
+
+    def get(self, request):
+        raw = request.query_params.get("changed_after")
+        if raw is None or raw == "":
+            highlight_after = _seen_import_id(request.user) or 0
+        else:
+            try:
+                highlight_after = int(raw)
+            except (TypeError, ValueError):
+                return fail("VALIDATION_ERROR", "查询参数不正确", errors={"changed_after": "整数"}, request=request)
+            if highlight_after < 0:
+                return fail("VALIDATION_ERROR", "查询参数不正确", errors={"changed_after": "不能小于 0"}, request=request)
+        records = ArrivalImport.objects.filter(id__gt=highlight_after, removed_count__gt=0).order_by("-id")
+        items = [
+            {
+                "import_id": record.pk,
+                "created_at": record.created_at,
+                "removed_count": record.removed_count,
+                "removed_truncated": record.removed_truncated,
+                "rows": record.removed_rows or [],
+            }
+            for record in records
+        ]
+        return ok({"items": items}, request=request)
 
 
 class ArrivalPreviewView(APIView):

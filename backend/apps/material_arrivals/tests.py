@@ -4,13 +4,16 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
+from django.utils import timezone
 from openpyxl import Workbook
 from rest_framework.test import APIClient
 
+from apps.catalog.models import Customer
 from apps.material_arrivals.models import ArrivalImport, ArrivalRow
+from apps.orders.models import Order
 from apps.material_arrivals.parser import parse_workbook, select_sheet_name
 from apps.material_arrivals.parser import ArrivalImportError
-from apps.material_arrivals.services import commit_preview
+from apps.material_arrivals.services import commit_preview, diff_rows
 
 User = get_user_model()
 
@@ -243,6 +246,219 @@ class ArrivalImportTests(TestCase):
                 commit_preview(token, self.admin, None)
         self.assertEqual(list(ArrivalRow.objects.values_list("part_name", flat=True)), ["旧行"])
         self.assertEqual(ArrivalImport.objects.count(), 1)
+
+    def test_order_summary_and_exact_order_filter(self):
+        ArrivalRow.objects.create(
+            customer_order_no="RY-DL-HM-26-010",
+            part_name="硅胶套",
+            status=ArrivalRow.Status.COMPLETE,
+            plan_date=date(2026, 3, 1),
+            row_no=1,
+        )
+        ArrivalRow.objects.create(
+            customer_order_no="RY-DL-HM-26-010",
+            part_name="纸箱",
+            status=ArrivalRow.Status.PENDING,
+            plan_date=date(2026, 4, 1),
+            row_no=2,
+        )
+        ArrivalRow.objects.create(
+            customer_order_no="RY-DL-HM-26-010",
+            part_name="螺丝",
+            status=ArrivalRow.Status.PARTIAL,
+            row_no=3,
+        )
+        ArrivalRow.objects.create(
+            customer_order_no="RY-DONE",
+            part_name="完成件",
+            status=ArrivalRow.Status.COMPLETE,
+            row_no=4,
+        )
+        ArrivalRow.objects.create(
+            customer_order_no="RY-1",
+            part_name="短号",
+            status=ArrivalRow.Status.PENDING,
+            row_no=5,
+        )
+        ArrivalRow.objects.create(
+            customer_order_no="RY-10",
+            part_name="长号",
+            status=ArrivalRow.Status.PENDING,
+            row_no=6,
+        )
+
+        self.client.force_authenticate(self.warehouse)
+        summary = self.client.get("/api/material-arrivals/orders/")
+        self.assertEqual(summary.status_code, 200, summary.data)
+        by_order = {item["customer_order_no"]: item for item in summary.data["data"]["items"]}
+        target = by_order["RY-DL-HM-26-010"]
+        self.assertEqual(target["total"], 3)
+        self.assertEqual(target["complete"], 1)
+        self.assertEqual(target["partial"], 1)
+        self.assertEqual(target["pending"], 1)
+        self.assertEqual(target["latest_plan_date"], "2026-04-01")
+
+        searched = self.client.get("/api/material-arrivals/orders/", {"search": "纸箱"})
+        self.assertEqual(len(searched.data["data"]["items"]), 1)
+        self.assertEqual(searched.data["data"]["items"][0]["total"], 3)
+
+        opened = self.client.get("/api/material-arrivals/orders/", {"status": "open"})
+        opened_nos = {item["customer_order_no"] for item in opened.data["data"]["items"]}
+        self.assertIn("RY-DL-HM-26-010", opened_nos)
+        self.assertNotIn("RY-DONE", opened_nos)
+
+        exact = self.client.get("/api/material-arrivals/", {"order_no": "RY-1"})
+        self.assertEqual([item["customer_order_no"] for item in exact.data["data"]["items"]], ["RY-1"])
+
+        self.client.force_authenticate(self.customer)
+        denied = self.client.get("/api/material-arrivals/orders/")
+        self.assertEqual(denied.status_code, 403)
+
+    def test_previous_values_permissions_and_removed_rows(self):
+        original = sample_row(delivered=0)
+        changed = sample_row(delivered=0)
+        changed[6] = 999
+        first = workbook_bytes([material_sheet("2026年采购物料", [original, sample_row(name="将被删除")])])
+        preview = self._upload(self.purchase, first)
+        self._confirm(self.purchase, preview.data["data"]["preview_token"])
+
+        second = workbook_bytes([material_sheet("2026年采购物料", [changed])])
+        preview = self._upload(self.purchase, second)
+        example = preview.data["data"]["examples"][0]
+        self.assertEqual(example["change_kind"], "updated")
+        self.assertEqual(example["changes"]["total_price"][1], "999")
+        self.assertTrue(any(item["change_kind"] == "removed" for item in preview.data["data"]["examples"]))
+        self._confirm(self.purchase, preview.data["data"]["preview_token"])
+
+        self.client.force_authenticate(self.purchase)
+        priced = self.client.get("/api/material-arrivals/", {"changed_after": 0, "search": "硅胶套"})
+        previous = priced.data["data"]["items"][0]["previous_values"]
+        self.assertIn("total_price", previous)
+        self.assertEqual(priced.data["data"]["items"][0]["change_kind"], "updated")
+
+        self.client.force_authenticate(self.warehouse)
+        hidden = self.client.get("/api/material-arrivals/", {"changed_after": 0, "search": "硅胶套"})
+        self.assertNotIn("total_price", hidden.data["data"]["items"][0])
+        self.assertNotIn("total_price", hidden.data["data"]["items"][0]["previous_values"])
+
+        removed = self.client.get("/api/material-arrivals/removed/", {"changed_after": 0})
+        self.assertEqual(removed.status_code, 200, removed.data)
+        names = [row["part_name"] for group in removed.data["data"]["items"] for row in group["rows"]]
+        self.assertIn("将被删除", names)
+
+        third = workbook_bytes([material_sheet("2026年采购物料", [changed])])
+        preview = self._upload(self.admin, third)
+        self._confirm(self.admin, preview.data["data"]["preview_token"])
+        kept = ArrivalRow.objects.get(part_name="硅胶套")
+        self.assertEqual(kept.change_kind, "updated")
+        self.assertIn("total_price", kept.previous_values)
+        self.assertNotEqual(kept.changed_import_id, ArrivalImport.objects.order_by("-id").first().pk)
+
+        old_rows = [
+            {
+                "customer_order_no": str(index),
+                "po_no": "",
+                "part_name": "物料",
+                "specification": "",
+                "unit_price": None,
+            }
+            for index in range(501)
+        ]
+        truncated = diff_rows(old_rows, [])
+        self.assertEqual(truncated["removed_count"], 501)
+        self.assertTrue(truncated["removed_truncated"])
+        self.assertEqual(len(truncated["removed_rows"]), 500)
+
+    def test_order_link_uses_normalized_number(self):
+        customer = Customer.objects.create(name="来料客户")
+        today = timezone.localdate()
+        linked = Order.objects.create(
+            order_no="ry-dl-hm-26-010",
+            name="已关联",
+            customer=customer,
+            created_by=self.admin,
+            delivery_date=today,
+        )
+        ArrivalRow.objects.create(
+            customer_order_no=" RY-DL-HM-26-010 ",
+            part_name="硅胶套",
+            status=ArrivalRow.Status.COMPLETE,
+            row_no=1,
+        )
+        ArrivalRow.objects.create(
+            customer_order_no=" RY-DL-HM-26-010 ",
+            part_name="纸箱",
+            status=ArrivalRow.Status.PENDING,
+            row_no=2,
+        )
+        ArrivalRow.objects.create(
+            customer_order_no="ry-x",
+            part_name="大小写甲",
+            status=ArrivalRow.Status.PENDING,
+            row_no=3,
+        )
+        ArrivalRow.objects.create(
+            customer_order_no="RY-X",
+            part_name="大小写乙",
+            status=ArrivalRow.Status.PENDING,
+            row_no=4,
+        )
+        ArrivalRow.objects.create(
+            customer_order_no="RY-DL-HM-25-019X",
+            part_name="后缀",
+            status=ArrivalRow.Status.PENDING,
+            row_no=5,
+        )
+        ArrivalRow.objects.create(
+            customer_order_no="",
+            part_name="无订单号",
+            status=ArrivalRow.Status.PENDING,
+            row_no=6,
+        )
+        ArrivalRow.objects.create(
+            customer_order_no="RY-1",
+            part_name="短号",
+            status=ArrivalRow.Status.PENDING,
+            row_no=7,
+        )
+        ArrivalRow.objects.create(
+            customer_order_no="RY-10",
+            part_name="长号",
+            status=ArrivalRow.Status.PENDING,
+            row_no=8,
+        )
+
+        self.client.force_authenticate(self.warehouse)
+        status = self.client.get("/api/material-arrivals/order-status/", {"order_nos": "ry-dl-hm-26-010,MISSING"})
+        self.assertEqual(status.status_code, 200, status.data)
+        self.assertEqual(set(status.data["data"]["items"]), {"ry-dl-hm-26-010"})
+        self.assertEqual(status.data["data"]["items"]["ry-dl-hm-26-010"]["total"], 2)
+        self.assertEqual(status.data["data"]["items"]["ry-dl-hm-26-010"]["pending"], 1)
+        too_many = ",".join(f"N{index}" for index in range(101))
+        rejected = self.client.get("/api/material-arrivals/order-status/", {"order_nos": too_many})
+        self.assertEqual(rejected.status_code, 400)
+        self.assertEqual(rejected.data["code"], "VALIDATION_ERROR")
+
+        summary = self.client.get("/api/material-arrivals/orders/", {"search": "硅胶套"})
+        self.assertEqual(summary.data["data"]["items"][0]["order_id"], linked.id)
+        suffix = self.client.get("/api/material-arrivals/orders/", {"search": "RY-DL-HM-25-019X"})
+        self.assertIsNone(suffix.data["data"]["items"][0]["order_id"])
+
+        unmatched = self.client.get("/api/material-arrivals/unmatched/", {"page_size": 100})
+        by_no = {item["customer_order_no"].strip().upper(): item for item in unmatched.data["data"]["items"]}
+        self.assertNotIn("RY-DL-HM-26-010", by_no)
+        self.assertNotIn("", by_no)
+        self.assertEqual(by_no["RY-X"]["row_count"], 2)
+        self.assertIn("RY-DL-HM-25-019X", by_no)
+
+        exact = self.client.get("/api/material-arrivals/", {"order_no": " ry-1 "})
+        self.assertEqual([item["part_name"] for item in exact.data["data"]["items"]], ["短号"])
+
+        self.client.force_authenticate(self.customer)
+        denied = self.client.get("/api/material-arrivals/order-status/", {"order_nos": "RY-1"})
+        self.assertEqual(denied.status_code, 403)
+        denied_unmatched = self.client.get("/api/material-arrivals/unmatched/")
+        self.assertEqual(denied_unmatched.status_code, 403)
 
 
 def _file(content, name="来料.xlsx"):

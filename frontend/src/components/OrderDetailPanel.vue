@@ -145,6 +145,8 @@
         </ul>
       </div>
 
+      <OrderArrivalBlock v-if="!auth.isCustomer" :order-no="order.order_no" />
+
       <el-dialog
         v-model="deliveryChangeVisible"
         :title="t('order.deliveryChange.change')"
@@ -287,6 +289,7 @@ import { orderAdvanceApi, orderDetailApi, orderMilestoneCreateApi, orderMileston
 import { useAuthStore } from '@/stores/auth'
 import { formatDateTime } from '@/utils/formatDateTime'
 import EmptyState from '@/components/EmptyState.vue'
+import OrderArrivalBlock from '@/components/OrderArrivalBlock.vue'
 
 const StageWorkbench = defineAsyncComponent(() => import('@/components/StageWorkbench.vue'))
 

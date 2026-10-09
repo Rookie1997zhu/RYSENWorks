@@ -11,6 +11,7 @@ from django.core.cache import cache
 from django.core.files.base import ContentFile
 from django.db import transaction
 from django.db.models import Sum
+from django.db.models.functions import Trim, Upper
 from django.utils import timezone
 
 from apps.audit.models import AuditLog
@@ -28,6 +29,20 @@ COMPARE_FIELDS = (
     "plan_date",
     "supplier",
 )
+MAX_REMOVED_ROWS = 500
+
+
+def normalizeOrderNo(value) -> str:
+    """来料订单号和系统订单号比对前，去掉首尾空格并转成大写。"""
+    return (value or "").strip().upper()
+
+
+def arrivalOrderNorm():
+    return Upper(Trim("customer_order_no"))
+
+
+def systemOrderNorm():
+    return Upper(Trim("order_no"))
 
 
 def _norm(value):
@@ -55,6 +70,26 @@ def _same(left, right) -> bool:
     return True
 
 
+def _previous_values(old: dict, new: dict) -> dict:
+    values = {}
+    for field in COMPARE_FIELDS:
+        old_value = _norm(old.get(field))
+        if old_value != _norm(new.get(field)):
+            values[field] = old_value
+    return values
+
+
+def _removed_snapshot(row: dict) -> dict:
+    return {
+        "customer_order_no": row.get("customer_order_no") or "",
+        "po_no": row.get("po_no") or "",
+        "part_name": row.get("part_name") or "",
+        "specification": row.get("specification") or "",
+        "order_qty": _norm(row.get("order_qty")),
+        "delivered_qty": _norm(row.get("delivered_qty")),
+    }
+
+
 def diff_rows(old_rows: list[dict], new_rows: list[dict]) -> dict:
     old_groups = defaultdict(list)
     new_groups = defaultdict(list)
@@ -64,6 +99,7 @@ def diff_rows(old_rows: list[dict], new_rows: list[dict]) -> dict:
         new_groups[row_key(row)].append(row)
 
     added = updated = removed = 0
+    removed_rows = []
     for key in set(old_groups) | set(new_groups):
         olds = old_groups.get(key, [])
         news = new_groups.get(key, [])
@@ -72,20 +108,31 @@ def diff_rows(old_rows: list[dict], new_rows: list[dict]) -> dict:
             if _same(olds[index], news[index]):
                 news[index]["changed"] = False
                 news[index]["previous_import_id"] = olds[index].get("changed_import_id")
+                news[index]["change_kind"] = olds[index].get("change_kind") or ""
+                news[index]["previous_values"] = olds[index].get("previous_values") or {}
             else:
                 news[index]["changed"] = True
                 news[index]["previous_import_id"] = None
+                news[index]["change_kind"] = "updated"
+                news[index]["previous_values"] = _previous_values(olds[index], news[index])
                 updated += 1
         for extra in news[paired:]:
             extra["changed"] = True
             extra["previous_import_id"] = None
+            extra["change_kind"] = "added"
+            extra["previous_values"] = {}
             added += 1
-        removed += max(0, len(olds) - len(news))
+        for leftover in olds[paired:]:
+            removed += 1
+            if len(removed_rows) < MAX_REMOVED_ROWS:
+                removed_rows.append(_removed_snapshot(leftover))
     return {
         "added_count": added,
         "updated_count": updated,
         "removed_count": removed,
         "changed_count": added + updated + removed,
+        "removed_rows": removed_rows,
+        "removed_truncated": removed > MAX_REMOVED_ROWS,
     }
 
 
@@ -119,6 +166,8 @@ def _current_rows() -> list[dict]:
                 "plan_date": row.plan_date,
                 "supplier": row.supplier,
                 "changed_import_id": row.changed_import_id,
+                "change_kind": row.change_kind,
+                "previous_values": row.previous_values or {},
             }
         )
     return rows
@@ -139,10 +188,28 @@ def build_preview(content: bytes, file_name: str) -> dict:
                 "customer_order_no": row["customer_order_no"],
                 "part_name": row["part_name"],
                 "delivered_qty": _norm(row.get("delivered_qty")),
+                "change_kind": row.get("change_kind") or "",
+                "changes": {
+                    field: [old, _norm(row.get(field))]
+                    for field, old in (row.get("previous_values") or {}).items()
+                },
             }
         )
         if len(examples) >= 20:
             break
+    for removed in counts.get("removed_rows") or []:
+        if len(examples) >= 20:
+            break
+        examples.append(
+            {
+                "row_no": None,
+                "customer_order_no": removed.get("customer_order_no") or "",
+                "part_name": removed.get("part_name") or "",
+                "delivered_qty": removed.get("delivered_qty"),
+                "change_kind": "removed",
+                "changes": {},
+            }
+        )
     cache.set(
         f"arrival-preview:{token}",
         json.dumps(
@@ -206,6 +273,8 @@ def commit_preview(token: str, user, request) -> ArrivalImport:
             updated_count=counts["updated_count"],
             removed_count=counts["removed_count"],
             changed_count=counts["changed_count"],
+            removed_rows=counts.get("removed_rows") or [],
+            removed_truncated=bool(counts.get("removed_truncated")),
         )
         record.source_file.save(record.file_name, ContentFile(content), save=False)
         record.save()
@@ -230,6 +299,8 @@ def commit_preview(token: str, user, request) -> ArrivalImport:
                     row_no=row["row_no"],
                     status=row.get("status") or ArrivalRow.Status.PENDING,
                     changed_import_id=record.pk if changed else row.get("previous_import_id"),
+                    change_kind=row.get("change_kind") or "",
+                    previous_values=row.get("previous_values") or {},
                 )
             )
             if len(batch) >= 500:

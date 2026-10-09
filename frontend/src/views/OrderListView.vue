@@ -136,6 +136,15 @@
             <el-table-column prop="current_stage" sortable="custom" :label="t('order.stage')" width="100">
               <template #default="{ row }">{{ t(`order.stages.${row.current_stage}`) }}</template>
             </el-table-column>
+            <el-table-column v-if="!auth.isCustomer" :label="t('arrival.ready')" width="110">
+              <template #default="{ row }">
+                <el-tag v-if="arrivalBadge(row)?.kind === 'ready'" type="success" size="small">{{ t('arrival.ready') }}</el-tag>
+                <el-tag v-else-if="arrivalBadge(row)?.kind === 'short'" type="warning" size="small">
+                  {{ t('arrival.short', { count: arrivalBadge(row).count }) }}
+                </el-tag>
+                <span v-else class="muted">—</span>
+              </template>
+            </el-table-column>
             <el-table-column v-if="auth.canEditOrders || auth.canDeleteOrders" :label="t('common.actions')" width="160" fixed="right">
               <template #default="{ row }">
                 <el-button v-if="auth.canEditOrders" size="small" @click.stop="openEdit(row)">{{ t('order.edit') }}</el-button>
@@ -188,6 +197,14 @@
                   <span>{{ row.delivery_date || '—' }}</span>
                   <span>·</span>
                   <span>{{ t(`order.stages.${row.current_stage}`) }}</span>
+                  <template v-if="!auth.isCustomer">
+                    <span>·</span>
+                    <el-tag v-if="arrivalBadge(row)?.kind === 'ready'" type="success" size="small">{{ t('arrival.ready') }}</el-tag>
+                    <el-tag v-else-if="arrivalBadge(row)?.kind === 'short'" type="warning" size="small">
+                      {{ t('arrival.short', { count: arrivalBadge(row).count }) }}
+                    </el-tag>
+                    <span v-else>—</span>
+                  </template>
                 </p>
                 <div v-if="auth.canEditOrders || auth.canDeleteOrders" class="cover-actions">
                   <el-button v-if="auth.canEditOrders" size="small" @click.stop="openEdit(row)">{{ t('order.edit') }}</el-button>
@@ -338,6 +355,7 @@ import {
   orderAttentionApi,
   orderCreateApi,
   orderDeleteApi,
+  arrivalOrderStatusApi,
   orderListApi,
   orderUpdateApi,
 } from '@/api'
@@ -425,6 +443,7 @@ const { state: query, patchReserved } = useListQuerySync({
 })
 const PAGE_SIZE = 20
 const orders = ref([])
+const arrivalStatusMap = ref({})
 const customers = ref([])
 const listSearch = ref(query.q || '')
 const listViewMode = ref(loadViewMode())
@@ -731,6 +750,31 @@ function setupListObserver() {
   listObserver.observe(listSentinel.value)
 }
 
+function arrivalBadge(row) {
+  const item = arrivalStatusMap.value[row.order_no]
+  if (!item) return null
+  const missing = Number(item.partial || 0) + Number(item.pending || 0)
+  if (missing === 0) return { kind: 'ready', count: 0 }
+  return { kind: 'short', count: missing }
+}
+
+async function loadArrivalStatus(items, reset) {
+  if (auth.isCustomer) {
+    arrivalStatusMap.value = {}
+    return
+  }
+  const nos = [...new Set(items.map((row) => row.order_no).filter(Boolean))]
+  if (reset) arrivalStatusMap.value = {}
+  if (!nos.length) return
+  try {
+    const res = await arrivalOrderStatusApi(nos.join(','))
+    const next = res.data?.items || {}
+    arrivalStatusMap.value = reset ? next : { ...arrivalStatusMap.value, ...next }
+  } catch {
+    /* 来料状态查询失败时不打断订单列表 */
+  }
+}
+
 async function load({ append = false } = {}) {
   if (append && (loading.value || loadingMore.value || !hasMoreOrders.value)) return
   const requestId = ++listRequestId
@@ -757,6 +801,8 @@ async function load({ append = false } = {}) {
       orders.value = items
       listPage.value = 1
     }
+    await loadArrivalStatus(items, !append)
+    if (requestId !== listRequestId) return
     if (append && !items.length) {
       pagination.count = orders.value.length
     } else {

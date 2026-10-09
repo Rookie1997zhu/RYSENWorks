@@ -300,6 +300,22 @@ export function arrivalReadApi() {
   return http.post('/material-arrivals/read/')
 }
 
+export function arrivalOrdersApi(params) {
+  return http.get('/material-arrivals/orders/', { params })
+}
+
+export function arrivalOrderStatusApi(orderNos) {
+  return http.get('/material-arrivals/order-status/', { params: { order_nos: orderNos } })
+}
+
+export function arrivalUnmatchedApi(params) {
+  return http.get('/material-arrivals/unmatched/', { params })
+}
+
+export function arrivalRemovedApi(params) {
+  return http.get('/material-arrivals/removed/', { params })
+}
+
 export function notificationListApi(params) {
   return http.get('/notifications/', { params })
 }
