@@ -1,6 +1,10 @@
+import io
+
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase, override_settings
 from django.utils import timezone
+from PIL import Image
 from rest_framework.test import APIClient
 
 from apps.catalog.models import Customer
@@ -154,3 +158,26 @@ class CommentReplyAndUnreadHintTests(TestCase):
         self.assertTrue(row["has_unread_mention"])
         self.assertFalse(row["has_unread_reply"])
         self.assertTrue(row["has_unread"])
+
+    @override_settings(
+        STORAGES={
+            "default": {"BACKEND": "django.core.files.storage.InMemoryStorage"},
+            "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+        }
+    )
+    def test_comment_author_avatar_url(self):
+        self.client.force_authenticate(user=self.parent_author)
+        empty = self.client.get(f"/api/orders/{self.order.id}/comments/")
+        self.assertEqual(empty.status_code, 200, empty.data)
+        row = next(item for item in empty.data["data"] if item["id"] == self.root.id)
+        self.assertEqual(row["author_name"], "楼主")
+        self.assertEqual(row["author_avatar_url"], "")
+
+        buf = io.BytesIO()
+        Image.new("RGB", (8, 8), "blue").save(buf, format="PNG")
+        upload = SimpleUploadedFile("face.png", buf.getvalue(), content_type="image/png")
+        self.parent_author.avatar.save("face.png", upload, save=True)
+
+        listed = self.client.get(f"/api/orders/{self.order.id}/comments/")
+        row = next(item for item in listed.data["data"] if item["id"] == self.root.id)
+        self.assertTrue(row["author_avatar_url"])

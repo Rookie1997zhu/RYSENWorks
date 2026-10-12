@@ -1,36 +1,5 @@
 <template>
   <div class="workbench">
-    <!-- 图片区：订单级富文本 -->
-    <section class="panel-inner image-section">
-      <div class="section-head">
-        <h3>{{ t('order.images') }}</h3>
-        <el-button v-if="canEditImage && !imageEditing" size="small" @click="startImageEdit">{{ t('order.editContent') }}</el-button>
-        <template v-else-if="canEditImage && imageEditing">
-          <el-button size="small" @click="cancelImageEdit">{{ t('common.cancel') }}</el-button>
-          <el-button size="small" type="primary" :loading="imageSaving" @click="saveImageContent">
-            {{ t('order.saveContent') }}
-          </el-button>
-        </template>
-      </div>
-      <div v-if="!imageEditing">
-        <div v-if="imageHtml" class="rich-readonly" v-html="imageHtml" />
-        <p v-else class="muted">{{ t('order.noImages') }}</p>
-      </div>
-      <RichTextEditor
-        v-else
-        ref="imageEditorRef"
-        v-model="imageDraft"
-        :placeholder="t('order.imageEditorPlaceholder')"
-        :upload-image="uploadRichImage"
-        :upload-file="uploadRichFile"
-        :image-label="t('order.attachImage')"
-        :file-label="t('order.attachFile')"
-        :drop-hint="t('order.composerDropHint')"
-      />
-    </section>
-
-    
-
     <!-- 一键PI：仅订单阶段 -->
     <ProformaInvoicePanel
       v-if="stage === 'order' && auth.can('pi.view')"
@@ -102,6 +71,15 @@
           :class="{ 'is-reply-target': replyToId === thread.root.id }"
         >
           <div class="comment-item">
+            <div class="comment-row">
+              <div
+                class="comment-avatar"
+                :style="avatarStyle(thread.root)"
+              >
+                <img v-if="thread.root.author_avatar_url" :src="thread.root.author_avatar_url" alt="" />
+                <span v-else>{{ avatarLetter(thread.root.author_name) }}</span>
+              </div>
+              <div class="comment-main">
             <div class="comment-head">
               <div class="comment-head-left">
                 <strong>{{ thread.root.author_name }}</strong>
@@ -131,12 +109,20 @@
               <span class="translation-label">{{ t('order.translationLabel') }}</span>
               <div class="rich-readonly" v-html="translationMap[thread.root.id].html" />
             </div>
+              </div>
+            </div>
           </div>
           <div
             v-for="reply in thread.replies"
             :key="reply.id"
             class="comment-item comment-reply"
           >
+            <div class="comment-row">
+              <div class="comment-avatar" :style="avatarStyle(reply)">
+                <img v-if="reply.author_avatar_url" :src="reply.author_avatar_url" alt="" />
+                <span v-else>{{ avatarLetter(reply.author_name) }}</span>
+              </div>
+              <div class="comment-main">
             <div class="comment-head">
               <div class="comment-head-left">
                 <strong>{{ reply.author_name }}</strong>
@@ -161,6 +147,8 @@
             <div v-if="translationMap[reply.id]?.visible" class="comment-translation">
               <span class="translation-label">{{ t('order.translationLabel') }}</span>
               <div class="rich-readonly" v-html="translationMap[reply.id].html" />
+            </div>
+              </div>
             </div>
           </div>
         </div>
@@ -203,7 +191,6 @@ import {
   commentTranslateApi,
   orderCommentsApi,
   orderCommentCreateApi,
-  orderImageContentApi,
   usersMentionableApi,
   orderRichFileApi,
   orderRichMediaApi,
@@ -223,13 +210,11 @@ const RichTextEditor = defineAsyncComponent(() => import('@/components/RichTextE
 const props = defineProps({
   orderId: { type: [Number, String], required: true },
   stage: { type: String, required: true },
-  imageHtml: { type: String, default: '' },
   canReview: { type: Boolean, default: false },
   canViewFiles: { type: Boolean, default: true },
-  canEditImage: { type: Boolean, default: true },
 })
 
-const emit = defineEmits(['changed', 'image-updated'])
+const emit = defineEmits(['changed'])
 
 const { t, locale } = useI18n()
 const auth = useAuthStore()
@@ -239,10 +224,6 @@ const commentSearchQuery = ref('')
 const commentDraft = ref('')
 const sending = ref(false)
 const replyToId = ref(null)
-const imageEditing = ref(false)
-const imageDraft = ref('')
-const imageSaving = ref(false)
-const imageEditorRef = ref(null)
 const commentEditorRef = ref(null)
 const translationMap = ref({})
 const filesDialogVisible = ref(false)
@@ -344,6 +325,19 @@ function cancelReply() {
   replyToId.value = null
 }
 
+const AVATAR_COLORS = ['#0f766e', '#1d4ed8', '#b45309', '#7c3aed', '#be123c', '#0369a1']
+
+function avatarLetter(name) {
+  const text = String(name || '').trim()
+  return (text.slice(0, 1) || '?').toUpperCase()
+}
+
+function avatarStyle(comment) {
+  if (comment?.author_avatar_url) return {}
+  const index = Number(comment?.author) || 0
+  return { background: AVATAR_COLORS[Math.abs(index) % AVATAR_COLORS.length] }
+}
+
 function formatTime(v) {
   return formatDateTime(v, locale.value)
 }
@@ -394,31 +388,6 @@ async function toggleTranslation(item) {
     } else {
       ElMessage.error(t('order.translationFailed'))
     }
-  }
-}
-
-function startImageEdit() {
-  imageDraft.value = props.imageHtml || ''
-  imageEditing.value = true
-}
-
-function cancelImageEdit() {
-  imageEditing.value = false
-  imageDraft.value = ''
-}
-
-async function saveImageContent() {
-  imageSaving.value = true
-  try {
-    const html = imageEditorRef.value?.getHtml?.() ?? imageDraft.value
-    const res = await orderImageContentApi(props.orderId, html)
-    emit('image-updated', res.data?.image_html ?? html)
-    imageEditing.value = false
-    ElMessage.success(t('order.saveContent'))
-  } catch (e) {
-    ElMessage.error(e?.message || t('common.error'))
-  } finally {
-    imageSaving.value = false
   }
 }
 
@@ -541,6 +510,35 @@ watch(
   background: #f8fafc;
   border-radius: 8px;
   padding: 10px 12px;
+}
+.comment-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.comment-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  overflow: hidden;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  background: #0f766e;
+}
+.comment-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.comment-main {
+  flex: 1;
+  min-width: 0;
 }
 .comment-reply {
   margin-left: 16px;

@@ -251,22 +251,15 @@
         class="empty-hint"
         :text="t('dashboard.otherDeliveryEmpty')"
       />
-      <div v-if="otherPagination.count > otherPagination.page_size" class="pager-row">
-        <el-pagination
-          background
-          layout="total, prev, pager, next"
-          :total="otherPagination.count"
-          :page-size="otherPagination.page_size"
-          :current-page="otherPagination.page"
-          @current-change="onOtherPageChange"
-        />
+      <div ref="otherSentinel" class="list-sentinel">
+        <span v-if="otherLoadingMore" class="muted">{{ t('common.loading') }}</span>
       </div>
     </div>
   </div>
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
@@ -324,14 +317,20 @@ function milestoneLabel(row) {
 }
 const loading = ref(false)
 const otherLoading = ref(false)
+const otherLoadingMore = ref(false)
 const deliverySection = ref(null)
 const milestoneSection = ref(null)
+const otherSentinel = ref(null)
 const otherItems = ref([])
 const otherPagination = reactive({
   page: 1,
   page_size: 20,
   count: 0,
 })
+let otherRequestId = 0
+let otherObserver = null
+
+const hasMoreOther = computed(() => otherItems.value.length < otherPagination.count)
 const payload = reactive({
   as_of: '',
   summary: {},
@@ -402,34 +401,68 @@ async function load() {
   }
 }
 
-async function loadOtherDelivery() {
-  otherLoading.value = true
+async function loadOtherDelivery({ append = false } = {}) {
+  if (append && (otherLoading.value || otherLoadingMore.value || !hasMoreOther.value)) return
+  const requestId = ++otherRequestId
+  const page = append ? otherPagination.page + 1 : 1
+  if (append) otherLoadingMore.value = true
+  else otherLoading.value = true
   try {
     const res = await orderOtherDeliveryApi({
       ahead: ATTENTION_AHEAD_DAYS,
-      page: otherPagination.page,
+      page,
       page_size: otherPagination.page_size,
     })
+    if (requestId !== otherRequestId) return
     const data = res.data || {}
-    otherItems.value = data.items || []
+    const items = Array.isArray(data.items) ? data.items : []
     const pg = data.pagination || {}
-    otherPagination.count = pg.count || 0
-    otherPagination.page = pg.page || otherPagination.page
+    if (append) {
+      const seen = new Set(otherItems.value.map((row) => row.order_id))
+      const fresh = items.filter((row) => !seen.has(row.order_id))
+      otherItems.value = otherItems.value.concat(fresh)
+      otherPagination.page = page
+      otherPagination.count = fresh.length ? (pg.count || 0) : otherItems.value.length
+    } else {
+      otherItems.value = items
+      otherPagination.page = 1
+      otherPagination.count = pg.count || 0
+    }
     otherPagination.page_size = pg.page_size || otherPagination.page_size
   } catch (e) {
+    if (requestId !== otherRequestId) return
     ElMessage.error(e?.message || t('common.loadFailed'))
   } finally {
-    otherLoading.value = false
+    if (requestId === otherRequestId) {
+      otherLoading.value = false
+      otherLoadingMore.value = false
+      nextTick(() => maybeLoadMoreOther())
+    }
   }
 }
 
-function onOtherPageChange(page) {
-  otherPagination.page = page
-  loadOtherDelivery()
+function maybeLoadMoreOther() {
+  const el = otherSentinel.value
+  if (!el || otherLoading.value || otherLoadingMore.value || !hasMoreOther.value) return
+  const rect = el.getBoundingClientRect()
+  if (rect.top <= window.innerHeight + 120) loadOtherDelivery({ append: true })
+}
+
+function setupOtherObserver() {
+  if (otherObserver) otherObserver.disconnect()
+  if (!otherSentinel.value) return
+  otherObserver = new IntersectionObserver(
+    (entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        loadOtherDelivery({ append: true })
+      }
+    },
+    { root: null, rootMargin: '120px' },
+  )
+  otherObserver.observe(otherSentinel.value)
 }
 
 function refreshAll() {
-  otherPagination.page = 1
   return Promise.all([load(), loadOtherDelivery()])
 }
 
@@ -443,7 +476,15 @@ function openOrder(row) {
   router.push({ name: 'orders', query: { order: String(row.order_id) } })
 }
 
-onMounted(refreshAll)
+onMounted(async () => {
+  await refreshAll()
+  await nextTick()
+  setupOtherObserver()
+})
+
+onBeforeUnmount(() => {
+  if (otherObserver) otherObserver.disconnect()
+})
 </script>
 
 <style scoped>
@@ -637,10 +678,11 @@ onMounted(refreshAll)
   margin-top: 8px;
   font-size: 13px;
 }
-.pager-row {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 12px;
+.list-sentinel {
+  min-height: 24px;
+  margin-top: 8px;
+  text-align: center;
+  font-size: 13px;
 }
 @media (max-width: 1100px) {
   .metric-grid {

@@ -1,10 +1,37 @@
-﻿<template>
+<template>
   <div class="page">
     <h2 class="page-title">{{ t('profile.title') }}</h2>
 
     <div class="panel">
       <h3 class="section-title">{{ t('profile.info') }}</h3>
       <el-form class="responsive-form" label-width="110px" style="max-width: 520px" @submit.prevent>
+        <el-form-item :label="t('profile.avatar')">
+          <div class="avatar-editor">
+            <div class="avatar-preview" :style="profileAvatarStyle">
+              <img v-if="auth.user?.avatar_url" :src="auth.user.avatar_url" alt="" />
+              <span v-else>{{ profileLetter }}</span>
+            </div>
+            <div class="avatar-actions">
+              <el-upload
+                :auto-upload="false"
+                :show-file-list="false"
+                accept="image/jpeg,image/png,image/webp"
+                :on-change="onAvatarPick"
+              >
+                <el-button :loading="savingAvatar">{{ t('profile.avatarChange') }}</el-button>
+              </el-upload>
+              <el-button
+                v-if="auth.user?.avatar_url"
+                link
+                type="danger"
+                :loading="savingAvatar"
+                @click="removeAvatar"
+              >
+                {{ t('profile.avatarRemove') }}
+              </el-button>
+            </div>
+          </div>
+        </el-form-item>
         <el-form-item :label="t('profile.username')">
           <el-input :model-value="auth.user?.username" disabled />
         </el-form-item>
@@ -66,12 +93,13 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
-import { meChangePasswordApi, meUpdateApi } from '@/api'
+import { meAvatarDeleteApi, meAvatarUploadApi, meChangePasswordApi, meUpdateApi } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 
 const { t } = useI18n()
 const auth = useAuthStore()
 const savingProfile = ref(false)
+const savingAvatar = ref(false)
 const savingPassword = ref(false)
 const passwordFormRef = ref(null)
 
@@ -129,6 +157,46 @@ const roleLabel = computed(() => {
   const role = auth.user?.role
   return role ? t(`roles.${role}`) : ''
 })
+
+const profileLetter = computed(() => {
+  const name = auth.user?.first_name || auth.user?.username || '?'
+  return String(name).trim().slice(0, 1).toUpperCase() || '?'
+})
+
+const profileAvatarStyle = computed(() => {
+  if (auth.user?.avatar_url) return {}
+  const colors = ['#0f766e', '#1d4ed8', '#b45309', '#7c3aed', '#be123c', '#0369a1']
+  const index = Number(auth.user?.id) || 0
+  return { background: colors[Math.abs(index) % colors.length] }
+})
+
+async function onAvatarPick(uploadFile) {
+  const file = uploadFile?.raw
+  if (!file) return
+  savingAvatar.value = true
+  try {
+    const res = await meAvatarUploadApi(file)
+    auth.setUser(res.data)
+    ElMessage.success(t('profile.avatarUpdated'))
+  } catch (e) {
+    ElMessage.error(e?.message || t('common.error'))
+  } finally {
+    savingAvatar.value = false
+  }
+}
+
+async function removeAvatar() {
+  savingAvatar.value = true
+  try {
+    const res = await meAvatarDeleteApi()
+    auth.setUser(res.data)
+    ElMessage.success(t('profile.avatarRemoved'))
+  } catch (e) {
+    ElMessage.error(e?.message || t('common.error'))
+  } finally {
+    savingAvatar.value = false
+  }
+}
 
 function syncProfileForm() {
   profileForm.first_name = auth.user?.first_name || ''
@@ -191,5 +259,35 @@ onMounted(async () => {
   margin: 0 0 16px;
   font-size: 16px;
   font-weight: 600;
+}
+.avatar-editor {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.avatar-preview {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 24px;
+  font-weight: 600;
+  background: #0f766e;
+  flex-shrink: 0;
+}
+.avatar-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.avatar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 </style>

@@ -14,6 +14,7 @@ class User(AbstractUser):
     role = models.CharField(max_length=20, choices=Role.choices, default=Role.PURCHASE)
     # 入职日期：年假额度按自然年度从此推算；老账号为空时额度为 0。
     hire_date = models.DateField(null=True, blank=True)
+    avatar = models.ImageField(upload_to="avatars/", null=True, blank=True)
     customer = models.ForeignKey(
         "catalog.Customer",
         null=True,

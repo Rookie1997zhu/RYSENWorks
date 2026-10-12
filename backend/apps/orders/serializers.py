@@ -107,6 +107,7 @@ class StageAttachmentSerializer(serializers.ModelSerializer):
 
 class StageCommentSerializer(serializers.ModelSerializer):
     author_name = serializers.SerializerMethodField()
+    author_avatar_url = serializers.SerializerMethodField()
     parent_author_name = serializers.SerializerMethodField()
     parent = serializers.PrimaryKeyRelatedField(
         queryset=StageComment.objects.all(),
@@ -129,6 +130,7 @@ class StageCommentSerializer(serializers.ModelSerializer):
             "content",
             "author",
             "author_name",
+            "author_avatar_url",
             "parent",
             "parent_author_name",
             "mentioned_user_ids",
@@ -139,6 +141,7 @@ class StageCommentSerializer(serializers.ModelSerializer):
             "id",
             "author",
             "author_name",
+            "author_avatar_url",
             "parent_author_name",
             "mentioned_users",
             "created_at",
@@ -155,6 +158,11 @@ class StageCommentSerializer(serializers.ModelSerializer):
 
     def get_author_name(self, obj):
         return user_display_name(obj.author)
+
+    def get_author_avatar_url(self, obj):
+        from apps.accounts.serializers import avatarUrl
+
+        return avatarUrl(obj.author, self.context.get("request"))
 
     def get_parent_author_name(self, obj):
         if not obj.parent_id:

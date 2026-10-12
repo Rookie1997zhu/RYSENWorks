@@ -253,6 +253,12 @@
         {{ comments.length ? t('orderDetail.noSearchResults') : t('orderDetail.noComments') }}
       </view>
       <view v-for="c in filteredComments" :key="c.id" class="comment">
+        <view class="comment-row">
+          <view class="comment-avatar" :style="avatarStyle(c)">
+            <image v-if="c.author_avatar_url" class="comment-avatar-img" :src="c.author_avatar_url" mode="aspectFill" />
+            <text v-else class="comment-avatar-letter">{{ avatarLetter(c.author_name || c.author) }}</text>
+          </view>
+          <view class="comment-main">
         <view class="comment-head">
           <view class="comment-head-left">
             <text class="author">{{ c.author_name || c.author }}</text>
@@ -271,6 +277,8 @@
         <view v-if="translationMap[c.id]?.visible && translationMap[c.id]?.html" class="translation">
           <text class="translation-label">{{ t('orderDetail.translationLabel') }}</text>
           <rich-text class="content" :nodes="normalizeRichHtml(translationMap[c.id].html)" />
+        </view>
+          </view>
         </view>
       </view>
     </view>
@@ -530,6 +538,19 @@ function countSubtree(folderId) {
     (item) => item.folder_id != null && ids.has(item.folder_id),
   ).length
   return { folders: childFolders, files }
+}
+
+const AVATAR_COLORS = ['#0f766e', '#1d4ed8', '#b45309', '#7c3aed', '#be123c', '#0369a1']
+
+function avatarLetter(name) {
+  const text = String(name || '').trim()
+  return (text.slice(0, 1) || '?').toUpperCase()
+}
+
+function avatarStyle(comment) {
+  if (comment?.author_avatar_url) return {}
+  const index = Number(comment?.author) || 0
+  return { background: AVATAR_COLORS[Math.abs(index) % AVATAR_COLORS.length] }
 }
 
 function formatTime(iso) {
@@ -1591,6 +1612,35 @@ onShow(async () => {
   border-radius: 12rpx;
   padding: 24rpx;
   margin-bottom: 16rpx;
+}
+.comment-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 16rpx;
+}
+.comment-avatar {
+  width: 72rpx;
+  height: 72rpx;
+  border-radius: 50%;
+  overflow: hidden;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #0f766e;
+}
+.comment-avatar-img {
+  width: 72rpx;
+  height: 72rpx;
+}
+.comment-avatar-letter {
+  color: #fff;
+  font-size: 28rpx;
+  font-weight: 600;
+}
+.comment-main {
+  flex: 1;
+  min-width: 0;
 }
 .comment-head {
   display: flex;

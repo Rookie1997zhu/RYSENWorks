@@ -4,6 +4,7 @@ from rest_framework.routers import DefaultRouter
 from apps.accounts.views import (
     LoginLogListView,
     LoginView,
+    MeAvatarView,
     MeView,
     MentionableUsersView,
     RefreshView,
@@ -17,6 +18,7 @@ auth_urlpatterns = [
     path("login/", LoginView.as_view(), name="auth_login"),
     path("refresh/", RefreshView.as_view(), name="auth_refresh"),
     path("me/", MeView.as_view(), name="auth_me"),
+    path("me/avatar/", MeAvatarView.as_view(), name="auth_me_avatar"),
     path("wechat/login/", WechatLoginView.as_view(), name="auth_wechat_login"),
     path("wechat/bind/", WechatBindView.as_view(), name="auth_wechat_bind"),
 ]

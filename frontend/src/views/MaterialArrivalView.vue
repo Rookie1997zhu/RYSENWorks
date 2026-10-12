@@ -62,7 +62,7 @@
             <p class="muted">{{ formatTime(group.created_at) }}</p>
             <p v-if="group.removed_truncated" class="muted">{{ t('arrival.removedTruncated') }}</p>
             <div v-for="(item, index) in group.rows" :key="`${group.import_id}-${index}`" class="removed-line">
-              {{ item.customer_order_no || '—' }} · {{ item.part_name || '—' }} · {{ formatArrivalAmount(item.order_qty) || '—' }} / {{ formatArrivalAmount(item.delivered_qty) || '—' }}
+              {{ item.customer_order_no || '—' }} · {{ item.part_name || '—' }} · {{ formatArrivalQty(item.order_qty) || '—' }} / {{ formatArrivalQty(item.delivered_qty) || '—' }}
             </div>
           </div>
         </el-collapse-item>
@@ -241,7 +241,7 @@ import {
 import { refreshArrivalUnread, useArrivalUnread } from '@/composables/useArrivalUnread'
 import { useAuthStore } from '@/stores/auth'
 import { formatDateTime } from '@/utils/formatDateTime'
-import { formatArrivalAmount, formatArrivalChangeValue } from '@/utils/formatArrivalAmount'
+import { formatArrivalAmount, formatArrivalChangeValue, formatArrivalQty } from '@/utils/formatArrivalAmount'
 import SearchCapsule from '@/components/SearchCapsule.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import ArrivalValueCell from '@/components/ArrivalValueCell.vue'

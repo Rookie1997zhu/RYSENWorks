@@ -7,7 +7,12 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
 from apps.approvals.models import ApprovalRequest
-from apps.approvals.serializers import ApprovalSerializer, ApprovalWriteSerializer, DecisionSerializer
+from apps.approvals.serializers import (
+    ApprovalCalendarQuerySerializer,
+    ApprovalSerializer,
+    ApprovalWriteSerializer,
+    DecisionSerializer,
+)
 from apps.approvals.services import (
     ApprovalError,
     addAttachments,
@@ -336,6 +341,57 @@ class LeaveBalanceView(APIView):
             },
             request=request,
         )
+
+
+def _applicantName(user):
+    name = (getattr(user, "first_name", None) or "").strip()
+    return name or user.username
+
+
+class ApprovalCalendarView(APIView):
+    permission_classes = [IsAuthenticated, IsNotCustomerRole]
+
+    def get(self, request):
+        query = ApprovalCalendarQuerySerializer(
+            data={
+                "from_date": request.query_params.get("from"),
+                "to_date": request.query_params.get("to"),
+            }
+        )
+        if not query.is_valid():
+            return fail(
+                "VALIDATION_ERROR",
+                "校验失败",
+                errors=query.errors,
+                request=request,
+                status=400,
+            )
+        from_date = query.validated_data["from_date"]
+        to_date = query.validated_data["to_date"]
+        rows = (
+            ApprovalRequest.objects.select_related("applicant")
+            .filter(
+                form_type__in=(ApprovalRequest.FormType.LEAVE, ApprovalRequest.FormType.SICK_LEAVE),
+                status__in=(ApprovalRequest.Status.PENDING, ApprovalRequest.Status.APPROVED),
+                start_date__lte=to_date,
+                end_date__gte=from_date,
+            )
+            .order_by("start_date", "id")
+        )
+        data = [
+            {
+                "id": row.id,
+                "form_type": row.form_type,
+                "status": row.status,
+                "applicant_name": _applicantName(row.applicant),
+                "start_date": row.start_date.isoformat() if row.start_date else None,
+                "end_date": row.end_date.isoformat() if row.end_date else None,
+                "start_half": row.start_half,
+                "end_half": row.end_half,
+            }
+            for row in rows
+        ]
+        return ok(data, request=request)
 
 
 class ApprovalSummaryView(APIView):

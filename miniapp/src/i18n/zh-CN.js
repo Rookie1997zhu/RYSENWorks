@@ -176,6 +176,10 @@ export default {
   },
   profile: {
     name: '姓名',
+    avatarChange: '更换头像',
+    avatarRemove: '删除头像',
+    avatarUpdated: '头像已更新',
+    avatarRemoved: '头像已删除',
     email: '邮箱',
     wechat: '微信绑定',
     wechatBound: '已绑定',
@@ -233,6 +237,11 @@ export default {
     legendHint: '色条颜色表示订单当前阶段；节假日单独标注：',
     holidayOff: '法定休息日',
     holidayWorkday: '调休上班日',
+    leaveLegendPending: '休假/病假（审批中）',
+    leaveLegendApproved: '休假/病假（已通过）',
+    leaveTypeLeave: '休假',
+    leaveTypeSick: '病假',
+    dayLeaves: '当日请假',
   },
   orderForm: {
     createTitle: '新建订单',

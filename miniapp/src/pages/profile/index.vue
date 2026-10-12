@@ -1,7 +1,14 @@
 <template>
   <view class="page">
     <view class="card hero">
-      <view class="avatar">{{ avatarLetter }}</view>
+      <view class="avatar" :style="profileAvatarStyle" @click="chooseAvatar">
+        <image v-if="user?.avatar_url" class="avatar-img" :src="user.avatar_url" mode="aspectFill" />
+        <text v-else>{{ avatarLetter }}</text>
+      </view>
+      <button class="avatar-btn" size="mini" @click="chooseAvatar">{{ t('profile.avatarChange') }}</button>
+      <button v-if="user?.avatar_url" class="avatar-btn danger" size="mini" @click="removeAvatar">
+        {{ t('profile.avatarRemove') }}
+      </button>
       <text class="username">{{ user?.username || '-' }}</text>
       <text class="role">{{ roleLabel }}</text>
     </view>
@@ -67,7 +74,7 @@
 import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { useI18n } from 'vue-i18n'
-import { meApi, wechatSubscribeTemplatesApi } from '../../api/index.js'
+import { meApi, meAvatarDeleteApi, meAvatarUploadApi, wechatSubscribeTemplatesApi } from '../../api/index.js'
 import { setNavTitle, syncTabBarLocale, toggleLocale } from '../../i18n/index.js'
 import { clearAuth, getUser, isLoggedIn, setAuth } from '../../stores/auth.js'
 import { isCustomer } from '../../utils/permissions.js'
@@ -80,9 +87,51 @@ const subscribeTemplates = ref([])
 const enablingNotify = ref(false)
 
 const avatarLetter = computed(() => {
-  const name = user.value?.username || user.value?.first_name || '?'
-  return String(name).slice(0, 1).toUpperCase()
+  const name = user.value?.first_name || user.value?.username || '?'
+  return String(name).trim().slice(0, 1).toUpperCase() || '?'
 })
+
+const profileAvatarStyle = computed(() => {
+  if (user.value?.avatar_url) return {}
+  const colors = ['#0f766e', '#1d4ed8', '#b45309', '#7c3aed', '#be123c', '#0369a1']
+  const index = Number(user.value?.id) || 0
+  return { background: colors[Math.abs(index) % colors.length] }
+})
+
+function applyMe(data) {
+  if (!data) return
+  user.value = data
+  setAuth({ user: data })
+}
+
+function chooseAvatar() {
+  uni.chooseImage({
+    count: 1,
+    sizeType: ['compressed'],
+    sourceType: ['album', 'camera'],
+    success: async (res) => {
+      const filePath = res.tempFilePaths && res.tempFilePaths[0]
+      if (!filePath) return
+      try {
+        const uploaded = await meAvatarUploadApi(filePath)
+        applyMe(uploaded.data)
+        uni.showToast({ title: t('profile.avatarUpdated'), icon: 'none' })
+      } catch (err) {
+        uni.showToast({ title: (err && err.message) || t('common.loadFailed'), icon: 'none' })
+      }
+    },
+  })
+}
+
+async function removeAvatar() {
+  try {
+    const res = await meAvatarDeleteApi()
+    applyMe(res.data)
+    uni.showToast({ title: t('profile.avatarRemoved'), icon: 'none' })
+  } catch (err) {
+    uni.showToast({ title: (err && err.message) || t('common.loadFailed'), icon: 'none' })
+  }
+}
 
 const roleLabel = computed(() => {
   const role = user.value?.role
@@ -203,7 +252,21 @@ onShow(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: 20rpx;
+  margin-bottom: 16rpx;
+  overflow: hidden;
+}
+.avatar-img {
+  width: 112rpx;
+  height: 112rpx;
+}
+.avatar-btn {
+  margin-bottom: 12rpx;
+  background: #1a3a4a !important;
+  color: #fff !important;
+}
+.avatar-btn.danger {
+  background: #fff !important;
+  color: #b91c1c !important;
 }
 .username {
   font-size: 34rpx;

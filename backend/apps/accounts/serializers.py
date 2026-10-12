@@ -11,12 +11,34 @@ from apps.common.permissions import getRoleStageFilePermissionMap
 
 User = get_user_model()
 
+AVATAR_MAX_BYTES = 2 * 1024 * 1024
+AVATAR_CONTENT_TYPES = {"image/jpeg", "image/png", "image/webp"}
+
+
+def avatarUrl(user, request=None) -> str:
+    """头像可读地址。OSS 走存储层本地签名，不探测对象是否存在。"""
+    avatar = getattr(user, "avatar", None) if user else None
+    if not avatar:
+        return ""
+    try:
+        url = avatar.url
+    except Exception:
+        return ""
+    if not url:
+        return ""
+    if url.startswith("http://") or url.startswith("https://"):
+        return url
+    if request is not None:
+        return request.build_absolute_uri(url)
+    return url
+
 
 class UserSerializer(serializers.ModelSerializer):
     wechat_bound = serializers.SerializerMethodField()
     customer_name = serializers.CharField(source="customer.name", read_only=True, default="")
     file_view_stages = serializers.SerializerMethodField()
     permissions = serializers.SerializerMethodField()
+    avatar_url = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -34,8 +56,19 @@ class UserSerializer(serializers.ModelSerializer):
             "wechat_bound",
             "file_view_stages",
             "permissions",
+            "avatar_url",
         )
-        read_only_fields = ("id", "customer_name", "wechat_bound", "file_view_stages", "permissions")
+        read_only_fields = (
+            "id",
+            "customer_name",
+            "wechat_bound",
+            "file_view_stages",
+            "permissions",
+            "avatar_url",
+        )
+
+    def get_avatar_url(self, obj):
+        return avatarUrl(obj, self.context.get("request"))
 
     def get_wechat_bound(self, obj):
         return WechatBinding.objects.filter(user_id=obj.pk).exists()
@@ -123,6 +156,28 @@ class UserUpdateSerializer(serializers.ModelSerializer):
         instance.is_staff = role == User.Role.ADMIN
         instance.save(update_fields=["is_staff"])
         return instance
+
+
+class AvatarUploadSerializer(serializers.Serializer):
+    file = serializers.FileField()
+
+    def validate_file(self, value):
+        if value.size > AVATAR_MAX_BYTES:
+            raise serializers.ValidationError("头像不能超过 2MB")
+        content_type = (getattr(value, "content_type", "") or "").split(";")[0].strip().lower()
+        if content_type == "image/jpg":
+            content_type = "image/jpeg"
+        if content_type not in AVATAR_CONTENT_TYPES:
+            raise serializers.ValidationError("只支持 jpg、png、webp")
+        from PIL import Image
+
+        try:
+            image = Image.open(value)
+            image.verify()
+        except Exception as exc:
+            raise serializers.ValidationError("只支持 jpg、png、webp") from exc
+        value.seek(0)
+        return value
 
 
 class ResetPasswordSerializer(serializers.Serializer):

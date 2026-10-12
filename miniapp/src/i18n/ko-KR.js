@@ -176,6 +176,10 @@ export default {
   },
   profile: {
     name: '이름',
+    avatarChange: '사진 변경',
+    avatarRemove: '사진 삭제',
+    avatarUpdated: '프로필 사진이 업데이트되었습니다',
+    avatarRemoved: '프로필 사진이 삭제되었습니다',
     email: '이메일',
     wechat: '위챗 연동',
     wechatBound: '연동됨',
@@ -233,6 +237,11 @@ export default {
     legendHint: '색상은 주문의 현재 단계입니다. 공휴일은 별도 표시됩니다:',
     holidayOff: '법정 휴일',
     holidayWorkday: '대체 근무일',
+    leaveLegendPending: '휴가/병가 (승인 대기)',
+    leaveLegendApproved: '휴가/병가 (승인됨)',
+    leaveTypeLeave: '휴가',
+    leaveTypeSick: '병가',
+    dayLeaves: '당일 휴가',
   },
   orderForm: {
     createTitle: '주문 생성',

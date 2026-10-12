@@ -23,6 +23,7 @@ from apps.accounts.serializers import (
     ResetPasswordSerializer,
     RevocableTokenRefreshSerializer,
     UserCreateSerializer,
+    AvatarUploadSerializer,
     UserSerializer,
     UserUpdateSerializer,
     WechatBindSerializer,
@@ -115,7 +116,28 @@ class MeView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        return ok(UserSerializer(request.user).data, request=request)
+        return ok(UserSerializer(request.user, context={"request": request}).data, request=request)
+
+
+class MeAvatarView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = AvatarUploadSerializer(data=request.data)
+        if not serializer.is_valid():
+            return fail("VALIDATION_ERROR", "校验失败", errors=serializer.errors, request=request, status=400)
+        upload = serializer.validated_data["file"]
+        user = request.user
+        if user.avatar:
+            user.avatar.delete(save=False)
+        user.avatar.save(upload.name, upload, save=True)
+        return ok(UserSerializer(user, context={"request": request}).data, message="已更新", request=request)
+
+    def delete(self, request):
+        user = request.user
+        if user.avatar:
+            user.avatar.delete(save=True)
+        return ok(UserSerializer(user, context={"request": request}).data, message="已删除", request=request)
 
 
 class WechatLoginView(APIView):

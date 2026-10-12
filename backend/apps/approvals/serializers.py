@@ -257,3 +257,19 @@ class ApprovalSerializer(serializers.ModelSerializer):
         if rows is None:
             return []
         return ApprovalAttachmentSerializer(rows, many=True).data
+
+
+CALENDAR_MAX_DAYS = 400
+
+
+class ApprovalCalendarQuerySerializer(serializers.Serializer):
+    from_date = serializers.DateField()
+    to_date = serializers.DateField()
+
+    def validate(self, attrs):
+        if attrs["from_date"] > attrs["to_date"]:
+            raise serializers.ValidationError({"to_date": "结束日期不能早于开始日期"})
+        span = (attrs["to_date"] - attrs["from_date"]).days + 1
+        if span > CALENDAR_MAX_DAYS:
+            raise serializers.ValidationError({"to_date": "查询区间不能超过 400 天"})
+        return attrs

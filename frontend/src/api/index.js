@@ -20,6 +20,16 @@ export function meUpdateApi(payload) {
   return http.patch('/auth/me/', payload)
 }
 
+export function meAvatarUploadApi(file) {
+  const formData = new FormData()
+  formData.append('file', file)
+  return http.post('/auth/me/avatar/', formData, uploadRequestConfig())
+}
+
+export function meAvatarDeleteApi() {
+  return http.delete('/auth/me/avatar/')
+}
+
 export function meChangePasswordApi(payload) {
   return http.post('/auth/me/change-password/', payload)
 }

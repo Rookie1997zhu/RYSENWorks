@@ -22,6 +22,14 @@
           <view class="legend-swatch holiday-workday-swatch" />
           <text>{{ t('schedule.holidayWorkday') }}</text>
         </view>
+        <view v-if="!isCustomerUser" class="legend-item">
+          <view class="legend-swatch leave-pending-swatch" />
+          <text>{{ t('schedule.leaveLegendPending') }}</text>
+        </view>
+        <view v-if="!isCustomerUser" class="legend-item">
+          <view class="legend-swatch leave-approved-swatch" />
+          <text>{{ t('schedule.leaveLegendApproved') }}</text>
+        </view>
       </view>
     </view>
 
@@ -46,6 +54,14 @@
       >
         <text class="day-num">{{ cell.day }}</text>
         <text v-if="cell.holiday" class="holiday-label">{{ cell.holiday.name }}</text>
+        <view v-if="cell.leaveMarks.length" class="leave-marks">
+          <view
+            v-for="mark in cell.leaveMarks"
+            :key="mark"
+            class="leave-mark"
+            :class="mark"
+          />
+        </view>
         <view v-if="cell.dots.length" class="dots">
           <view
             v-for="(dot, idx) in cell.dots.slice(0, 3)"
@@ -65,6 +81,18 @@
           {{ selectedHoliday.day_type === 'workday' ? t('schedule.holidayWorkday') : t('schedule.holidayOff') }}
         </text>
         <text class="holiday-banner-name">{{ selectedHoliday.name }}</text>
+      </view>
+      <view v-if="selectedLeaves.length" class="leave-list">
+        <text class="day-title">{{ t('schedule.dayLeaves') }}</text>
+        <view
+          v-for="item in selectedLeaves"
+          :key="item.id"
+          class="leave-row"
+          :class="item.status"
+          @click="openLeave(item)"
+        >
+          <text class="leave-title">{{ leaveTitle(item) }}</text>
+        </view>
       </view>
       <view v-if="!selectedOrders.length" class="empty">{{ t('schedule.dayEmpty') }}</view>
       <view
@@ -90,9 +118,10 @@
 import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { useI18n } from 'vue-i18n'
-import { orderScheduleApi, holidayListApi } from '../../api/index.js'
+import { approvalCalendarApi, holidayListApi, orderScheduleApi } from '../../api/index.js'
 import { setNavTitle, syncTabBarLocale } from '../../i18n/index.js'
-import { isLoggedIn } from '../../stores/auth.js'
+import { getUser, isLoggedIn } from '../../stores/auth.js'
+import { isCustomer } from '../../utils/permissions.js'
 
 const STAGE_COLORS = {
   order: '#0f766e',
@@ -113,8 +142,11 @@ const selectedDate = ref(formatDate(new Date()))
 const loading = ref(false)
 const orders = ref([])
 const holidays = ref([])
+const leaves = ref([])
 const monthCache = {}
 const holidayCache = {}
+const leaveCache = {}
+const isCustomerUser = computed(() => isCustomer(getUser()))
 
 const weekdays = computed(() => t('schedule.weekdays').split(','))
 
@@ -147,11 +179,36 @@ const calendarCells = computed(() => {
       dots: stages,
       extraCount: Math.max(stages.length - 3, 0),
       holiday: holidayMap.value[cell.date] || null,
+      leaveMarks: leaveMarksOn(cell.date),
     }
   })
 })
 
 const selectedOrders = computed(() => dayBuckets.value[selectedDate.value] || [])
+
+const selectedLeaves = computed(() => leavesOn(selectedDate.value))
+
+function leavesOn(date) {
+  return leaves.value.filter((item) => item.start_date && item.end_date && date >= item.start_date && date <= item.end_date)
+}
+
+function leaveMarksOn(date) {
+  const marks = new Set()
+  leavesOn(date).forEach((item) => {
+    if (item.status === 'pending' || item.status === 'approved') marks.add(item.status)
+  })
+  return [...marks]
+}
+
+function leaveTitle(item) {
+  const typeLabel = item.form_type === 'sick_leave' ? t('schedule.leaveTypeSick') : t('schedule.leaveTypeLeave')
+  return `${item.applicant_name || ''} · ${typeLabel}`
+}
+
+function openLeave(item) {
+  if (!item?.id) return
+  uni.navigateTo({ url: `/pages/approval-detail/index?id=${item.id}` })
+}
 
 const monthRange = computed(() => {
   const first = new Date(viewYear.value, viewMonth.value, 1)
@@ -275,14 +332,22 @@ async function loadMonth() {
     return
   }
   const key = `${viewYear.value}-${String(viewMonth.value + 1).padStart(2, '0')}`
-  if (monthCache[key] && holidayCache[key]) {
+  const cachedLeaves = isCustomerUser.value ? [] : leaveCache[key]
+  if (monthCache[key] && holidayCache[key] && (isCustomerUser.value || cachedLeaves)) {
     orders.value = monthCache[key]
     holidays.value = holidayCache[key]
+    leaves.value = cachedLeaves || []
     return
   }
   loading.value = true
   try {
-    const [orderRes, holidayRes] = await Promise.all([
+    const leavePromise = isCustomerUser.value
+      ? Promise.resolve({ data: [] })
+      : approvalCalendarApi({
+          from: monthRange.value.from,
+          to: monthRange.value.to,
+        })
+    const [orderRes, holidayRes, leaveRes] = await Promise.all([
       orderScheduleApi({
         from: monthRange.value.from,
         to: monthRange.value.to,
@@ -291,13 +356,17 @@ async function loadMonth() {
         from_date: monthRange.value.from,
         to_date: monthRange.value.to,
       }),
+      leavePromise,
     ])
     const rows = orderRes.data || []
     const holidayRows = holidayRes.data || []
+    const leaveRows = leaveRes.data || []
     monthCache[key] = rows
     holidayCache[key] = holidayRows
+    if (!isCustomerUser.value) leaveCache[key] = leaveRows
     orders.value = rows
     holidays.value = holidayRows
+    leaves.value = leaveRows
   } catch (err) {
     uni.showToast({ title: (err && err.message) || t('common.loadFailed'), icon: 'none' })
   } finally {
@@ -374,6 +443,52 @@ onShow(() => {
 .holiday-workday-swatch {
   background: #fff;
   border: 2rpx solid #dc2626;
+}
+.leave-pending-swatch {
+  background: #dbeafe;
+  border: 2rpx dashed #1d4ed8;
+}
+.leave-approved-swatch {
+  background: #1d4ed8;
+}
+.leave-marks {
+  display: flex;
+  gap: 4rpx;
+  margin-top: 4rpx;
+}
+.leave-mark {
+  flex: 1;
+  height: 6rpx;
+  border-radius: 4rpx;
+}
+.leave-mark.pending {
+  background: #93c5fd;
+}
+.leave-mark.approved {
+  background: #1d4ed8;
+}
+.leave-list {
+  margin-bottom: 16rpx;
+}
+.leave-row {
+  margin-top: 8rpx;
+  padding: 16rpx 20rpx;
+  border-radius: 12rpx;
+  background: #fff;
+}
+.leave-row.pending {
+  border: 2rpx dashed #1d4ed8;
+  background: #dbeafe;
+}
+.leave-row.approved {
+  background: #1d4ed8;
+}
+.leave-title {
+  font-size: 26rpx;
+  color: #1e3a8a;
+}
+.leave-row.approved .leave-title {
+  color: #fff;
 }
 .weekdays {
   display: grid;

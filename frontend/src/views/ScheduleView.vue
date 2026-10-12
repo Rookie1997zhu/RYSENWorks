@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="page schedule-page">
     <div class="schedule-header">
       <h2 class="page-title">{{ auth.isCustomer ? t('nav.mySchedule') : t('schedule.title') }}</h2>
@@ -56,6 +56,14 @@
         <span class="legend-item">
           <i class="legend-swatch holiday-workday-swatch" />
           {{ t('schedule.holidayWorkday') }}
+        </span>
+        <span v-if="!auth.isCustomer" class="legend-item">
+          <i class="legend-swatch leave-pending-swatch" />
+          {{ t('schedule.leaveLegendPending') }}
+        </span>
+        <span v-if="!auth.isCustomer" class="legend-item">
+          <i class="legend-swatch leave-approved-swatch" />
+          {{ t('schedule.leaveLegendApproved') }}
         </span>
       </div>
     </div>
@@ -122,6 +130,7 @@ import interactionPlugin from '@fullcalendar/interaction'
 import zhCnLocale from '@fullcalendar/core/locales/zh-cn'
 import koLocale from '@fullcalendar/core/locales/ko'
 import {
+  approvalCalendarApi,
   holidayCreateApi,
   holidayHideApi,
   holidayListApi,
@@ -142,6 +151,9 @@ const STAGE_COLORS = stageColorMap()
 
 const HOLIDAY_OFF_BG = '#fde68a'
 const HOLIDAY_WORKDAY_BORDER = levelColor('overdue')
+const LEAVE_PENDING_BG = '#dbeafe'
+const LEAVE_PENDING_BORDER = '#1d4ed8'
+const LEAVE_APPROVED_BG = '#1d4ed8'
 const HOLIDAY_LABEL_ATTR = 'data-holiday-label'
 
 const LEGEND_STAGE_KEYS = ['order', 'purchase', 'warehouse', 'production', 'shipping', 'done']
@@ -383,6 +395,34 @@ function mapOrdersToEvents(items, holidayDates, useSpan, attentionOnly) {
   return events
 }
 
+function leaveEventTitle(row) {
+  const typeLabel = row.form_type === 'sick_leave' ? t('schedule.leaveTypeSick') : t('schedule.leaveTypeLeave')
+  return `${row.applicant_name || ''} · ${typeLabel}`
+}
+
+function mapLeavesToEvents(items) {
+  const events = []
+  ;(items || []).forEach((row) => {
+    const start = toDateKey(row.start_date)
+    const end = toDateKey(row.end_date)
+    if (!start || !end) return
+    const pending = row.status === 'pending'
+    events.push({
+      id: `leave-${row.id}`,
+      title: leaveEventTitle(row),
+      start,
+      end: addOneDay(end),
+      allDay: true,
+      backgroundColor: pending ? LEAVE_PENDING_BG : LEAVE_APPROVED_BG,
+      borderColor: pending ? LEAVE_PENDING_BORDER : LEAVE_APPROVED_BG,
+      textColor: pending ? LEAVE_PENDING_BORDER : '#fff',
+      classNames: [pending ? 'fc-leave-pending' : 'fc-leave-approved'],
+      extendedProps: { isLeave: true, approvalId: row.id },
+    })
+  })
+  return events
+}
+
 function onShowSpanChange(val) {
   localStorage.setItem(SHOW_SPAN_STORAGE_KEY, val ? '1' : '0')
   const api = calendarRef.value?.getApi?.()
@@ -481,8 +521,15 @@ function fetchEvents(info, successCallback, failureCallback) {
   const from = formatDate(info.start)
   const to = formatDate(new Date(info.end.getTime() - 1))
   calendarRefetch = () => fetchEvents(info, successCallback, failureCallback)
-  Promise.all([orderScheduleApi({ from, to }), holidayListApi({ from_date: from, to_date: to })])
-    .then(([orderRes, holidayRes]) => {
+  const leavePromise = auth.isCustomer
+    ? Promise.resolve({ data: [] })
+    : approvalCalendarApi({ from, to })
+  Promise.all([
+    orderScheduleApi({ from, to }),
+    holidayListApi({ from_date: from, to_date: to }),
+    leavePromise,
+  ])
+    .then(([orderRes, holidayRes, leaveRes]) => {
       const holidays = holidayRes.data || []
       replaceHolidayIndex(holidays)
       const holidayDates = new Set(
@@ -495,7 +542,8 @@ function fetchEvents(info, successCallback, failureCallback) {
         onlyAttention.value,
       )
       const holidayEvents = mapHolidaysToEvents(holidays)
-      successCallback([...holidayEvents, ...orderEvents])
+      const leaveEvents = mapLeavesToEvents(leaveRes.data || [])
+      successCallback([...holidayEvents, ...orderEvents, ...leaveEvents])
       // 事件刷新后单元格未必 remount，主动刷新表头标签
       requestAnimationFrame(() => refreshAllHolidayLabels())
     })
@@ -623,6 +671,10 @@ const calendarOptions = reactive({
       }
       return
     }
+    if (props.isLeave && props.approvalId) {
+      router.push({ name: 'approval-detail', params: { id: String(props.approvalId) } })
+      return
+    }
     const orderId = props.orderId
     if (!orderId) return
     router.push({ name: 'orders', query: { order: String(orderId) } })
@@ -745,6 +797,15 @@ watch(locale, () => {
 .holiday-workday-swatch {
   background: #fff;
   border: 2px solid var(--erp-level-overdue, #dc2626);
+}
+
+.leave-pending-swatch {
+  background: #dbeafe;
+  border: 2px dashed #1d4ed8;
+}
+
+.leave-approved-swatch {
+  background: #1d4ed8;
 }
 
 .schedule-panel {

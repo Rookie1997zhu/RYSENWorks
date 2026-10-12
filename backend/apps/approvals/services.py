@@ -1,4 +1,4 @@
-"""年假额度、工作日、单号与状态流转。"""
+"""年假额度、请假天数、单号与状态流转。"""
 
 from __future__ import annotations
 
@@ -12,7 +12,6 @@ from django.db.models import Sum
 from django.utils import timezone
 
 from apps.approvals.models import ApprovalAttachment, ApprovalRequest
-from apps.calendar_events.models import CalendarHoliday
 
 User = get_user_model()
 
@@ -68,36 +67,14 @@ def quotaForYear(hire_date: date | None, year: int) -> Decimal:
     return LEAVE_QUOTA
 
 
-def holidayMap(start: date, end: date) -> dict[date, str]:
-    rows = CalendarHoliday.objects.filter(date__gte=start, date__lte=end, is_hidden=False)
-    return {row.date: row.day_type for row in rows}
-
-
-def isWorkday(day: date, holidays: dict[date, str]) -> bool:
-    kind = holidays.get(day)
-    if kind == CalendarHoliday.DayType.OFF:
-        return False
-    if kind == CalendarHoliday.DayType.WORKDAY:
-        return True
-    return day.weekday() < 5
-
-
-def countLeaveDays(start: date, end: date, start_half: str, end_half: str, holidays: dict[date, str]) -> Decimal:
-    """工作日天数。开始日下午、结束日上午各扣 0.5，且只在该日确为工作日时扣。"""
+def countLeaveDays(start: date, end: date, start_half: str, end_half: str) -> Decimal:
+    """自然日天数。开始日下午、结束日上午各扣 0.5。周末与法定休息日同样计入。"""
     if end < start:
         return Decimal("0")
-    workdays: list[date] = []
-    cursor = start
-    while cursor <= end:
-        if isWorkday(cursor, holidays):
-            workdays.append(cursor)
-        cursor += timedelta(days=1)
-    if not workdays:
-        return Decimal("0")
-    total = Decimal(len(workdays))
-    if start_half == ApprovalRequest.Half.PM and workdays[0] == start:
+    total = Decimal((end - start).days + 1)
+    if start_half == ApprovalRequest.Half.PM:
         total -= Decimal("0.5")
-    if end_half == ApprovalRequest.Half.AM and workdays[-1] == end:
+    if end_half == ApprovalRequest.Half.AM:
         total -= Decimal("0.5")
     if total < 0:
         return Decimal("0")
@@ -165,14 +142,7 @@ def resolveLeaveDays(start: date, end: date, start_half: str, end_half: str) -> 
         raise ApprovalError("APPROVAL_LEAVE_DAYS_INVALID", "结束日期不能早于开始日期", errors={"end_date": ["结束日期不能早于开始日期"]})
     if start == end and start_half == ApprovalRequest.Half.PM and end_half == ApprovalRequest.Half.AM:
         raise ApprovalError("APPROVAL_LEAVE_DAYS_INVALID", "同一天不能先下午后上午", errors={"end_half": ["同一天不能先下午后上午"]})
-    days = countLeaveDays(start, end, start_half, end_half, holidayMap(start, end))
-    if days <= 0:
-        raise ApprovalError(
-            "APPROVAL_LEAVE_DAYS_INVALID",
-            "所选日期没有工作日",
-            errors={"start_date": ["所选日期没有工作日"]},
-        )
-    return days
+    return countLeaveDays(start, end, start_half, end_half)
 
 
 def nextDocNo(form_type: str, day: date | None = None) -> str:

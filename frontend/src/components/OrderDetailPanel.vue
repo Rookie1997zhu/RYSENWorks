@@ -145,7 +145,35 @@
         </ul>
       </div>
 
-      <OrderArrivalBlock v-if="!auth.isCustomer" :order-no="order.order_no" />
+      <section class="image-section">
+        <div class="section-head">
+          <h3>{{ t('order.images') }}</h3>
+          <el-button v-if="auth.canEditOrderMeta && !imageEditing" size="small" @click="startImageEdit">
+            {{ t('order.editContent') }}
+          </el-button>
+          <template v-else-if="auth.canEditOrderMeta && imageEditing">
+            <el-button size="small" @click="cancelImageEdit">{{ t('common.cancel') }}</el-button>
+            <el-button size="small" type="primary" :loading="imageSaving" @click="saveImageContent">
+              {{ t('order.saveContent') }}
+            </el-button>
+          </template>
+        </div>
+        <div v-if="!imageEditing">
+          <div v-if="order.image_html" class="rich-readonly" v-html="order.image_html" />
+          <p v-else class="muted">{{ t('order.noImages') }}</p>
+        </div>
+        <RichTextEditor
+          v-else
+          ref="imageEditorRef"
+          v-model="imageDraft"
+          :placeholder="t('order.imageEditorPlaceholder')"
+          :upload-image="uploadRichImage"
+          :upload-file="uploadRichFile"
+          :image-label="t('order.attachImage')"
+          :file-label="t('order.attachFile')"
+          :drop-hint="t('order.composerDropHint')"
+        />
+      </section>
 
       <el-dialog
         v-model="deliveryChangeVisible"
@@ -264,17 +292,16 @@
         </span>
       </div>
 
+      <OrderArrivalBlock v-if="!auth.isCustomer" :order-no="order.order_no" />
+
       <StageWorkbench
         v-if="activeStage !== 'done'"
         :key="`${order.id}-${activeStage}`"
         :order-id="order.id"
         :stage="activeStage"
-        :image-html="order.image_html || ''"
         :can-review="auth.canReviewAttachment && needsReview"
         :can-view-files="auth.canViewStageFiles(activeStage)"
-        :can-edit-image="auth.canEditOrderMeta"
         @changed="emit('changed')"
-        @image-updated="onImageUpdated"
       />
       <p v-else class="muted">{{ t('order.doneHint') }}</p>
     </div>
@@ -285,13 +312,14 @@
 import { computed, defineAsyncComponent, provide, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { orderAdvanceApi, orderDetailApi, orderMilestoneCreateApi, orderMilestoneDeleteApi, orderMilestoneListApi, orderMilestoneUpdateApi, orderRollbackApi, orderUpdateApi } from '@/api'
+import { orderAdvanceApi, orderDetailApi, orderImageContentApi, orderMilestoneCreateApi, orderMilestoneDeleteApi, orderMilestoneListApi, orderMilestoneUpdateApi, orderRichFileApi, orderRichMediaApi, orderRollbackApi, orderUpdateApi } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 import { formatDateTime } from '@/utils/formatDateTime'
 import EmptyState from '@/components/EmptyState.vue'
 import OrderArrivalBlock from '@/components/OrderArrivalBlock.vue'
 
 const StageWorkbench = defineAsyncComponent(() => import('@/components/StageWorkbench.vue'))
+const RichTextEditor = defineAsyncComponent(() => import('@/components/RichTextEditor.vue'))
 
 const props = defineProps({
   orderId: { type: [Number, String], required: true },
@@ -582,6 +610,45 @@ function onImageUpdated(html) {
   }
 }
 
+const imageEditing = ref(false)
+const imageDraft = ref('')
+const imageSaving = ref(false)
+const imageEditorRef = ref(null)
+
+function startImageEdit() {
+  imageDraft.value = order.value?.image_html || ''
+  imageEditing.value = true
+}
+
+function cancelImageEdit() {
+  imageEditing.value = false
+  imageDraft.value = ''
+}
+
+async function uploadRichImage(file) {
+  return orderRichMediaApi(props.orderId, file)
+}
+
+async function uploadRichFile(file) {
+  return orderRichFileApi(props.orderId, file)
+}
+
+async function saveImageContent() {
+  if (!props.orderId) return
+  imageSaving.value = true
+  try {
+    const html = imageEditorRef.value?.getHtml?.() ?? imageDraft.value
+    const res = await orderImageContentApi(props.orderId, html)
+    onImageUpdated(res.data?.image_html ?? html)
+    imageEditing.value = false
+    ElMessage.success(t('order.saveContent'))
+  } catch (e) {
+    ElMessage.error(e?.message || t('common.error'))
+  } finally {
+    imageSaving.value = false
+  }
+}
+
 function formatTime(value) {
   return formatDateTime(value, locale.value)
 }
@@ -663,6 +730,8 @@ async function rollback() {
 watch(
   () => [props.orderId, props.initialStage, props.focusStage],
   () => {
+    imageEditing.value = false
+    imageDraft.value = ''
     load()
   },
   { immediate: true },
@@ -835,6 +904,36 @@ defineExpose({ reload: load })
   flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 20px;
+}
+.image-section {
+  margin-bottom: 20px;
+}
+.section-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+.section-head h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.rich-readonly {
+  line-height: 1.6;
+  color: var(--erp-ink);
+  word-break: break-word;
+}
+.rich-readonly :deep(img) {
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+  margin: 8px 0;
+  display: inline-block;
+  vertical-align: middle;
+}
+.rich-readonly :deep(a) {
+  color: var(--erp-accent);
 }
 .stage-chip {
   border: 1px solid var(--erp-border);

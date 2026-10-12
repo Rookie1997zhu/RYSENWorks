@@ -45,15 +45,11 @@ class LeaveQuotaTests(TestCase):
         self.assertEqual(eligibleDate(date(2024, 2, 29)), date(2025, 3, 1))
         self.assertIsNone(eligibleDate(None))
 
-    def test_workday_skips_weekend_holiday_and_counts_makeup(self):
-        holidays = {
-            date(2026, 3, 4): "off",
-            date(2026, 3, 7): "workday",
-        }
-        # Mon 2, Tue 3, Wed 4 off, Thu 5, Fri 6, Sat 7 makeup
-        days = countLeaveDays(date(2026, 3, 2), date(2026, 3, 7), "am", "pm", holidays)
-        self.assertEqual(days, Decimal("5"))
-        half = countLeaveDays(date(2026, 3, 2), date(2026, 3, 2), "pm", "pm", {})
+    def test_calendar_days_include_weekend_and_holiday(self):
+        # Mon 2 through Sat 7 is 6 natural days, including Wed off and Sat.
+        days = countLeaveDays(date(2026, 3, 2), date(2026, 3, 7), "am", "pm")
+        self.assertEqual(days, Decimal("6"))
+        half = countLeaveDays(date(2026, 3, 2), date(2026, 3, 2), "pm", "pm")
         self.assertEqual(half, Decimal("0.5"))
 
     def test_translatable_fields_skip_choices_dates_and_default_titles(self):
@@ -156,16 +152,16 @@ class ApprovalApiTests(TestCase):
         self.assertTrue(res.data["data"]["doc_no"].startswith("QJ-"))
 
     def test_exceeds_balance(self):
-        res = self._create_leave(self.staff, start_date="2026-03-02", end_date="2026-03-17")
+        res = self._create_leave(self.staff, start_date="2026-03-02", end_date="2026-03-13")
         self.assertEqual(res.status_code, 201, res.data)
         self.assertEqual(Decimal(res.data["data"]["leave_days"]), Decimal("12"))
-        again = self._create_leave(self.staff, start_date="2026-03-18", end_date="2026-03-18")
+        again = self._create_leave(self.staff, start_date="2026-03-14", end_date="2026-03-14")
         self.assertEqual(again.status_code, 400)
         self.assertEqual(again.data["code"], "APPROVAL_LEAVE_BALANCE_INSUFFICIENT")
         self.assertEqual(again.data["errors"]["remaining"], "0.0")
 
     def test_sick_leave_does_not_consume_quota(self):
-        self._create_leave(self.staff, start_date="2026-03-02", end_date="2026-03-17")
+        self._create_leave(self.staff, start_date="2026-03-02", end_date="2026-03-13")
         self._auth(self.staff)
         sick = self.client.post(
             "/api/approvals/",
@@ -185,7 +181,7 @@ class ApprovalApiTests(TestCase):
         self.assertEqual(balance.data["data"]["used"], "12.0")
 
     def test_reject_and_withdraw_release_balance(self):
-        created = self._create_leave(self.staff, start_date="2026-03-02", end_date="2026-03-17")
+        created = self._create_leave(self.staff, start_date="2026-03-02", end_date="2026-03-13")
         pk = created.data["data"]["id"]
         self._auth(self.admin)
         rejected = self.client.post(f"/api/approvals/{pk}/decision/", {"decision": "reject", "comment": "日期冲突"}, format="json")
@@ -270,11 +266,76 @@ class ApprovalApiTests(TestCase):
         self.assertEqual(ok_res.data["data"]["amount"], "36.00")
         self.assertEqual(len(ok_res.data["data"]["attachments"]), 1)
 
-    def test_holiday_off_is_not_a_workday(self):
+    def test_holiday_off_still_counts_as_calendar_day(self):
         CalendarHoliday.objects.create(date=date(2026, 3, 4), name="假", day_type="off")
         res = self._create_leave(self.staff, start_date="2026-03-02", end_date="2026-03-04")
         self.assertEqual(res.status_code, 201, res.data)
+        self.assertEqual(res.data["data"]["leave_days"], "3.0")
+
+    def test_weekend_leave_is_allowed(self):
+        res = self._create_leave(self.staff, start_date="2026-03-07", end_date="2026-03-08")
+        self.assertEqual(res.status_code, 201, res.data)
         self.assertEqual(res.data["data"]["leave_days"], "2.0")
+
+    def test_calendar_hides_customers_and_closed_requests(self):
+        self.staff.first_name = "李四"
+        self.staff.save(update_fields=["first_name"])
+        pending = self._create_leave(self.staff, start_date="2026-03-07", end_date="2026-03-08")
+        self.assertEqual(pending.status_code, 201, pending.data)
+        approved = self._create_leave(self.staff, start_date="2026-03-09", end_date="2026-03-09")
+        rejected = self._create_leave(self.staff, start_date="2026-03-10", end_date="2026-03-10")
+        sick = self.client.post(
+            "/api/approvals/",
+            {
+                "form_type": "sick_leave",
+                "start_date": "2026-03-11",
+                "end_date": "2026-03-11",
+                "start_half": "am",
+                "end_half": "pm",
+                "content": {"symptom": "发烧", "hospital": ""},
+            },
+            format="json",
+        )
+        self.assertEqual(sick.status_code, 201, sick.data)
+        self._auth(self.admin)
+        ok_decision = self.client.post(
+            f"/api/approvals/{approved.data['data']['id']}/decision/",
+            {"decision": "approve", "comment": ""},
+            format="json",
+        )
+        self.assertEqual(ok_decision.status_code, 200, ok_decision.data)
+        bad_decision = self.client.post(
+            f"/api/approvals/{rejected.data['data']['id']}/decision/",
+            {"decision": "reject", "comment": "日期冲突"},
+            format="json",
+        )
+        self.assertEqual(bad_decision.status_code, 200, bad_decision.data)
+
+        self._auth(self.customer)
+        denied = self.client.get("/api/approvals/calendar/", {"from": "2026-03-01", "to": "2026-03-31"})
+        self.assertEqual(denied.status_code, 403)
+
+        self._auth(self.other)
+        listed = self.client.get("/api/approvals/calendar/", {"from": "2026-03-01", "to": "2026-03-31"})
+        self.assertEqual(listed.status_code, 200, listed.data)
+        rows = listed.data["data"]
+        by_id = {row["id"]: row for row in rows}
+        self.assertIn(pending.data["data"]["id"], by_id)
+        self.assertIn(approved.data["data"]["id"], by_id)
+        self.assertIn(sick.data["data"]["id"], by_id)
+        self.assertNotIn(rejected.data["data"]["id"], by_id)
+        pending_row = by_id[pending.data["data"]["id"]]
+        self.assertEqual(pending_row["applicant_name"], "李四")
+        self.assertEqual(pending_row["status"], "pending")
+        self.assertEqual(by_id[approved.data["data"]["id"]]["status"], "approved")
+        self.assertEqual(by_id[sick.data["data"]["id"]]["form_type"], "sick_leave")
+        for row in rows:
+            self.assertNotIn("content", row)
+            self.assertNotIn("symptom", row)
+
+        too_long = self.client.get("/api/approvals/calendar/", {"from": "2025-01-01", "to": "2026-03-31"})
+        self.assertEqual(too_long.status_code, 400)
+        self.assertEqual(too_long.data["code"], "VALIDATION_ERROR")
 
     def _translate(self, user, pk, target_lang="ko-KR"):
         self._auth(user)

@@ -7,9 +7,9 @@
 
 <script setup>
 import { computed } from 'vue'
-import { formatArrivalAmount } from '@/utils/formatArrivalAmount'
+import { formatArrivalNumber } from '@/utils/formatArrivalAmount'
 
-const AMOUNT_FIELDS = new Set(['unit_price', 'total_price', 'order_qty', 'delivered_qty', 'delay_qty'])
+const NUMBER_FIELDS = new Set(['unit_price', 'total_price', 'order_qty', 'delivered_qty', 'delay_qty'])
 
 const props = defineProps({
   row: { type: Object, required: true },
@@ -26,8 +26,8 @@ const oldText = computed(() => {
 
 function display(value) {
   if (value === null || value === undefined || value === '') return '—'
-  if (!AMOUNT_FIELDS.has(props.field)) return value
-  return formatArrivalAmount(value) || '—'
+  if (!NUMBER_FIELDS.has(props.field)) return value
+  return formatArrivalNumber(props.field, value) || '—'
 }
 </script>
 

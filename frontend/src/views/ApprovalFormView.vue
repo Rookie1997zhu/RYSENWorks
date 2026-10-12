@@ -36,7 +36,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
@@ -53,7 +53,6 @@ import {
   approvalCreateApi,
   approvalDetailApi,
   approvalUpdateApi,
-  holidayListApi,
   leaveBalanceApi,
 } from '@/api'
 import { countLeaveDays } from '@/utils/workdays'
@@ -69,7 +68,6 @@ const formRef = ref(null)
 const saving = ref(false)
 const fieldError = ref('')
 const balance = ref(null)
-const holidays = ref({})
 const newFiles = ref([])
 const existingAttachments = ref([])
 const removedIds = ref([])
@@ -201,22 +199,8 @@ const rules = computed(() => {
 })
 
 const estimatedDays = computed(() =>
-  countLeaveDays(form.start_date, form.end_date, form.start_half, form.end_half, holidays.value),
+  countLeaveDays(form.start_date, form.end_date, form.start_half, form.end_half),
 )
-
-async function loadHolidays() {
-  if (!isDateForm.value || !form.start_date || !form.end_date) return
-  try {
-    const res = await holidayListApi({ from_date: form.start_date, to_date: form.end_date })
-    const map = {}
-    for (const row of res.data || []) map[row.date] = row.day_type
-    holidays.value = map
-  } catch {
-    holidays.value = {}
-  }
-}
-
-watch(() => [form.start_date, form.end_date], loadHolidays)
 
 function markRemove(id) {
   removedIds.value = [...removedIds.value, id]

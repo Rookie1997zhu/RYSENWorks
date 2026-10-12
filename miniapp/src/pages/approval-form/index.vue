@@ -229,7 +229,7 @@
 </template>
 
 <script setup>
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { useI18n } from 'vue-i18n'
 import {
@@ -239,7 +239,6 @@ import {
   approvalCreateWithFileApi,
   approvalDetailApi,
   approvalUpdateApi,
-  holidayListApi,
   leaveBalanceApi,
 } from '../../api/index.js'
 import { setNavTitle } from '../../i18n/index.js'
@@ -263,7 +262,6 @@ const formType = ref('')
 const editingId = ref('')
 const saving = ref(false)
 const balance = ref(null)
-const holidays = ref({})
 const existingAttachments = ref([])
 const removedIds = ref([])
 const newFiles = ref([])
@@ -294,7 +292,7 @@ const keptAttachments = computed(() =>
   existingAttachments.value.filter((file) => !removedIds.value.includes(file.id)),
 )
 const estimatedDays = computed(() =>
-  countLeaveDays(form.start_date, form.end_date, form.start_half, form.end_half, holidays.value),
+  countLeaveDays(form.start_date, form.end_date, form.start_half, form.end_half),
 )
 const linesTotal = computed(() => {
   const items = form.content.items || []
@@ -589,21 +587,6 @@ function payload() {
   }
 }
 
-async function loadHolidays() {
-  if (!isDateForm.value || !form.start_date || !form.end_date) {
-    holidays.value = {}
-    return
-  }
-  try {
-    const res = await holidayListApi({ from_date: form.start_date, to_date: form.end_date })
-    const map = {}
-    for (const row of res.data || []) map[row.date] = row.day_type
-    holidays.value = map
-  } catch {
-    holidays.value = {}
-  }
-}
-
 async function loadBalance() {
   if (formType.value !== 'leave') return
   try {
@@ -699,13 +682,6 @@ async function submit() {
     saving.value = false
   }
 }
-
-watch(
-  () => [form.start_date, form.end_date],
-  () => {
-    loadHolidays()
-  },
-)
 
 onLoad(async (options) => {
   const type = options?.type || ''

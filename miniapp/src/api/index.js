@@ -12,6 +12,14 @@ export function meApi() {
   return request({ url: '/auth/me/', method: 'GET' })
 }
 
+export function meAvatarUploadApi(filePath) {
+  return uploadFile({ url: '/auth/me/avatar/', filePath, name: 'file' })
+}
+
+export function meAvatarDeleteApi() {
+  return request({ url: '/auth/me/avatar/', method: 'DELETE' })
+}
+
 export function orderListApi(params = {}) {
   return request({ url: '/orders/', method: 'GET', data: params })
 }
@@ -326,6 +334,10 @@ export function leaveBalanceApi(params = {}) {
 
 export function approvalSummaryApi() {
   return request({ url: '/approvals/summary/', method: 'GET' })
+}
+
+export function approvalCalendarApi(params = {}) {
+  return request({ url: '/approvals/calendar/', method: 'GET', data: params })
 }
 
 export function approvalTranslationApi(id, targetLang) {
