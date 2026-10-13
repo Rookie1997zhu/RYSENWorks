@@ -460,6 +460,87 @@ class ArrivalImportTests(TestCase):
         denied_unmatched = self.client.get("/api/material-arrivals/unmatched/")
         self.assertEqual(denied_unmatched.status_code, 403)
 
+    def test_order_bucket_splits_linked_and_unlinked(self):
+        customer = Customer.objects.create(name="归类客户")
+        today = timezone.localdate()
+        Order.objects.create(
+            order_no="RY-DONE",
+            name="已完成",
+            customer=customer,
+            created_by=self.admin,
+            delivery_date=today,
+        )
+        Order.objects.create(
+            order_no="ry-open",
+            name="未完成",
+            customer=customer,
+            created_by=self.admin,
+            delivery_date=today,
+        )
+        Order.objects.create(
+            order_no="RY-DL-HM-25-019",
+            name="无后缀",
+            customer=customer,
+            created_by=self.admin,
+            delivery_date=today,
+        )
+        rows = [
+            ("RY-DONE", "完成甲", ArrivalRow.Status.COMPLETE),
+            ("RY-DONE", "完成乙", ArrivalRow.Status.COMPLETE),
+            (" RY-OPEN ", "未完已到", ArrivalRow.Status.COMPLETE),
+            (" RY-OPEN ", "未完未到", ArrivalRow.Status.PENDING),
+            ("RY-MISS", "未关联已到", ArrivalRow.Status.COMPLETE),
+            ("ry-miss", "未关联大小写", ArrivalRow.Status.PENDING),
+            ("RY-DL-HM-25-019X", "后缀", ArrivalRow.Status.COMPLETE),
+            ("", "空号", ArrivalRow.Status.PENDING),
+        ]
+        for index, (order_no, part_name, status) in enumerate(rows, start=1):
+            ArrivalRow.objects.create(
+                customer_order_no=order_no,
+                part_name=part_name,
+                status=status,
+                row_no=index,
+            )
+
+        self.client.force_authenticate(self.warehouse)
+
+        def names(path, bucket, **extra):
+            response = self.client.get(path, {"bucket": bucket, "page_size": 100, **extra})
+            self.assertEqual(response.status_code, 200, response.data)
+            return response.data["data"]["items"]
+
+        complete_orders = {item["customer_order_no"] for item in names("/api/material-arrivals/orders/", "complete")}
+        open_orders = {item["customer_order_no"] for item in names("/api/material-arrivals/orders/", "open")}
+        unlinked_orders = {item["customer_order_no"] for item in names("/api/material-arrivals/orders/", "unlinked")}
+        self.assertEqual(complete_orders, {"RY-DONE"})
+        self.assertEqual(open_orders, {" RY-OPEN "})
+        self.assertEqual(unlinked_orders, {"RY-MISS", "ry-miss", "RY-DL-HM-25-019X"})
+
+        self.assertEqual(
+            {item["part_name"] for item in names("/api/material-arrivals/", "complete")},
+            {"完成甲", "完成乙"},
+        )
+        self.assertEqual(
+            {item["part_name"] for item in names("/api/material-arrivals/", "open")},
+            {"未完已到", "未完未到"},
+        )
+        self.assertEqual(
+            {item["part_name"] for item in names("/api/material-arrivals/", "unlinked")},
+            {"未关联已到", "未关联大小写", "后缀"},
+        )
+        searched = names("/api/material-arrivals/", "open", search="未完已到")
+        self.assertEqual([item["part_name"] for item in searched], ["未完已到"])
+        self.assertEqual(names("/api/material-arrivals/", "complete", search="未完已到"), [])
+
+        ignored = names("/api/material-arrivals/orders/", "open", status="complete")
+        self.assertEqual({item["customer_order_no"] for item in ignored}, {" RY-OPEN "})
+
+        self.client.force_authenticate(self.customer)
+        denied_lines = self.client.get("/api/material-arrivals/", {"bucket": "open"})
+        denied_orders = self.client.get("/api/material-arrivals/orders/", {"bucket": "open"})
+        self.assertEqual(denied_lines.status_code, 403)
+        self.assertEqual(denied_orders.status_code, 403)
+
 
 def _file(content, name="来料.xlsx"):
     from django.core.files.uploadedfile import SimpleUploadedFile

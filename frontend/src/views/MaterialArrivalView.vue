@@ -21,40 +21,19 @@
           <el-radio-button value="lines">{{ t('arrival.viewLines') }}</el-radio-button>
           <el-radio-button value="orders">{{ t('arrival.viewOrders') }}</el-radio-button>
         </el-radio-group>
+        <el-radio-group v-model="bucket" @change="reload">
+          <el-radio-button value="open">{{ t('arrival.bucketOpen') }}</el-radio-button>
+          <el-radio-button value="complete">{{ t('arrival.bucketComplete') }}</el-radio-button>
+          <el-radio-button value="unlinked">{{ t('arrival.bucketUnlinked') }}</el-radio-button>
+        </el-radio-group>
         <SearchCapsule
           v-model="listSearch"
           :placeholder="t('arrival.searchPlaceholder')"
           :button-label="t('common.search')"
           @search="onSearch"
         />
-        <el-select v-model="status" style="width: 140px" @change="reload">
-          <el-option :label="t('arrival.statusAll')" value="" />
-          <el-option :label="t('arrival.statusOpen')" value="open" />
-          <el-option :label="t('arrival.statusComplete')" value="complete" />
-          <el-option :label="t('arrival.statusPartial')" value="partial" />
-          <el-option :label="t('arrival.statusPending')" value="pending" />
-        </el-select>
         <el-checkbox v-if="viewMode === 'lines'" v-model="changedOnly" @change="reload">{{ t('arrival.changedOnly') }}</el-checkbox>
       </div>
-
-      <el-collapse v-if="unmatchedTotal > 0" v-model="unmatchedOpen" class="removed-box">
-        <el-collapse-item name="unmatched" :title="t('arrival.unmatchedTitle', { count: unmatchedTotal })">
-          <p class="muted">{{ t('arrival.unmatchedHint') }}</p>
-          <div v-for="item in unmatchedItems" :key="item.customer_order_no" class="removed-line">
-            {{ item.customer_order_no || '—' }} · {{ t('arrival.rowCount', { count: item.row_count }) }}
-          </div>
-          <div v-if="unmatchedPages > 1" class="pager">
-            <el-pagination
-              background
-              layout="prev, pager, next"
-              :current-page="unmatchedPage"
-              :page-size="100"
-              :total="unmatchedTotal"
-              @current-change="onUnmatchedPage"
-            />
-          </div>
-        </el-collapse-item>
-      </el-collapse>
 
       <el-collapse v-if="removedTotal > 0" v-model="removedOpen" class="removed-box">
         <el-collapse-item name="removed" :title="t('arrival.removedTitle', { count: removedTotal })">
@@ -235,7 +214,6 @@ import {
   arrivalPreviewApi,
   arrivalReadApi,
   arrivalRemovedApi,
-  arrivalUnmatchedApi,
   arrivalUnreadApi,
 } from '@/api'
 import { refreshArrivalUnread, useArrivalUnread } from '@/composables/useArrivalUnread'
@@ -285,7 +263,7 @@ const rows = ref([])
 const orders = ref([])
 const loading = ref(false)
 const listSearch = ref(typeof route.query.search === 'string' ? route.query.search : '')
-const status = ref('')
+const bucket = ref('open')
 const changedOnly = ref(false)
 const page = ref(1)
 const pageSize = 50
@@ -315,11 +293,6 @@ const pageReady = ref(false)
 const suppressFresh = ref(false)
 const removedGroups = ref([])
 const removedOpen = ref([])
-const unmatchedItems = ref([])
-const unmatchedTotal = ref(0)
-const unmatchedPages = ref(1)
-const unmatchedPage = ref(1)
-const unmatchedOpen = ref([])
 let marked = false
 
 const currentRows = computed(() => (viewMode.value === 'orders' ? orders.value : rows.value))
@@ -372,7 +345,7 @@ function exampleText(example) {
 async function loadLines() {
   const params = {
     search: listSearch.value.trim(),
-    status: status.value,
+    bucket: bucket.value,
     changed: changedOnly.value ? '1' : '',
     changed_after: highlightAfter.value,
     page: page.value,
@@ -388,7 +361,7 @@ async function loadLines() {
 async function loadOrders() {
   const params = {
     search: listSearch.value.trim(),
-    status: status.value,
+    bucket: bucket.value,
     changed_after: highlightAfter.value,
     page: page.value,
     page_size: pageSize,
@@ -409,30 +382,12 @@ async function loadRemoved() {
   }
 }
 
-async function loadUnmatched() {
-  try {
-    const res = await arrivalUnmatchedApi({ page: unmatchedPage.value, page_size: 100 })
-    unmatchedItems.value = res.data.items || []
-    unmatchedTotal.value = res.data.pagination?.count || unmatchedItems.value.length
-    unmatchedPages.value = res.data.pagination?.total_pages || 1
-  } catch {
-    unmatchedItems.value = []
-    unmatchedTotal.value = 0
-    unmatchedPages.value = 1
-  }
-}
-
-function onUnmatchedPage(next) {
-  unmatchedPage.value = next
-  loadUnmatched()
-}
-
 async function load() {
   loading.value = true
   try {
     if (viewMode.value === 'orders') await loadOrders()
     else await loadLines()
-    await Promise.all([loadRemoved(), loadUnmatched()])
+    await loadRemoved()
   } catch (e) {
     ElMessage.error(e?.message || t('common.error'))
   } finally {

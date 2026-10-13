@@ -7,9 +7,10 @@ from django.core.files.storage import default_storage
 from django.db import transaction
 from django.db.models import Count, Exists, F, IntegerField, OuterRef, Prefetch, Q, Value
 from django.db.models.functions import Coalesce, TruncDate
-from django.http import Http404
+from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from pathlib import Path
 from rest_framework import viewsets
 from rest_framework.decorators import action
 from rest_framework.parsers import FormParser, MultiPartParser
@@ -26,6 +27,7 @@ from apps.common.gotenberg_convert import is_convertible_filename
 from apps.common.oss_storage import scheduleStorageDeletesAfterCommit
 from apps.common.permissions import (
     IsNotCustomerRole,
+    IsProductionOrAdmin,
     RequirePermission,
     canDeleteAttachment,
     canRollback,
@@ -69,6 +71,7 @@ from apps.orders.models import (
     Order,
     OrderDeliveryChange,
     OrderMilestone,
+    OrderProductionReport,
     OrderStageTransition,
     StageAttachment,
     StageComment,
@@ -91,6 +94,8 @@ from apps.orders.serializers import (
     OrderListSerializer,
     OrderMilestoneSerializer,
     OrderMilestoneWriteSerializer,
+    OrderProductionReportSerializer,
+    OrderProductionReportWriteSerializer,
     OrderScheduleQuerySerializer,
     OrderScheduleSerializer,
     OrderSerializer,
@@ -1269,3 +1274,128 @@ class OrderMilestoneDetailView(APIView):
         )
         milestone.delete()
         return ok({}, message="已删除", request=request)
+
+
+PRODUCTION_DEFECT_TEMPLATE_NAME = "RYSEN_不良改善报告.docx"
+PRODUCTION_DEFECT_TEMPLATE_PATH = (
+    Path(__file__).resolve().parent / "assets" / PRODUCTION_DEFECT_TEMPLATE_NAME
+)
+PRODUCTION_REPORT_AUDIT_FIELDS = ("work_date", "completed_qty", "defect_qty", "remark")
+
+
+class OrderProductionReportListCreateView(APIView):
+    """生产报工列表可读（内部员工）；新增仅生产或管理员。"""
+
+    def get_permissions(self):
+        if self.request.method == "POST":
+            return [IsAuthenticated(), IsProductionOrAdmin()]
+        return [IsAuthenticated(), IsNotCustomerRole()]
+
+    def get(self, request, order_id):
+        order = getOrderForUser(request.user, order_id)
+        qs = order.production_reports.select_related("created_by").all()
+        return ok(OrderProductionReportSerializer(qs, many=True).data, request=request)
+
+    @transaction.atomic
+    def post(self, request, order_id):
+        order = getOrderForUser(request.user, order_id)
+        serializer = OrderProductionReportWriteSerializer(data=request.data)
+        if not serializer.is_valid():
+            return fail("VALIDATION_ERROR", "校验失败", errors=serializer.errors, request=request)
+        data = serializer.validated_data
+        if "work_date" not in data:
+            return fail(
+                "VALIDATION_ERROR",
+                "校验失败",
+                errors={"work_date": "必填"},
+                request=request,
+            )
+        report = OrderProductionReport.objects.create(
+            order=order,
+            created_by=request.user,
+            work_date=data["work_date"],
+            completed_qty=data.get("completed_qty", 0),
+            defect_qty=data.get("defect_qty", 0),
+            remark=data.get("remark", ""),
+        )
+        report = OrderProductionReport.objects.select_related("created_by").get(pk=report.pk)
+        return ok(
+            OrderProductionReportSerializer(report).data,
+            message="已创建",
+            request=request,
+            status=201,
+        )
+
+
+class OrderProductionReportDetailView(APIView):
+    permission_classes = [IsAuthenticated, IsProductionOrAdmin]
+
+    def get_report(self, user, order_id, report_id):
+        order = getOrderForUser(user, order_id)
+        report = get_object_or_404(OrderProductionReport, pk=report_id)
+        if report.order_id != order.id:
+            raise Http404
+        return report
+
+    @transaction.atomic
+    def patch(self, request, order_id, report_id):
+        report = self.get_report(request.user, order_id, report_id)
+        serializer = OrderProductionReportWriteSerializer(
+            data=request.data, instance=report, partial=True
+        )
+        if not serializer.is_valid():
+            return fail("VALIDATION_ERROR", "校验失败", errors=serializer.errors, request=request)
+        data = serializer.validated_data
+        before = snapshot(report, PRODUCTION_REPORT_AUDIT_FIELDS)
+        for field in ("work_date", "completed_qty", "defect_qty", "remark"):
+            if field in data:
+                setattr(report, field, data[field])
+        report.save()
+        recordAuditChanges(
+            request,
+            report,
+            before,
+            snapshot(report, PRODUCTION_REPORT_AUDIT_FIELDS),
+            target_label=str(report.work_date),
+            order=report.order,
+        )
+        report = OrderProductionReport.objects.select_related("created_by").get(pk=report.pk)
+        return ok(OrderProductionReportSerializer(report).data, message="已更新", request=request)
+
+    @transaction.atomic
+    def delete(self, request, order_id, report_id):
+        report = self.get_report(request.user, order_id, report_id)
+        recordAuditChanges(
+            request,
+            report,
+            snapshot(report, PRODUCTION_REPORT_AUDIT_FIELDS),
+            {},
+            action=AuditLog.Action.DELETE,
+            target_label=str(report.work_date),
+            order=report.order,
+        )
+        report.delete()
+        return ok({}, message="已删除", request=request)
+
+
+class ProductionDefectReportTemplateView(APIView):
+    """不良改善报告 Word 模板原样下载。仅生产或管理员。"""
+
+    permission_classes = [IsAuthenticated, IsProductionOrAdmin]
+
+    def get(self, request):
+        if not PRODUCTION_DEFECT_TEMPLATE_PATH.is_file():
+            return fail(
+                "PRODUCTION_TEMPLATE_MISSING",
+                "不良报告模板不存在",
+                request=request,
+                status=404,
+            )
+        handle = open(PRODUCTION_DEFECT_TEMPLATE_PATH, "rb")
+        response = FileResponse(
+            handle,
+            as_attachment=True,
+            filename=PRODUCTION_DEFECT_TEMPLATE_NAME,
+            content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        )
+        return response

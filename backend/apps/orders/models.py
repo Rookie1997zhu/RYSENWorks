@@ -323,3 +323,29 @@ class OrderMilestone(models.Model):
 
     def __str__(self):
         return f"{self.order_id}:{self.kind}:{self.date}"
+
+
+class OrderProductionReport(models.Model):
+    """生产阶段每日报工。同一天允许多行。"""
+
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="production_reports")
+    work_date = models.DateField()
+    completed_qty = models.PositiveIntegerField(default=0)
+    defect_qty = models.PositiveIntegerField(default=0)
+    remark = models.TextField(blank=True, default="")
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="created_production_reports",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-work_date", "-id"]
+        indexes = [
+            models.Index(fields=["order", "work_date"], name="order_prod_report_order_date"),
+        ]
+
+    def __str__(self):
+        return f"{self.order_id}:{self.work_date}:{self.completed_qty}"

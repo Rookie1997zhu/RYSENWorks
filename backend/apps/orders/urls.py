@@ -6,7 +6,10 @@ from apps.orders.views import (
     OrderCommentListCreateView,
     OrderMilestoneDetailView,
     OrderMilestoneListCreateView,
+    OrderProductionReportDetailView,
+    OrderProductionReportListCreateView,
     OrderViewSet,
+    ProductionDefectReportTemplateView,
     StageAttachmentDetailView,
     StageAttachmentListCreateView,
     StageAttachmentReviewView,
@@ -24,6 +27,11 @@ router = DefaultRouter()
 router.register("orders", OrderViewSet, basename="order")
 
 urlpatterns = [
+    path(
+        "orders/production-defect-report-template/",
+        ProductionDefectReportTemplateView.as_view(),
+        name="production_defect_report_template",
+    ),
     path("", include(router.urls)),
     path(
         "orders/<int:order_id>/comments/",
@@ -39,6 +47,16 @@ urlpatterns = [
         "orders/<int:order_id>/milestones/<int:milestone_id>/",
         OrderMilestoneDetailView.as_view(),
         name="order_milestone_detail",
+    ),
+    path(
+        "orders/<int:order_id>/production-reports/",
+        OrderProductionReportListCreateView.as_view(),
+        name="order_production_reports",
+    ),
+    path(
+        "orders/<int:order_id>/production-reports/<int:report_id>/",
+        OrderProductionReportDetailView.as_view(),
+        name="order_production_report_detail",
     ),
     path(
         "orders/<int:order_id>/comments/<int:comment_id>/translate/",

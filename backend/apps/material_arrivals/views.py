@@ -40,6 +40,56 @@ ARRIVAL_ORDERING_FIELDS = {
 }
 
 
+def linkedOrderIdQuery():
+    return (
+        Order.objects.annotate(_norm=systemOrderNorm())
+        .filter(_norm=OuterRef("norm_no"))
+        .values("id")[:1]
+    )
+
+
+def groupArrivalOrders(base, *, highlight_after=None):
+    """按原始客户订单编号汇总。关联用标准化订单号，完成情况按该组全部行计算。"""
+    annotations = {
+        "total": Count("id"),
+        "complete": Count("id", filter=Q(status=ArrivalRow.Status.COMPLETE)),
+        "partial": Count("id", filter=Q(status=ArrivalRow.Status.PARTIAL)),
+        "pending": Count("id", filter=Q(status=ArrivalRow.Status.PENDING)),
+        "latest_plan_date": Max("plan_date"),
+        "order_id": Subquery(linkedOrderIdQuery()),
+    }
+    if highlight_after is not None:
+        annotations["changed"] = Count("id", filter=Q(changed_import_id__gt=highlight_after))
+    return (
+        base.annotate(norm_no=arrivalOrderNorm())
+        .values("customer_order_no", "norm_no")
+        .annotate(**annotations)
+    )
+
+
+def filterOrderBucket(grouped, bucket):
+    """三类互斥。已完成和未完成只含已关联订单；空订单号不进入任何一类。"""
+    if bucket == "complete":
+        return grouped.filter(order_id__isnull=False, partial=0, pending=0)
+    if bucket == "open":
+        return grouped.filter(order_id__isnull=False).filter(Q(partial__gt=0) | Q(pending__gt=0))
+    if bucket == "unlinked":
+        return grouped.filter(order_id__isnull=True).exclude(norm_no="")
+    return grouped
+
+
+def filterOrderStatus(grouped, status):
+    if status == "open":
+        return grouped.filter(Q(partial__gt=0) | Q(pending__gt=0))
+    if status == "complete":
+        return grouped.filter(partial=0, pending=0)
+    if status == "partial":
+        return grouped.filter(partial__gt=0)
+    if status == "pending":
+        return grouped.filter(pending__gt=0)
+    return grouped
+
+
 def applyArrivalOrdering(queryset, ordering_param: str, *, allow_prices: bool):
     """白名单排序。非法字段、以及无权看价时的价格列，都回到表格行号。"""
     raw = (ordering_param or "").strip()
@@ -62,6 +112,12 @@ class ArrivalQuerySerializer(serializers.Serializer):
         required=False,
         allow_blank=True,
         choices=["", "complete", "partial", "pending", "open"],
+        default="",
+    )
+    bucket = serializers.ChoiceField(
+        required=False,
+        allow_blank=True,
+        choices=["", "complete", "open", "unlinked"],
         default="",
     )
     ordering = serializers.CharField(required=False, allow_blank=True, default="")
@@ -174,11 +230,16 @@ class ArrivalListView(APIView):
             qs = qs.annotate(_order_norm=arrivalOrderNorm()).filter(
                 _order_norm=normalizeOrderNo(params["order_no"])
             )
-        status = params["status"]
-        if status == "open":
-            qs = qs.filter(status__in=[ArrivalRow.Status.PARTIAL, ArrivalRow.Status.PENDING])
-        elif status:
-            qs = qs.filter(status=status)
+        bucket = params.get("bucket") or ""
+        if bucket:
+            grouped = filterOrderBucket(groupArrivalOrders(ArrivalRow.objects.all()), bucket)
+            qs = qs.filter(customer_order_no__in=grouped.values("customer_order_no"))
+        else:
+            status = params["status"]
+            if status == "open":
+                qs = qs.filter(status__in=[ArrivalRow.Status.PARTIAL, ArrivalRow.Status.PENDING])
+            elif status:
+                qs = qs.filter(status=status)
         seen_id = _seen_import_id(request.user)
         highlight_after = params.get("changed_after")
         if highlight_after is None:
@@ -222,33 +283,12 @@ class ArrivalOrderSummaryView(APIView):
         highlight_after = params.get("changed_after")
         if highlight_after is None:
             highlight_after = seen_id or 0
-        order_id_query = (
-            Order.objects.annotate(_norm=systemOrderNorm())
-            .filter(_norm=OuterRef("norm_no"))
-            .values("id")[:1]
-        )
-        grouped = (
-            base.annotate(norm_no=arrivalOrderNorm())
-            .values("customer_order_no", "norm_no")
-            .annotate(
-                total=Count("id"),
-                complete=Count("id", filter=Q(status=ArrivalRow.Status.COMPLETE)),
-                partial=Count("id", filter=Q(status=ArrivalRow.Status.PARTIAL)),
-                pending=Count("id", filter=Q(status=ArrivalRow.Status.PENDING)),
-                changed=Count("id", filter=Q(changed_import_id__gt=highlight_after)),
-                latest_plan_date=Max("plan_date"),
-                order_id=Subquery(order_id_query),
-            )
-        )
-        status = params["status"]
-        if status == "open":
-            grouped = grouped.filter(Q(partial__gt=0) | Q(pending__gt=0))
-        elif status == "complete":
-            grouped = grouped.filter(partial=0, pending=0)
-        elif status == "partial":
-            grouped = grouped.filter(partial__gt=0)
-        elif status == "pending":
-            grouped = grouped.filter(pending__gt=0)
+        grouped = groupArrivalOrders(base, highlight_after=highlight_after)
+        bucket = params.get("bucket") or ""
+        if bucket:
+            grouped = filterOrderBucket(grouped, bucket)
+        else:
+            grouped = filterOrderStatus(grouped, params["status"])
         ordering = (params["ordering"] or "").strip()
         if ordering in ("customer_order_no", "-customer_order_no"):
             grouped = grouped.order_by(ordering)

@@ -16,6 +16,7 @@ from apps.orders.models import (
     Order,
     OrderDeliveryChange,
     OrderMilestone,
+    OrderProductionReport,
     OrderStageTransition,
     StageAttachment,
     StageComment,
@@ -580,6 +581,65 @@ class OrderMilestoneWriteSerializer(serializers.Serializer):
             title = (getattr(self.instance, "title", "") or "") if self.instance else ""
         if kind == OrderMilestone.Kind.OTHER and not title:
             raise serializers.ValidationError({"title": "类型为其他时必须填写说明"})
+        return attrs
+
+
+def computeProductionDefectRate(completed_qty, defect_qty):
+    completed = int(completed_qty or 0)
+    defect = int(defect_qty or 0)
+    if completed <= 0:
+        return None
+    return round(defect / completed, 6)
+
+
+class OrderProductionReportSerializer(serializers.ModelSerializer):
+    created_by_name = serializers.SerializerMethodField()
+    defect_rate = serializers.SerializerMethodField()
+
+    class Meta:
+        model = OrderProductionReport
+        fields = (
+            "id",
+            "order",
+            "work_date",
+            "completed_qty",
+            "defect_qty",
+            "defect_rate",
+            "remark",
+            "created_by",
+            "created_by_name",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = fields
+
+    def get_created_by_name(self, obj):
+        return user_display_name(obj.created_by)
+
+    def get_defect_rate(self, obj):
+        return computeProductionDefectRate(obj.completed_qty, obj.defect_qty)
+
+
+class OrderProductionReportWriteSerializer(serializers.Serializer):
+    work_date = serializers.DateField(required=False)
+    completed_qty = serializers.IntegerField(required=False, min_value=0)
+    defect_qty = serializers.IntegerField(required=False, min_value=0)
+    remark = serializers.CharField(required=False, allow_blank=True, max_length=2000)
+
+    def validate_remark(self, value):
+        return (value or "").strip()
+
+    def validate(self, attrs):
+        completed = attrs.get("completed_qty", getattr(self.instance, "completed_qty", None))
+        defect = attrs.get("defect_qty", getattr(self.instance, "defect_qty", None))
+        if completed is None:
+            completed = 0
+        if defect is None:
+            defect = 0
+        if defect > completed:
+            raise serializers.ValidationError({"defect_qty": "不良数量不能大于完成数量"})
+        if completed == 0 and defect > 0:
+            raise serializers.ValidationError({"defect_qty": "完成数量为 0 时不能有不良数量"})
         return attrs
 
 

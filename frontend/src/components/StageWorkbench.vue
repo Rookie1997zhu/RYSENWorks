@@ -21,6 +21,12 @@
       @changed="emit('changed')"
     />
 
+    <!-- 生产报工：仅生产阶段，客户不可见 -->
+    <ProductionReportPanel
+      v-if="stage === 'production' && !auth.isCustomer"
+      :order-id="orderId"
+    />
+
     <!-- 文件区：点击打开弹窗 -->
     <section v-if="canViewFiles" class="panel-inner files-entry-section">
       <button type="button" class="files-entry-btn" @click="filesDialogVisible = true">
@@ -202,6 +208,7 @@ import StageFileTree from '@/components/StageFileTree.vue'
 import ShipmentPanel from '@/components/ShipmentPanel.vue'
 import BomPanel from '@/components/BomPanel.vue'
 import ProformaInvoicePanel from '@/components/ProformaInvoicePanel.vue'
+import ProductionReportPanel from '@/components/ProductionReportPanel.vue'
 import { useAuthStore } from '@/stores/auth'
 import { formatDateTime } from '@/utils/formatDateTime'
 

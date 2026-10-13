@@ -102,6 +102,37 @@ export function orderMilestoneDeleteApi(orderId, milestoneId) {
   return http.delete(`/orders/${orderId}/milestones/${milestoneId}/`)
 }
 
+export function orderProductionReportListApi(orderId) {
+  return http.get(`/orders/${orderId}/production-reports/`)
+}
+
+export function orderProductionReportCreateApi(orderId, payload) {
+  return http.post(`/orders/${orderId}/production-reports/`, payload)
+}
+
+export function orderProductionReportUpdateApi(orderId, reportId, payload) {
+  return http.patch(`/orders/${orderId}/production-reports/${reportId}/`, payload)
+}
+
+export function orderProductionReportDeleteApi(orderId, reportId) {
+  return http.delete(`/orders/${orderId}/production-reports/${reportId}/`)
+}
+
+export async function productionDefectReportTemplateApi() {
+  try {
+    const data = await http.get('/orders/production-defect-report-template/', {
+      responseType: 'blob',
+    })
+    if (data instanceof Blob && (data.type || '').includes('json')) {
+      throw JSON.parse(await data.text())
+    }
+    return data
+  } catch (error) {
+    await parseBlobError(error)
+    throw error
+  }
+}
+
 export function orderImageContentApi(id, imageHtml) {
   return http.patch(`/orders/${id}/image-content/`, { image_html: imageHtml })
 }

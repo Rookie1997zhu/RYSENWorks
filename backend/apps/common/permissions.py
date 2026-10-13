@@ -56,6 +56,20 @@ class IsNotCustomerRole(BasePermission):
         return bool(request.user and request.user.is_authenticated and not isCustomerRole(request.user))
 
 
+class IsProductionOrAdmin(BasePermission):
+    """生产报工写入与不良报告模板下载：仅生产角色或管理员。"""
+
+    message = "无权限"
+
+    def has_permission(self, request, view):
+        user = request.user
+        return bool(
+            user
+            and user.is_authenticated
+            and getattr(user, "role", None) in ("admin", "production")
+        )
+
+
 class CanOperateInventory(BasePermission):
     """Kept for call sites that have not migrated; prefers inventory.edit when available."""
 
