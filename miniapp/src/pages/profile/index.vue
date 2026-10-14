@@ -50,8 +50,15 @@
       </view>
     </view>
 
-    <view v-if="showApprovals" class="card">
-      <view class="row clickable" @click="onApprovals">
+    <view class="card">
+      <view class="row clickable" @click="onNotifications">
+        <text class="label">{{ t('nav.notifications') }}</text>
+        <view class="entry-side">
+          <text v-if="notifyUnreadCount > 0" class="badge">{{ notifyUnreadLabel }}</text>
+          <text class="value link">></text>
+        </view>
+      </view>
+      <view v-if="showApprovals" class="row clickable" @click="onApprovals">
         <text class="label">{{ t('approval.title') }}</text>
         <text class="value link">></text>
       </view>
@@ -74,12 +81,12 @@
 import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { useI18n } from 'vue-i18n'
-import { meApi, meAvatarDeleteApi, meAvatarUploadApi, wechatSubscribeTemplatesApi } from '../../api/index.js'
+import { meApi, meAvatarDeleteApi, meAvatarUploadApi, notificationUnreadCountApi, wechatSubscribeTemplatesApi } from '../../api/index.js'
 import { setNavTitle, syncTabBarLocale, toggleLocale } from '../../i18n/index.js'
 import { clearAuth, getUser, isLoggedIn, setAuth } from '../../stores/auth.js'
 import { isCustomer } from '../../utils/permissions.js'
 import { requestSubscribe } from '../../utils/subscribe.js'
-import { refreshApprovalTabBadge } from '../../utils/tabBar.js'
+import { notifyUnreadCount, refreshApprovalTabBadge, syncNotifyTabBadge } from '../../utils/tabBar.js'
 
 const { t, locale } = useI18n()
 const user = ref(getUser())
@@ -139,6 +146,25 @@ const roleLabel = computed(() => {
 })
 
 const showApprovals = computed(() => user.value && !isCustomer(user.value))
+
+const notifyUnreadLabel = computed(() => {
+  const count = Number(notifyUnreadCount.value) || 0
+  if (count <= 0) return ''
+  return count > 99 ? '99+' : String(count)
+})
+
+function onNotifications() {
+  uni.navigateTo({ url: '/pages/notifications/index' })
+}
+
+async function loadNotifyUnread() {
+  try {
+    const res = await notificationUnreadCountApi()
+    syncNotifyTabBadge(res.data?.unread || 0)
+  } catch {
+    syncNotifyTabBadge(0)
+  }
+}
 
 function onApprovals() {
   uni.navigateTo({ url: '/pages/approvals/index' })
@@ -211,6 +237,7 @@ async function reload() {
     user.value = getUser()
   }
   await loadSubscribeTemplates()
+  await loadNotifyUnread()
 }
 
 onShow(() => {
@@ -299,6 +326,22 @@ onShow(() => {
   padding-bottom: 12rpx;
   font-size: 24rpx;
   color: #889;
+}
+.entry-side {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+.badge {
+  min-width: 36rpx;
+  padding: 0 10rpx;
+  height: 36rpx;
+  line-height: 36rpx;
+  text-align: center;
+  background: #c45c4a;
+  color: #fff;
+  border-radius: 18rpx;
+  font-size: 22rpx;
 }
 .row {
   display: flex;

@@ -74,7 +74,14 @@
             <text>{{ customerName(item) }}</text>
             <text>{{ item.delivery_date || t('orders.noDelivery') }}</text>
           </view>
-          <text class="stage">{{ stageLabel(item.current_stage) }}</text>
+          <view class="stage-row">
+            <text class="stage">{{ stageLabel(item.current_stage) }}</text>
+            <text
+              v-if="arrivalBadge(item)"
+              class="arrival-badge"
+              :class="arrivalBadge(item).kind"
+            >{{ arrivalBadgeText(item) }}</text>
+          </view>
         </view>
       </view>
     </view>
@@ -88,13 +95,13 @@
 import { computed, ref, watch } from 'vue'
 import { onPullDownRefresh, onReachBottom, onShow } from '@dcloudio/uni-app'
 import { useI18n } from 'vue-i18n'
-import { notificationUnreadCountApi, orderListApi } from '../../api/index.js'
+import { arrivalOrderStatusApi, notificationUnreadCountApi, orderListApi } from '../../api/index.js'
 import SkeletonList from '../../components/SkeletonList.vue'
 import { setNavTitle, syncTabBarLocale, toggleLocale } from '../../i18n/index.js'
 import { getUser, isLoggedIn } from '../../stores/auth.js'
 import { syncNotifyTabBadge } from '../../utils/tabBar.js'
 import { maybeAutoSubscribeOnOrders } from '../../utils/subscribe.js'
-import { canManageOrders } from '../../utils/permissions.js'
+import { canManageOrders, isCustomer } from '../../utils/permissions.js'
 
 const CACHE_KEY = 'cache:orders:page1'
 const CACHE_TTL_MS = 5 * 60 * 1000
@@ -110,6 +117,7 @@ const loadingMore = ref(false)
 const page = ref(1)
 const totalPages = ref(1)
 const coverFailedIds = ref({})
+const arrivalStatusMap = ref({})
 let searchTimer = null
 
 const userLabel = computed(() => {
@@ -136,6 +144,38 @@ function unreadLabel(count) {
   const n = Number(count) || 0
   if (n <= 0) return ''
   return n > 99 ? '99+' : String(n)
+}
+
+function arrivalBadge(item) {
+  const status = arrivalStatusMap.value[item.order_no]
+  if (!status) return null
+  const missing = Number(status.partial || 0) + Number(status.pending || 0)
+  if (missing === 0) return { kind: 'ready', count: 0 }
+  return { kind: 'short', count: missing }
+}
+
+function arrivalBadgeText(item) {
+  const badge = arrivalBadge(item)
+  if (!badge) return ''
+  if (badge.kind === 'ready') return t('arrival.ready')
+  return t('arrival.short', { count: badge.count })
+}
+
+async function loadArrivalStatus(items, reset) {
+  if (isCustomer(getUser())) {
+    arrivalStatusMap.value = {}
+    return
+  }
+  const nos = [...new Set(items.map((row) => row.order_no).filter(Boolean))]
+  if (reset) arrivalStatusMap.value = {}
+  if (!nos.length) return
+  try {
+    const res = await arrivalOrderStatusApi(nos.slice(0, 100).join(','))
+    const next = res.data?.items || {}
+    arrivalStatusMap.value = reset ? next : { ...arrivalStatusMap.value, ...next }
+  } catch {
+    /* 来料状态失败时不打断订单列表 */
+  }
 }
 
 function onCoverError(id) {
@@ -233,6 +273,7 @@ async function fetchPage(pageNum, append) {
   if (pageNum === 1 && !append) {
     writeCache(rows)
   }
+  await loadArrivalStatus(rows, !append)
 }
 
 async function reload(reset = true) {
@@ -435,14 +476,33 @@ onReachBottom(() => {
   font-size: 24rpx;
   color: #7a8a94;
 }
+.stage-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8rpx;
+  margin-top: 12rpx;
+}
 .stage {
   display: inline-block;
-  margin-top: 12rpx;
   font-size: 24rpx;
   color: #2a6f7a;
   background: #e8f3f5;
   padding: 6rpx 16rpx;
   border-radius: 8rpx;
+}
+.arrival-badge {
+  display: inline-block;
+  font-size: 24rpx;
+  padding: 6rpx 16rpx;
+  border-radius: 8rpx;
+}
+.arrival-badge.ready {
+  color: #1a7a45;
+  background: #e5f6ec;
+}
+.arrival-badge.short {
+  color: #a15c07;
+  background: #fff3e0;
 }
 .empty,
 .footer {

@@ -1,22 +1,13 @@
+import { ref } from 'vue'
 import { approvalSummaryApi } from '../api/index.js'
 import { getUser } from '../stores/auth.js'
 
 const APPROVAL_TAB_INDEX = 4
 
+export const notifyUnreadCount = ref(0)
+
 export function syncNotifyTabBadge(count) {
-  const n = Number(count) || 0
-  try {
-    if (n > 0) {
-      uni.setTabBarBadge({
-        index: 3,
-        text: n > 99 ? '99+' : String(n),
-      })
-    } else {
-      uni.removeTabBarBadge({ index: 3 })
-    }
-  } catch (_) {
-    /* ignore */
-  }
+  notifyUnreadCount.value = Number(count) || 0
 }
 
 function setApprovalBadge(count) {

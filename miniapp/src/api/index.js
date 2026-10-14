@@ -1,4 +1,4 @@
-import { request, uploadFile } from './http.js'
+import { downloadAuthFile, request, uploadFile } from './http.js'
 
 export function wechatLoginApi(code) {
   return request({ url: '/auth/wechat/login/', method: 'POST', data: { code }, auth: false })
@@ -346,6 +346,85 @@ export function approvalTranslationApi(id, targetLang) {
     method: 'POST',
     data: { target_lang: targetLang },
   })
+}
+
+export function arrivalListApi(params = {}) {
+  return request({ url: '/material-arrivals/', method: 'GET', data: params })
+}
+
+export function arrivalOrdersApi(params = {}) {
+  return request({ url: '/material-arrivals/orders/', method: 'GET', data: params })
+}
+
+export function arrivalOrderStatusApi(orderNos) {
+  return request({
+    url: '/material-arrivals/order-status/',
+    method: 'GET',
+    data: { order_nos: orderNos },
+  })
+}
+
+export function arrivalRemovedApi(params = {}) {
+  return request({ url: '/material-arrivals/removed/', method: 'GET', data: params })
+}
+
+export function arrivalUnreadApi() {
+  return request({ url: '/material-arrivals/unread/', method: 'GET' })
+}
+
+export function arrivalReadApi() {
+  return request({ url: '/material-arrivals/read/', method: 'POST', data: {} })
+}
+
+export function arrivalHistoryApi() {
+  return request({ url: '/material-arrivals/imports/', method: 'GET' })
+}
+
+export function arrivalPreviewApi(filePath) {
+  return uploadFile({
+    url: '/material-arrivals/imports/preview/',
+    filePath,
+    name: 'file',
+  })
+}
+
+export function arrivalCommitApi(previewToken) {
+  return request({
+    url: '/material-arrivals/imports/',
+    method: 'POST',
+    data: { preview_token: previewToken },
+  })
+}
+
+export function orderProductionReportListApi(orderId) {
+  return request({ url: `/orders/${orderId}/production-reports/`, method: 'GET' })
+}
+
+export function orderProductionReportCreateApi(orderId, payload) {
+  return request({
+    url: `/orders/${orderId}/production-reports/`,
+    method: 'POST',
+    data: payload,
+  })
+}
+
+export function orderProductionReportUpdateApi(orderId, reportId, payload) {
+  return request({
+    url: `/orders/${orderId}/production-reports/${reportId}/`,
+    method: 'PATCH',
+    data: payload,
+  })
+}
+
+export function orderProductionReportDeleteApi(orderId, reportId) {
+  return request({
+    url: `/orders/${orderId}/production-reports/${reportId}/`,
+    method: 'DELETE',
+  })
+}
+
+export function productionDefectReportTemplateApi() {
+  return downloadAuthFile('/orders/production-defect-report-template/')
 }
 
 export function analyticsEventBatchCreateApi(payload) {

@@ -94,6 +94,13 @@
       "style": {
         "navigationBarTitleText": "我的"
       }
+    },
+    {
+      "path": "pages/arrivals/index",
+      "style": {
+        "navigationBarTitleText": "来料明细",
+        "enablePullDownRefresh": true
+      }
     }
   ],
   "globalStyle": {
@@ -127,10 +134,10 @@
         "selectedIconPath": "static/tab/inventory-active.png"
       },
       {
-        "pagePath": "pages/notifications/index",
-        "text": "通知",
-        "iconPath": "static/tab/notify.png",
-        "selectedIconPath": "static/tab/notify-active.png"
+        "pagePath": "pages/arrivals/index",
+        "text": "来料明细",
+        "iconPath": "static/tab/arrivals.png",
+        "selectedIconPath": "static/tab/arrivals-active.png"
       },
       {
         "pagePath": "pages/profile/index",

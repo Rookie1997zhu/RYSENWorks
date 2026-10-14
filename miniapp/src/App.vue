@@ -1,12 +1,16 @@
 <script>
+import { startArrivalUnreadPolling, stopArrivalUnreadPolling } from './utils/arrivalUnread.js'
 import { refreshApprovalTabBadge } from './utils/tabBar.js'
 
 export default {
   onLaunch() {},
   onShow() {
     refreshApprovalTabBadge()
+    startArrivalUnreadPolling()
   },
-  onHide() {},
+  onHide() {
+    stopArrivalUnreadPolling()
+  },
 }
 </script>
 

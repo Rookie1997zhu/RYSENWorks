@@ -24,6 +24,18 @@ const i18n = createI18n({
   },
 })
 
+// 小程序打包用的 vue-i18n 去掉了文案编译，{count} 会原样显示。这里在取出文案后补上替换。
+const translate = i18n.global.t.bind(i18n.global)
+i18n.global.t = (key, arg1, arg2) => {
+  const text = translate(key, arg1, arg2)
+  const params = arg1 && typeof arg1 === 'object' && !Array.isArray(arg1) ? arg1 : null
+  if (typeof text !== 'string' || !params) return text
+  return text.replace(/\{(\w+)\}/g, (token, name) => {
+    if (!Object.prototype.hasOwnProperty.call(params, name) || params[name] == null) return token
+    return String(params[name])
+  })
+}
+
 const TAB_BAR_ITEMS = [
   {
     index: 0,
@@ -45,9 +57,9 @@ const TAB_BAR_ITEMS = [
   },
   {
     index: 3,
-    textKey: 'tabBar.notifications',
-    iconPath: 'static/tab/notify.png',
-    selectedIconPath: 'static/tab/notify-active.png',
+    textKey: 'tabBar.arrivals',
+    iconPath: 'static/tab/arrivals.png',
+    selectedIconPath: 'static/tab/arrivals-active.png',
   },
   {
     index: 4,

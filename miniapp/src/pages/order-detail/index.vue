@@ -63,6 +63,8 @@
       </view>
     </view>
 
+    <OrderArrivalBlock v-if="order && !isCustomerUser" :order-no="order.order_no" />
+
     <view
       v-if="order && showBomEntry"
       class="bom-entry"
@@ -135,6 +137,11 @@
           <text v-if="attachmentCount(stage) > 0" class="stage-count">{{ attachmentCount(stage) }}</text>
         </view>
       </view>
+
+      <ProductionReportPanel
+        v-if="selectedStage === 'production' && !isCustomerUser"
+        :order-id="order.id"
+      />
 
       <scroll-view scroll-x class="breadcrumb" enable-flex>
         <text
@@ -338,6 +345,8 @@ import {
   REVIEW_REQUIRED_STAGES,
   viewableStages,
 } from '../../utils/permissions.js'
+import OrderArrivalBlock from '../../components/OrderArrivalBlock.vue'
+import ProductionReportPanel from '../../components/ProductionReportPanel.vue'
 import { normalizeRichHtml, extractImageSrcs, STAGE_PROGRESS_KEYS, stripHtml } from '../../utils/richHtml.js'
 
 const { t, locale } = useI18n()
@@ -371,6 +380,7 @@ const movePanelVisible = ref(false)
 const moveTargetAttachment = ref(null)
 
 const userRole = computed(() => currentUser.value?.role || '')
+const isCustomerUser = computed(() => isCustomer(currentUser.value))
 const canEditOrder = computed(() => can(currentUser.value, 'order.edit'))
 const canDeleteOrder = computed(() => can(currentUser.value, 'order.delete'))
 

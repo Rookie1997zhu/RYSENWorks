@@ -150,4 +150,41 @@ export function uploadFile({ url, filePath, name = 'file', formData = {}, auth =
   })
 }
 
-export default { request, uploadFile }
+/**
+ * 带登录头下载文件，返回临时路径。用于固定模板，不接收用户路径。
+ */
+export function downloadAuthFile(url) {
+  const headers = { ...CLIENT_HEADER }
+  const token = getAccessToken()
+  if (token) {
+    headers.Authorization = `Bearer ${token}`
+  }
+  return new Promise((resolve, reject) => {
+    uni.downloadFile({
+      url: buildUrl(url),
+      header: headers,
+      timeout: 60000,
+      success(res) {
+        if (res.statusCode === 401) {
+          clearAuth()
+          uni.reLaunch({ url: '/pages/login/index' })
+          reject({ code: 'AUTH_UNAUTHORIZED', message: t('common.unauthorized') })
+          return
+        }
+        if (res.statusCode >= 200 && res.statusCode < 300 && res.tempFilePath) {
+          resolve(res.tempFilePath)
+          return
+        }
+        reject({
+          code: res.statusCode === 403 ? 'AUTH_FORBIDDEN' : 'REQUEST_FAILED',
+          message: t('common.downloadFailed'),
+        })
+      },
+      fail(err) {
+        reject({ code: 'NETWORK_ERROR', message: err.errMsg || t('common.networkError') })
+      },
+    })
+  })
+}
+
+export default { request, uploadFile, downloadAuthFile }
