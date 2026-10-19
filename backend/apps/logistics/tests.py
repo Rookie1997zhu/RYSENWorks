@@ -367,3 +367,165 @@ class ConsigneeAutofillTests(TestCase):
         self.assertEqual(ci["A10"].value, "Guk Se Young (국세영팀장님)")
         self.assertIn("TEL", str(ci["A11"].value or ""))
         self.assertIn("5788", str(ci["A11"].value or ""))
+
+
+def _pngBytes():
+    from io import BytesIO
+    from PIL import Image
+
+    buf = BytesIO()
+    Image.new("RGB", (40, 20), (30, 90, 200)).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _savePhoto(shipment, name):
+    from django.core.files.base import ContentFile
+    from apps.logistics.models import ShipmentPhoto
+
+    photo = ShipmentPhoto(shipment=shipment, width=40, height=20)
+    photo.file.save(name, ContentFile(_pngBytes()), save=True)
+    return photo
+
+
+class ShipmentPhotoTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_user(
+            username="photo_admin", password="pass12345", role="admin"
+        )
+        self.customer_user = User.objects.create_user(
+            username="photo_cust", password="pass12345", role="customer"
+        )
+        self.customer = Customer.objects.create(name="Photo Cust")
+        self.product = Product.objects.create(code="PH1", name="PhotoProd")
+        self.order = Order.objects.create(
+            order_no="RY-PHOTO-001",
+            name="Photo Order",
+            customer=self.customer,
+            product=self.product,
+            quantity=2,
+            delivery_date=timezone.localdate(),
+            created_by=self.admin,
+            current_stage=Order.Stage.SHIPPING,
+        )
+        self.client = APIClient()
+
+    def _shipment(self, mode="air"):
+        return Shipment.objects.create(
+            order=self.order,
+            transport_mode=mode,
+            payment_type="collect",
+            consignee_name="Photo Cust",
+            created_by=self.admin,
+        )
+
+    def test_admin_can_upload_customer_cannot(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        shipment = self._shipment()
+        uploaded = SimpleUploadedFile("pack.png", _pngBytes(), content_type="image/png")
+        self.client.force_authenticate(self.customer_user)
+        denied = self.client.post(
+            f"/api/logistics/shipments/{shipment.id}/photos/",
+            {"file": uploaded},
+            format="multipart",
+        )
+        self.assertEqual(denied.status_code, 403)
+
+        uploaded = SimpleUploadedFile("pack.png", _pngBytes(), content_type="image/png")
+        self.client.force_authenticate(self.admin)
+        allowed = self.client.post(
+            f"/api/logistics/shipments/{shipment.id}/photos/",
+            {"file": uploaded},
+            format="multipart",
+        )
+        self.assertEqual(allowed.status_code, 201, allowed.content)
+        self.assertTrue(allowed.json()["data"]["id"])
+        self.assertTrue(allowed.json()["data"]["url"])
+
+    def test_cannot_attach_another_shipments_photo(self):
+        first = self._shipment()
+        second = self._shipment()
+        photo = _savePhoto(first, "other.png")
+        self.client.force_authenticate(self.admin)
+        resp = self.client.patch(
+            f"/api/logistics/shipments/{second.id}/",
+            {"pre_pack_photo": photo.id, "items": []},
+            format="json",
+        )
+        self.assertEqual(resp.status_code, 400, resp.content)
+        self.assertEqual(resp.json()["code"], "VALIDATION_ERROR")
+
+    def test_air_picture_sheet_embeds_three_photos(self):
+        import openpyxl
+        from io import BytesIO
+        from apps.logistics.document_builder import renderShipmentWorkbooks
+        from apps.logistics.models import CompanyProfile
+
+        CompanyProfile.getSolo()
+        shipment = self._shipment("air")
+        ShipmentItem.objects.create(
+            shipment=shipment, line_no=1, description="PART", quantity=Decimal("1")
+        )
+        shipment.pre_pack_photo = _savePhoto(shipment, "pre.png")
+        shipment.small_pack_photo = _savePhoto(shipment, "small.png")
+        shipment.large_pack_photo = _savePhoto(shipment, "large.png")
+        shipment.save()
+        _name, content = renderShipmentWorkbooks(shipment)[0]
+        wb = openpyxl.load_workbook(BytesIO(content))
+        picture = wb["3 PICTURE(照片)"]
+        self.assertEqual(len(picture._images), 3)
+        self.assertTrue(str(picture["B2"].value or "").startswith("="))
+
+    def test_air_without_photos_leaves_picture_sheet_empty(self):
+        import openpyxl
+        from io import BytesIO
+        from apps.logistics.document_builder import renderShipmentWorkbooks
+        from apps.logistics.models import CompanyProfile
+
+        CompanyProfile.getSolo()
+        shipment = self._shipment("air")
+        ShipmentItem.objects.create(
+            shipment=shipment, line_no=1, description="PART", quantity=Decimal("1")
+        )
+        _name, content = renderShipmentWorkbooks(shipment)[0]
+        wb = openpyxl.load_workbook(BytesIO(content))
+        picture = wb["3 PICTURE(照片)"]
+        self.assertEqual(len(getattr(picture, "_images", []) or []), 0)
+
+    def test_sea_unit_picture_writes_use_and_photos(self):
+        import openpyxl
+        from io import BytesIO
+        from apps.logistics.document_builder import renderShipmentWorkbooks
+        from apps.logistics.models import CompanyProfile
+
+        CompanyProfile.getSolo()
+        shipment = self._shipment("sea")
+        first = ShipmentItem.objects.create(
+            shipment=shipment,
+            line_no=1,
+            description="BOX",
+            quantity=Decimal("1"),
+            product_use="lamp",
+        )
+        second = ShipmentItem.objects.create(
+            shipment=shipment,
+            line_no=2,
+            description="CABLE",
+            quantity=Decimal("2"),
+            product_use="wire",
+        )
+        first.product_photo = _savePhoto(shipment, "p1.png")
+        first.inbox_photo = _savePhoto(shipment, "i1.png")
+        first.save()
+        second.product_photo = _savePhoto(shipment, "p2.png")
+        second.inbox_photo = _savePhoto(shipment, "i2.png")
+        second.save()
+        shipment = Shipment.objects.prefetch_related("items").get(pk=shipment.id)
+        _name, content = renderShipmentWorkbooks(shipment)[0]
+        wb = openpyxl.load_workbook(BytesIO(content))
+        unit = wb["UNIT PICTURE"]
+        self.assertEqual(unit["E2"].value, "lamp")
+        self.assertEqual(unit["E3"].value, "wire")
+        self.assertEqual(unit.row_dimensions[2].height, 152)
+        self.assertEqual(unit.row_dimensions[3].height, 152)
+        self.assertEqual(len(unit._images), 4)

@@ -10,13 +10,13 @@ from decimal import Decimal
 from django.core.cache import cache
 from django.core.files.base import ContentFile
 from django.db import transaction
-from django.db.models import Sum
+from django.db.models import Count, Q, Sum
 from django.db.models.functions import Trim, Upper
 from django.utils import timezone
 
 from apps.audit.models import AuditLog
 from apps.audit.services import recordAudit
-from apps.material_arrivals.models import ArrivalImport, ArrivalReadState, ArrivalRow
+from apps.material_arrivals.models import ArrivalImport, ArrivalManualComplete, ArrivalReadState, ArrivalRow
 from apps.material_arrivals.parser import parse_workbook
 
 PREVIEW_TTL = 30 * 60
@@ -43,6 +43,82 @@ def arrivalOrderNorm():
 
 def systemOrderNorm():
     return Upper(Trim("order_no"))
+
+
+class ArrivalManualCompleteError(Exception):
+    def __init__(self, code, message, errors=None):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.errors = errors or {}
+
+
+def arrival_norm_stats(norm):
+    """按标准化订单号汇总全部来料行。没有行时返回 None。"""
+    if not norm:
+        return None
+    stats = (
+        ArrivalRow.objects.annotate(norm_no=arrivalOrderNorm())
+        .filter(norm_no=norm)
+        .aggregate(
+            total=Count("id"),
+            partial=Count("id", filter=Q(status=ArrivalRow.Status.PARTIAL)),
+            pending=Count("id", filter=Q(status=ArrivalRow.Status.PENDING)),
+        )
+    )
+    if not stats["total"]:
+        return None
+    return stats
+
+
+def order_norm_linked(norm) -> bool:
+    from apps.orders.models import Order
+
+    return Order.objects.annotate(_norm=systemOrderNorm()).filter(_norm=norm).exists()
+
+
+def confirm_manual_complete(customer_order_no, user) -> str:
+    """未关联且该订单号下每一行都已到齐时，记下人工确认。已确认则直接返回。"""
+    norm = normalizeOrderNo(customer_order_no)
+    stats = arrival_norm_stats(norm)
+    if stats is None:
+        raise ArrivalManualCompleteError("ARRIVAL_MANUAL_COMPLETE_NOT_FOUND", "来料表里没有这个订单号")
+    if order_norm_linked(norm):
+        raise ArrivalManualCompleteError("ARRIVAL_MANUAL_COMPLETE_LINKED", "这个订单号已经对上系统订单")
+    if stats["partial"] or stats["pending"]:
+        raise ArrivalManualCompleteError("ARRIVAL_MANUAL_COMPLETE_NOT_READY", "还有未到齐的来料，不能标为已完成")
+    actor = user if getattr(user, "is_authenticated", False) else None
+    ArrivalManualComplete.objects.get_or_create(norm_no=norm, defaults={"confirmed_by": actor})
+    return norm
+
+
+def prune_manual_completes():
+    """导入覆盖后，只保留仍然未关联且全部到齐的确认。"""
+    confirmed = list(ArrivalManualComplete.objects.values_list("norm_no", flat=True))
+    if not confirmed:
+        return
+    grouped = (
+        ArrivalRow.objects.annotate(norm_no=arrivalOrderNorm())
+        .filter(norm_no__in=confirmed)
+        .values("norm_no")
+        .annotate(
+            total=Count("id"),
+            partial=Count("id", filter=Q(status=ArrivalRow.Status.PARTIAL)),
+            pending=Count("id", filter=Q(status=ArrivalRow.Status.PENDING)),
+        )
+    )
+    ready = {row["norm_no"] for row in grouped if row["total"] and row["partial"] == 0 and row["pending"] == 0}
+    if ready:
+        from apps.orders.models import Order
+
+        linked = set(
+            Order.objects.annotate(_norm=systemOrderNorm()).filter(_norm__in=ready).values_list("_norm", flat=True)
+        )
+        ready -= linked
+    if not ready:
+        ArrivalManualComplete.objects.all().delete()
+        return
+    ArrivalManualComplete.objects.exclude(norm_no__in=ready).delete()
 
 
 def _norm(value):
@@ -308,6 +384,7 @@ def commit_preview(token: str, user, request) -> ArrivalImport:
                 batch = []
         if batch:
             ArrivalRow.objects.bulk_create(batch)
+        prune_manual_completes()
         recordAudit(
             request,
             target_type="arrival_import",

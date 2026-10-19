@@ -49,8 +49,31 @@ class FreightRateSerializer(serializers.ModelSerializer):
         return attrs
 
 
+def fileUrl(file_field, request):
+    if not file_field:
+        return ""
+    try:
+        url = file_field.url
+    except Exception:
+        return ""
+    if request is None:
+        return url
+    try:
+        return request.build_absolute_uri(url)
+    except Exception:
+        return url
+
+
+def photoFileUrl(photo, request):
+    if photo is None or not getattr(photo, "file", None):
+        return ""
+    return fileUrl(photo.file, request)
+
+
 class ShipmentItemSerializer(serializers.ModelSerializer):
     id = serializers.IntegerField(required=False, allow_null=True)
+    product_photo_url = serializers.SerializerMethodField()
+    inbox_photo_url = serializers.SerializerMethodField()
 
     class Meta:
         model = ShipmentItem
@@ -77,9 +100,21 @@ class ShipmentItemSerializer(serializers.ModelSerializer):
             "cbm_per_carton",
             "cbm",
             "hs_code",
+            "product_use",
+            "product_photo",
+            "product_photo_url",
+            "inbox_photo",
+            "inbox_photo_url",
             "unit_price",
             "amount",
         )
+        read_only_fields = ("product_photo_url", "inbox_photo_url")
+
+    def get_product_photo_url(self, obj):
+        return photoFileUrl(obj.product_photo, self.context.get("request"))
+
+    def get_inbox_photo_url(self, obj):
+        return photoFileUrl(obj.inbox_photo, self.context.get("request"))
 
     def validate(self, attrs):
         return deriveItemFields(attrs)
@@ -88,6 +123,9 @@ class ShipmentItemSerializer(serializers.ModelSerializer):
 class ShipmentSerializer(serializers.ModelSerializer):
     items = ShipmentItemSerializer(many=True, required=False)
     order_no = serializers.CharField(source="order.order_no", read_only=True)
+    pre_pack_photo_url = serializers.SerializerMethodField()
+    small_pack_photo_url = serializers.SerializerMethodField()
+    large_pack_photo_url = serializers.SerializerMethodField()
 
     class Meta:
         model = Shipment
@@ -125,6 +163,12 @@ class ShipmentSerializer(serializers.ModelSerializer):
             "freight_amount",
             "freight_currency",
             "freight_basis",
+            "pre_pack_photo",
+            "pre_pack_photo_url",
+            "small_pack_photo",
+            "small_pack_photo_url",
+            "large_pack_photo",
+            "large_pack_photo_url",
             "generation_status",
             "generation_error",
             "items",
@@ -143,9 +187,27 @@ class ShipmentSerializer(serializers.ModelSerializer):
             "freight_basis",
             "generation_status",
             "generation_error",
+            "pre_pack_photo_url",
+            "small_pack_photo_url",
+            "large_pack_photo_url",
             "created_at",
             "updated_at",
         )
+
+    def get_pre_pack_photo_url(self, obj):
+        return photoFileUrl(obj.pre_pack_photo, self.context.get("request"))
+
+    def get_small_pack_photo_url(self, obj):
+        return photoFileUrl(obj.small_pack_photo, self.context.get("request"))
+
+    def get_large_pack_photo_url(self, obj):
+        return photoFileUrl(obj.large_pack_photo, self.context.get("request"))
+
+    def _rejectForeignPhoto(self, photo, field):
+        if photo is None:
+            return
+        if self.instance is None or photo.shipment_id != self.instance.id:
+            raise serializers.ValidationError({field: "照片不属于这张出货单"})
 
     def validate(self, attrs):
         customer = attrs.get("customer")
@@ -159,6 +221,16 @@ class ShipmentSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {"end_customer": "最终客户必须属于所选下单客户"}
             )
+        for field in ("pre_pack_photo", "small_pack_photo", "large_pack_photo"):
+            if field in attrs:
+                self._rejectForeignPhoto(attrs.get(field), field)
+        for item in attrs.get("items") or []:
+            for field in ("product_photo", "inbox_photo"):
+                photo = item.get(field)
+                if photo is not None and (
+                    self.instance is None or photo.shipment_id != self.instance.id
+                ):
+                    raise serializers.ValidationError({"items": "照片不属于这张出货单"})
         return attrs
 
     def _syncItems(self, shipment, items):

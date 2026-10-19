@@ -310,10 +310,10 @@ export function useDocumentSheet(options) {
     if (key) nextTick(() => selection.selectOnly(at, key))
   }
 
-  function clearImageTracked(row) {
+  function clearImageTracked(row, column) {
     if (!writableNow() || typeof clearImage !== 'function' || !row) return
     history.push()
-    clearImage(row)
+    clearImage(row, column)
   }
 
   function insertAbove() {
@@ -345,7 +345,7 @@ export function useDocumentSheet(options) {
     return images
   }
 
-  async function placeImages(startRow, files) {
+  async function placeImages(startRow, files, column) {
     if (!writableNow() || typeof uploadImage !== 'function') return
     const images = rejectImages(files)
     if (!images) return
@@ -363,7 +363,7 @@ export function useDocumentSheet(options) {
           if (rowIndex >= list.length) list.push(blankItem())
           list = resolveItems()
         }
-        await uploadImage(list[rowIndex], file)
+        await uploadImage(list[rowIndex], file, column)
         placed += 1
         rowIndex += 1
       }

@@ -1,5 +1,8 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.core.files.base import ContentFile
+from django.db.models import Prefetch
 from django.shortcuts import get_object_or_404
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
@@ -9,9 +12,10 @@ from apps.common.permissions import (
     RequirePermission,
 )
 from apps.audit.services import recordAuditChanges
+from apps.boms.serializers import compressUploadedImage
 from apps.common.response import fail, ok
 from apps.logistics.freight import calcAirFreight
-from apps.logistics.models import CompanyProfile, FreightRate, Shipment
+from apps.logistics.models import CompanyProfile, FreightRate, Shipment, ShipmentItem, ShipmentPhoto
 from apps.logistics.serializers import (
     CompanyProfileSerializer,
     FreightCalcInputSerializer,
@@ -21,18 +25,30 @@ from apps.logistics.serializers import (
 from apps.orders.models import Order
 
 
+def shipmentQueryset():
+    return Shipment.objects.select_related(
+        "customer",
+        "end_customer",
+        "order",
+        "pre_pack_photo",
+        "small_pack_photo",
+        "large_pack_photo",
+    ).prefetch_related(
+        Prefetch(
+            "items",
+            queryset=ShipmentItem.objects.select_related("product_photo", "inbox_photo"),
+        )
+    )
+
+
 class OrderShipmentListCreateView(APIView):
     permission_classes = [IsAuthenticated, RequirePermission]
     permission_map = {"GET": "shipment.view", "POST": "shipment.create"}
 
     def get(self, request, order_id):
         order = get_object_or_404(Order, pk=order_id)
-        qs = (
-            Shipment.objects.filter(order=order)
-            .prefetch_related("items")
-            .select_related("customer", "end_customer", "order")
-        )
-        data = ShipmentSerializer(qs, many=True).data
+        qs = shipmentQueryset().filter(order=order)
+        data = ShipmentSerializer(qs, many=True, context={"request": request}).data
         return ok(data, request=request)
 
     def post(self, request, order_id):
@@ -48,7 +64,7 @@ class OrderShipmentListCreateView(APIView):
             )
         shipment = ser.save()
         return ok(
-            ShipmentSerializer(shipment).data,
+            ShipmentSerializer(shipment, context={"request": request}).data,
             message="已创建",
             request=request,
             status=201,
@@ -60,18 +76,14 @@ class ShipmentDetailView(APIView):
     permission_map = {"GET": "shipment.view", "PATCH": "shipment.edit", "DELETE": "shipment.delete"}
 
     def get(self, request, shipment_id):
-        shipment = get_object_or_404(
-            Shipment.objects.prefetch_related("items").select_related(
-                "customer", "end_customer", "order"
-            ),
-            pk=shipment_id,
+        shipment = get_object_or_404(shipmentQueryset(), pk=shipment_id)
+        return ok(
+            ShipmentSerializer(shipment, context={"request": request}).data,
+            request=request,
         )
-        return ok(ShipmentSerializer(shipment).data, request=request)
 
     def patch(self, request, shipment_id):
-        shipment = get_object_or_404(
-            Shipment.objects.prefetch_related("items"), pk=shipment_id
-        )
+        shipment = get_object_or_404(shipmentQueryset(), pk=shipment_id)
         ser = ShipmentSerializer(
             shipment,
             data=request.data,
@@ -87,7 +99,11 @@ class ShipmentDetailView(APIView):
                 status=400,
             )
         shipment = ser.save()
-        return ok(ShipmentSerializer(shipment).data, message="已更新", request=request)
+        return ok(
+            ShipmentSerializer(shipment, context={"request": request}).data,
+            message="已更新",
+            request=request,
+        )
 
     def delete(self, request, shipment_id):
         shipment = get_object_or_404(Shipment, pk=shipment_id)
@@ -244,6 +260,58 @@ class ShipmentGenerateDocumentsView(APIView):
             },
             message="已加入生成队列",
             request=request,
+        )
+
+
+class ShipmentPhotoUploadView(APIView):
+    permission_classes = [IsAuthenticated, RequirePermission]
+    permission_code = "shipment.edit"
+    parser_classes = [MultiPartParser, FormParser]
+
+    def post(self, request, shipment_id):
+        shipment = get_object_or_404(Shipment, pk=shipment_id)
+        uploaded = request.FILES.get("file")
+        if not uploaded:
+            return fail(
+                "VALIDATION_ERROR",
+                "请上传图片文件",
+                errors={"file": ["必填"]},
+                request=request,
+                status=400,
+            )
+        content_type = (getattr(uploaded, "content_type", "") or "").lower()
+        if not content_type.startswith("image/"):
+            return fail(
+                "VALIDATION_ERROR",
+                "仅支持图片文件",
+                errors={"file": ["invalid type"]},
+                request=request,
+                status=400,
+            )
+        try:
+            data, _ctype, width, height, ext = compressUploadedImage(uploaded)
+        except Exception:
+            return fail(
+                "VALIDATION_ERROR",
+                "图片无法解析",
+                errors={"file": ["unreadable"]},
+                request=request,
+                status=400,
+            )
+        name = f"shipment_{shipment.id}_{ShipmentPhoto.objects.filter(shipment=shipment).count() + 1}{ext}"
+        image = ShipmentPhoto(shipment=shipment, width=width, height=height)
+        image.file.save(name, ContentFile(data), save=False)
+        image.save()
+        url = ""
+        try:
+            url = request.build_absolute_uri(image.file.url)
+        except Exception:
+            url = getattr(image.file, "url", "") or ""
+        return ok(
+            {"id": image.id, "url": url, "width": width, "height": height},
+            message="已上传",
+            request=request,
+            status=201,
         )
 
 

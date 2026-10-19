@@ -197,6 +197,9 @@ export default {
     noneForOrder: '来料表里没有这个订单',
     viewInArrivals: '在来料明细中查看',
     unlinked: '未关联订单',
+    markComplete: '确认归档',
+    markCompleteConfirm: '点击之后，会自动归档到已完成订单',
+    markCompleteDone: '已归档到已完成订单',
     xlsxOnly: '只支持 .xlsx 文件',
   },
   bom: {
@@ -599,5 +602,8 @@ export default {
     ARRIVAL_IMPORT_PREVIEW_EXPIRED: '预览已过期，请重新选择文件',
     ARRIVAL_IMPORT_STALE: '预览后已有新的导入，请重新预览',
     ARRIVAL_IMPORT_FILE_INVALID: '文件无效，请上传不超过 10MB 的 xlsx',
+    ARRIVAL_MANUAL_COMPLETE_NOT_FOUND: '来料表里没有这个订单号',
+    ARRIVAL_MANUAL_COMPLETE_LINKED: '这个订单号已经对上系统订单',
+    ARRIVAL_MANUAL_COMPLETE_NOT_READY: '还有未到齐的来料，不能标为已完成',
   },
 }

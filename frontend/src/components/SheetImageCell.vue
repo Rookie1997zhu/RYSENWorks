@@ -13,11 +13,11 @@
   >
     <div v-if="!group" class="img-cell">
       <el-image
-        v-if="row.image_url"
-        :src="row.image_url"
+        v-if="row[urlKey]"
+        :src="row[urlKey]"
         fit="cover"
         class="row-thumb"
-        :preview-src-list="[row.image_url]"
+        :preview-src-list="[row[urlKey]]"
         preview-teleported
       />
       <span v-if="uploading" class="sheet-image-status">{{ t('sheet.uploading') }}</span>
@@ -30,7 +30,7 @@
         <el-button size="small" link type="primary">{{ uploadLabel }}</el-button>
       </el-upload>
       <el-button
-        v-if="!locked && row.image_id"
+        v-if="!locked && row[idKey]"
         size="small"
         link
         type="danger"
@@ -38,14 +38,14 @@
       >
         {{ removeLabel }}
       </el-button>
-      <span v-if="!row.image_url && locked" class="muted">—</span>
+      <span v-if="!row[urlKey] && locked" class="muted">—</span>
     </div>
     <span v-else class="muted">—</span>
   </div>
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 const props = defineProps({
@@ -58,7 +58,11 @@ const props = defineProps({
   removeLabel: { type: String, default: '' },
   place: { type: Function, default: null },
   clear: { type: Function, default: null },
+  imageKey: { type: String, default: 'image' },
 })
+
+const idKey = computed(() => `${props.imageKey}_id`)
+const urlKey = computed(() => `${props.imageKey}_url`)
 
 const { t } = useI18n()
 const dropping = ref(false)

@@ -9,7 +9,7 @@ from openpyxl import Workbook
 from rest_framework.test import APIClient
 
 from apps.catalog.models import Customer
-from apps.material_arrivals.models import ArrivalImport, ArrivalRow
+from apps.material_arrivals.models import ArrivalImport, ArrivalManualComplete, ArrivalRow
 from apps.orders.models import Order
 from apps.material_arrivals.parser import parse_workbook, select_sheet_name
 from apps.material_arrivals.parser import ArrivalImportError
@@ -540,6 +540,199 @@ class ArrivalImportTests(TestCase):
         denied_orders = self.client.get("/api/material-arrivals/orders/", {"bucket": "open"})
         self.assertEqual(denied_lines.status_code, 403)
         self.assertEqual(denied_orders.status_code, 403)
+
+    def test_manual_complete_files_unlinked_ready_orders(self):
+        customer = Customer.objects.create(name="确认客户")
+        Order.objects.create(
+            order_no="RY-SYS",
+            name="已关联",
+            customer=customer,
+            created_by=self.admin,
+            delivery_date=timezone.localdate(),
+        )
+        rows = [
+            ("RY-BOTH", "甲", ArrivalRow.Status.COMPLETE),
+            ("ry-both", "乙", ArrivalRow.Status.COMPLETE),
+            ("RY-MISS", "未完", ArrivalRow.Status.PENDING),
+            ("RY-SYS", "已关联", ArrivalRow.Status.COMPLETE),
+            ("RY-KEEP", "保留", ArrivalRow.Status.COMPLETE),
+        ]
+        for index, (order_no, part_name, status) in enumerate(rows, start=1):
+            ArrivalRow.objects.create(
+                customer_order_no=order_no,
+                part_name=part_name,
+                status=status,
+                row_no=index,
+            )
+
+        self.client.force_authenticate(self.warehouse)
+
+        def order_nos(bucket):
+            response = self.client.get("/api/material-arrivals/orders/", {"bucket": bucket, "page_size": 100})
+            self.assertEqual(response.status_code, 200, response.data)
+            return {item["customer_order_no"] for item in response.data["data"]["items"]}
+
+        def line_names(bucket):
+            response = self.client.get("/api/material-arrivals/", {"bucket": bucket, "page_size": 100})
+            self.assertEqual(response.status_code, 200, response.data)
+            return {item["part_name"] for item in response.data["data"]["items"]}
+
+        not_ready = self.client.post(
+            "/api/material-arrivals/manual-completes/",
+            {"customer_order_no": "RY-MISS"},
+            format="json",
+        )
+        self.assertEqual(not_ready.status_code, 400)
+        self.assertEqual(not_ready.data["code"], "ARRIVAL_MANUAL_COMPLETE_NOT_READY")
+        self.assertFalse(ArrivalManualComplete.objects.filter(norm_no="RY-MISS").exists())
+        self.assertIn("RY-MISS", order_nos("unlinked"))
+
+        linked = self.client.post(
+            "/api/material-arrivals/manual-completes/",
+            {"customer_order_no": "RY-SYS"},
+            format="json",
+        )
+        self.assertEqual(linked.status_code, 400)
+        self.assertEqual(linked.data["code"], "ARRIVAL_MANUAL_COMPLETE_LINKED")
+        self.assertIn("RY-SYS", order_nos("complete"))
+        self.assertFalse(ArrivalManualComplete.objects.filter(norm_no="RY-SYS").exists())
+
+        missing = self.client.post(
+            "/api/material-arrivals/manual-completes/",
+            {"customer_order_no": "NO-SUCH"},
+            format="json",
+        )
+        self.assertEqual(missing.status_code, 400)
+        self.assertEqual(missing.data["code"], "ARRIVAL_MANUAL_COMPLETE_NOT_FOUND")
+
+        blank = self.client.post(
+            "/api/material-arrivals/manual-completes/",
+            {"customer_order_no": "  "},
+            format="json",
+        )
+        self.assertEqual(blank.status_code, 400)
+        self.assertEqual(blank.data["code"], "VALIDATION_ERROR")
+
+        done = self.client.post(
+            "/api/material-arrivals/manual-completes/",
+            {"customer_order_no": " ry-both "},
+            format="json",
+        )
+        self.assertEqual(done.status_code, 200, done.data)
+        again = self.client.post(
+            "/api/material-arrivals/manual-completes/",
+            {"customer_order_no": "RY-BOTH"},
+            format="json",
+        )
+        self.assertEqual(again.status_code, 200, again.data)
+        self.assertEqual(ArrivalManualComplete.objects.filter(norm_no="RY-BOTH").count(), 1)
+        self.assertEqual(order_nos("unlinked"), {"RY-MISS", "RY-KEEP"})
+        self.assertEqual(order_nos("complete"), {"RY-SYS", "RY-BOTH", "ry-both"})
+        self.assertTrue({"甲", "乙"} <= line_names("complete"))
+        self.assertFalse({"甲", "乙"} & line_names("unlinked"))
+
+        self.client.force_authenticate(self.customer)
+        denied = self.client.post(
+            "/api/material-arrivals/manual-completes/",
+            {"customer_order_no": "RY-KEEP"},
+            format="json",
+        )
+        self.assertEqual(denied.status_code, 403)
+
+        self.client.force_authenticate(self.warehouse)
+        kept = self.client.post(
+            "/api/material-arrivals/manual-completes/",
+            {"customer_order_no": "RY-KEEP"},
+            format="json",
+        )
+        self.assertEqual(kept.status_code, 200, kept.data)
+
+        still_ready = workbook_bytes(
+            [material_sheet("2026年采购物料", [sample_row(order_no="RY-KEEP", name="保留", delivered=100)])]
+        )
+        preview = self._upload(self.admin, still_ready)
+        confirmed = self._confirm(self.admin, preview.data["data"]["preview_token"])
+        self.assertEqual(confirmed.status_code, 200, confirmed.data)
+        self.assertTrue(ArrivalManualComplete.objects.filter(norm_no="RY-KEEP").exists())
+        self.assertFalse(ArrivalManualComplete.objects.filter(norm_no="RY-BOTH").exists())
+        self.client.force_authenticate(self.warehouse)
+        self.assertIn("RY-KEEP", order_nos("complete"))
+
+        turned_pending = workbook_bytes(
+            [material_sheet("2026年采购物料", [sample_row(order_no="RY-KEEP", name="保留", delivered=None)])]
+        )
+        preview = self._upload(self.admin, turned_pending)
+        confirmed = self._confirm(self.admin, preview.data["data"]["preview_token"])
+        self.assertEqual(confirmed.status_code, 200, confirmed.data)
+        self.assertFalse(ArrivalManualComplete.objects.exists())
+        self.client.force_authenticate(self.warehouse)
+        self.assertIn("RY-KEEP", order_nos("unlinked"))
+        self.assertNotIn("RY-KEEP", order_nos("complete"))
+
+
+class ArrivalTranslationTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.warehouse = User.objects.create_user(username="tr-wh", password="pass", role="warehouse")
+        self.customer = User.objects.create_user(username="tr-cust", password="pass", role="customer")
+
+    @patch("apps.material_arrivals.views.translate_fields", side_effect=lambda fields, target_lang, user_id=None: dict(fields))
+    def test_echoes_fields_for_internal_user(self, mocked):
+        self.client.force_authenticate(self.warehouse)
+        response = self.client.post(
+            "/api/material-arrivals/translations/",
+            {"target_lang": "ko-KR", "fields": {"8:part_name": "硅胶套", "8:supplier": "  "}},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["data"]["fields"], {"8:part_name": "硅胶套"})
+        mocked.assert_called_once()
+
+    def test_blank_fields_skip_model(self):
+        self.client.force_authenticate(self.warehouse)
+        with patch("apps.material_arrivals.views.translate_fields") as mocked:
+            response = self.client.post(
+                "/api/material-arrivals/translations/",
+                {"target_lang": "zh-CN", "fields": {"1:part_name": "  "}},
+                format="json",
+            )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["data"]["fields"], {})
+        mocked.assert_not_called()
+
+    def test_customer_forbidden_and_bad_language(self):
+        self.client.force_authenticate(self.customer)
+        denied = self.client.post(
+            "/api/material-arrivals/translations/",
+            {"target_lang": "ko-KR", "fields": {"1:part_name": "硅胶套"}},
+            format="json",
+        )
+        self.assertEqual(denied.status_code, 403)
+
+        self.client.force_authenticate(self.warehouse)
+        rejected = self.client.post(
+            "/api/material-arrivals/translations/",
+            {"target_lang": "en-US", "fields": {"1:part_name": "硅胶套"}},
+            format="json",
+        )
+        self.assertEqual(rejected.status_code, 400)
+        self.assertEqual(rejected.data["code"], "VALIDATION_ERROR")
+
+    @override_settings(GEMINI_TRANSLATE_MAX_CHARS=4)
+    @patch("apps.material_arrivals.views.translate_fields", side_effect=lambda fields, target_lang, user_id=None: dict(fields))
+    def test_splits_when_over_char_limit(self, mocked):
+        self.client.force_authenticate(self.warehouse)
+        response = self.client.post(
+            "/api/material-arrivals/translations/",
+            {"target_lang": "zh-CN", "fields": {"1:part_name": "硅胶套", "1:specification": "黑色件"}},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(mocked.call_count, 2)
+        self.assertEqual(
+            response.data["data"]["fields"],
+            {"1:part_name": "硅胶套", "1:specification": "黑色件"},
+        )
 
 
 def _file(content, name="来料.xlsx"):

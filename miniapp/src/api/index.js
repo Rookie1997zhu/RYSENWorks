@@ -376,6 +376,14 @@ export function arrivalReadApi() {
   return request({ url: '/material-arrivals/read/', method: 'POST', data: {} })
 }
 
+export function arrivalManualCompleteApi(customerOrderNo) {
+  return request({
+    url: '/material-arrivals/manual-completes/',
+    method: 'POST',
+    data: { customer_order_no: customerOrderNo },
+  })
+}
+
 export function arrivalHistoryApi() {
   return request({ url: '/material-arrivals/imports/', method: 'GET' })
 }

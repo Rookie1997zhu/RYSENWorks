@@ -357,6 +357,14 @@ export function arrivalRemovedApi(params) {
   return http.get('/material-arrivals/removed/', { params })
 }
 
+export function arrivalTranslationApi(targetLang, fields) {
+  return http.post('/material-arrivals/translations/', { target_lang: targetLang, fields })
+}
+
+export function arrivalManualCompleteApi(customerOrderNo) {
+  return http.post('/material-arrivals/manual-completes/', { customer_order_no: customerOrderNo })
+}
+
 export function notificationListApi(params) {
   return http.get('/notifications/', { params })
 }
@@ -440,6 +448,12 @@ export function shipmentCalculateFreightApi(id, payload) {
 
 export function shipmentGenerateDocumentsApi(id) {
   return http.post(`/logistics/shipments/${id}/generate-documents/`)
+}
+
+export function shipmentPhotoUploadApi(id, file) {
+  const form = new FormData()
+  form.append('file', file)
+  return http.post(`/logistics/shipments/${id}/photos/`, form, uploadRequestConfig())
 }
 
 export function freightRateListApi(params) {

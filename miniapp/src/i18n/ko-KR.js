@@ -197,6 +197,9 @@ export default {
     noneForOrder: '입고 내역에 이 주문이 없습니다',
     viewInArrivals: '입고 내역에서 보기',
     unlinked: '주문 미연결',
+    markComplete: '보관 확인',
+    markCompleteConfirm: '누르면 완료된 주문으로 자동 보관됩니다',
+    markCompleteDone: '완료된 주문으로 보관했습니다',
     xlsxOnly: '.xlsx 파일만 지원합니다',
   },
   bom: {
@@ -599,5 +602,8 @@ export default {
     ARRIVAL_IMPORT_PREVIEW_EXPIRED: '미리보기가 만료되었습니다. 파일을 다시 선택하세요',
     ARRIVAL_IMPORT_STALE: '미리보기 이후 새 가져오기가 있습니다. 다시 미리보기 하세요',
     ARRIVAL_IMPORT_FILE_INVALID: '파일이 올바르지 않습니다. 10MB 이하 xlsx를 올려 주세요',
+    ARRIVAL_MANUAL_COMPLETE_NOT_FOUND: '입고 내역에 이 주문번호가 없습니다',
+    ARRIVAL_MANUAL_COMPLETE_LINKED: '이 주문번호는 이미 시스템 주문과 연결되어 있습니다',
+    ARRIVAL_MANUAL_COMPLETE_NOT_READY: '아직 입고되지 않은 자재가 있어 완료로 표시할 수 없습니다',
   },
 }

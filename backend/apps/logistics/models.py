@@ -159,6 +159,28 @@ class Shipment(models.Model):
         max_length=10, choices=FreightBasis.choices, blank=True, default=""
     )
 
+    pre_pack_photo = models.ForeignKey(
+        "ShipmentPhoto",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    small_pack_photo = models.ForeignKey(
+        "ShipmentPhoto",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    large_pack_photo = models.ForeignKey(
+        "ShipmentPhoto",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+
     generation_status = models.CharField(
         max_length=20,
         choices=GenerationStatus.choices,
@@ -181,6 +203,22 @@ class Shipment(models.Model):
 
     def __str__(self):
         return f"Shipment#{self.pk} order={self.order_id} {self.transport_mode}"
+
+
+class ShipmentPhoto(models.Model):
+    shipment = models.ForeignKey(
+        Shipment, on_delete=models.CASCADE, related_name="photos"
+    )
+    file = models.ImageField(upload_to="shipment_photos/%Y/%m/")
+    width = models.PositiveIntegerField(default=0)
+    height = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["id"]
+
+    def __str__(self):
+        return f"ShipmentPhoto#{self.pk} shipment={self.shipment_id}"
 
 
 class ShipmentItem(models.Model):
@@ -228,6 +266,21 @@ class ShipmentItem(models.Model):
     )
     cbm = models.DecimalField(max_digits=12, decimal_places=6, null=True, blank=True)
     hs_code = models.CharField(max_length=50, blank=True, default="")
+    product_use = models.CharField(max_length=200, blank=True, default="")
+    product_photo = models.ForeignKey(
+        "ShipmentPhoto",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    inbox_photo = models.ForeignKey(
+        "ShipmentPhoto",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
     unit_price = models.DecimalField(
         max_digits=12, decimal_places=2, null=True, blank=True
     )

@@ -1,18 +1,27 @@
+from django.conf import settings
 from django.db.models import Count, Exists, F, Max, Min, OuterRef, Q, Subquery
 from rest_framework import serializers
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
+from apps.common.gemini_translate import (
+    GeminiNotConfiguredError,
+    GeminiRateLimitError,
+    GeminiTranslateError,
+    translate_fields,
+)
 from apps.common.pagination import StandardPagination
 from apps.common.permissions import IsNotCustomerRole, RequirePermission, userHasPermission
 from apps.common.response import fail, ok
-from apps.material_arrivals.models import ArrivalImport, ArrivalRow
+from apps.material_arrivals.models import ArrivalImport, ArrivalManualComplete, ArrivalRow
 from apps.material_arrivals.parser import ArrivalImportError
 from apps.material_arrivals.services import (
+    ArrivalManualCompleteError,
     arrivalOrderNorm,
     build_preview,
     commit_preview,
+    confirm_manual_complete,
     mark_seen,
     normalizeOrderNo,
     systemOrderNorm,
@@ -68,13 +77,18 @@ def groupArrivalOrders(base, *, highlight_after=None):
 
 
 def filterOrderBucket(grouped, bucket):
-    """三类互斥。已完成和未完成只含已关联订单；空订单号不进入任何一类。"""
+    """三类互斥。已完成含已关联且全部到齐，以及未关联但已人工确认且仍然全部到齐。空订单号不进入任何一类。"""
+    confirmed = ArrivalManualComplete.objects.values("norm_no")
+    ready = Q(partial=0, pending=0)
     if bucket == "complete":
-        return grouped.filter(order_id__isnull=False, partial=0, pending=0)
+        linked = Q(order_id__isnull=False) & ready
+        reviewed = Q(order_id__isnull=True, norm_no__in=confirmed) & ready
+        return grouped.filter(linked | reviewed).exclude(norm_no="")
     if bucket == "open":
         return grouped.filter(order_id__isnull=False).filter(Q(partial__gt=0) | Q(pending__gt=0))
     if bucket == "unlinked":
-        return grouped.filter(order_id__isnull=True).exclude(norm_no="")
+        reviewed = Q(norm_no__in=confirmed) & ready
+        return grouped.filter(order_id__isnull=True).exclude(norm_no="").exclude(reviewed)
     return grouped
 
 
@@ -104,6 +118,10 @@ def applyArrivalOrdering(queryset, ordering_param: str, *, allow_prices: bool):
 def _import_error(exc: ArrivalImportError, request):
     status = 409 if exc.code == "ARRIVAL_IMPORT_STALE" else 400
     return fail(exc.code, exc.message, errors=exc.errors, request=request, status=status)
+
+
+class ArrivalManualCompleteSerializer(serializers.Serializer):
+    customer_order_no = serializers.CharField(allow_blank=False, trim_whitespace=True)
 
 
 class ArrivalQuerySerializer(serializers.Serializer):
@@ -385,6 +403,28 @@ class ArrivalUnmatchedView(APIView):
         return paginator.get_paginated_response(items)
 
 
+class ArrivalManualCompleteView(APIView):
+    """把未关联且全部到齐的订单确认进已完成。重复确认返回成功。"""
+
+    permission_classes = [IsAuthenticated, IsNotCustomerRole]
+
+    def post(self, request):
+        serializer = ArrivalManualCompleteSerializer(data=request.data)
+        if not serializer.is_valid():
+            return fail("VALIDATION_ERROR", "请填写订单号", errors=serializer.errors, request=request)
+        try:
+            norm_no = confirm_manual_complete(serializer.validated_data["customer_order_no"], request.user)
+        except ArrivalManualCompleteError as exc:
+            return fail(exc.code, exc.message, errors=exc.errors, request=request)
+        return ok(
+            {
+                "customer_order_no": serializer.validated_data["customer_order_no"],
+                "norm_no": norm_no,
+            },
+            request=request,
+        )
+
+
 class ArrivalRemovedView(APIView):
     permission_classes = [IsAuthenticated, IsNotCustomerRole]
 
@@ -478,3 +518,69 @@ class ArrivalReadView(APIView):
     def post(self, request):
         mark_seen(request.user)
         return ok({"unread": 0}, request=request)
+
+
+ARRIVAL_TRANSLATION_FIELDS = ("part_name", "specification", "supplier")
+ARRIVAL_TRANSLATION_FIELD_LIMIT = 300
+
+
+class ArrivalTranslationSerializer(serializers.Serializer):
+    target_lang = serializers.ChoiceField(choices=["zh-CN", "ko-KR"])
+    fields = serializers.DictField(child=serializers.CharField(allow_blank=True), allow_empty=True)
+
+    def validate_fields(self, value):
+        if len(value) > ARRIVAL_TRANSLATION_FIELD_LIMIT:
+            raise serializers.ValidationError(f"一次最多翻译 {ARRIVAL_TRANSLATION_FIELD_LIMIT} 个字段")
+        cleaned = {}
+        for key, text in value.items():
+            field_name = key.split(":", 1)[-1]
+            if field_name not in ARRIVAL_TRANSLATION_FIELDS:
+                raise serializers.ValidationError("只能翻译物料名称、规格型号和供应商")
+            stripped = (text or "").strip()
+            if stripped:
+                cleaned[key] = stripped
+        return cleaned
+
+
+def splitTranslationFields(fields, max_chars):
+    """按字符上限拆批，避免一次超过 Gemini 字段翻译上限。"""
+    batches = []
+    current = {}
+    size = 0
+    for key, value in fields.items():
+        if current and size + len(value) > max_chars:
+            batches.append(current)
+            current = {}
+            size = 0
+        current[key] = value
+        size += len(value)
+    if current:
+        batches.append(current)
+    return batches
+
+
+class ArrivalTranslationView(APIView):
+    """把来料行的物料名、规格、供应商译成界面语言。不落库。"""
+
+    permission_classes = [IsAuthenticated, IsNotCustomerRole]
+
+    def post(self, request):
+        serializer = ArrivalTranslationSerializer(data=request.data)
+        if not serializer.is_valid():
+            return fail("VALIDATION_ERROR", "校验失败", errors=serializer.errors, request=request)
+        fields = serializer.validated_data["fields"]
+        if not fields:
+            return ok({"fields": {}}, request=request)
+        target_lang = serializer.validated_data["target_lang"]
+        max_chars = getattr(settings, "GEMINI_TRANSLATE_MAX_CHARS", 8000)
+        translated = {}
+        try:
+            for batch in splitTranslationFields(fields, max_chars):
+                translated.update(translate_fields(batch, target_lang, user_id=request.user.id))
+        except GeminiNotConfiguredError:
+            return fail("GEMINI_NOT_CONFIGURED", "翻译服务未配置", request=request, status=503)
+        except GeminiRateLimitError:
+            return fail("GEMINI_RATE_LIMITED", "翻译请求过于频繁，请稍后再试", request=request, status=429)
+        except GeminiTranslateError:
+            return fail("GEMINI_TRANSLATE_FAILED", "翻译失败，请稍后重试", request=request, status=502)
+        return ok({"fields": translated}, message="翻译成功", request=request)

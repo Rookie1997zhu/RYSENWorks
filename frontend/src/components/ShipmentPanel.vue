@@ -200,7 +200,20 @@
               :min-width="col.minWidth"
             >
               <template #default="{ row, $index }">
+                <SheetImageCell
+                  v-if="col.type === 'image'"
+                  :row="row"
+                  :row-index="$index"
+                  :column="col"
+                  :locked="!canWrite"
+                  :image-key="col.imageKey"
+                  :upload-label="t('shipment.uploadPhoto')"
+                  :remove-label="t('common.delete')"
+                  :place="(files) => placeImages($index, files, col)"
+                  :clear="() => clearImageTracked(row, col)"
+                />
                 <SheetTextCell
+                  v-else
                   :row="row"
                   :row-index="$index"
                   :column="col"
@@ -215,6 +228,42 @@
               </template>
             </el-table-column>
           </el-table>
+        </div>
+
+        <div v-if="form.transport_mode === 'air'" class="pack-photos">
+          <h4 class="sub-title">{{ t('shipment.packPhotos') }}</h4>
+          <div class="pack-photo-grid">
+            <div v-for="slot in airPhotoSlots" :key="slot.key" class="pack-photo-slot">
+              <span class="pack-photo-label">{{ t(slot.label) }}</span>
+              <el-image
+                v-if="form[slot.urlKey]"
+                :src="form[slot.urlKey]"
+                fit="cover"
+                class="pack-photo-thumb"
+                :preview-src-list="[form[slot.urlKey]]"
+                preview-teleported
+              />
+              <div v-if="canWrite" class="pack-photo-actions">
+                <el-upload
+                  :show-file-list="false"
+                  accept="image/*"
+                  :http-request="(option) => uploadAirPhoto(slot, option.file)"
+                >
+                  <el-button size="small" link type="primary">{{ t('shipment.uploadPhoto') }}</el-button>
+                </el-upload>
+                <el-button
+                  v-if="form[slot.key]"
+                  size="small"
+                  link
+                  type="danger"
+                  @click="clearAirPhoto(slot)"
+                >
+                  {{ t('common.delete') }}
+                </el-button>
+              </div>
+              <span v-else-if="!form[slot.urlKey]" class="muted">—</span>
+            </div>
+          </div>
         </div>
 
         <div v-if="form.transport_mode === 'air'" class="freight-box">
@@ -279,12 +328,14 @@ import {
   shipmentCreateApi,
   shipmentGenerateDocumentsApi,
   shipmentListApi,
+  shipmentPhotoUploadApi,
   shipmentUpdateApi,
 } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 import EmptyState from '@/components/EmptyState.vue'
 import PasteReviewDialog from '@/components/PasteReviewDialog.vue'
 import SheetContextMenu from '@/components/SheetContextMenu.vue'
+import SheetImageCell from '@/components/SheetImageCell.vue'
 import SheetTextCell from '@/components/SheetTextCell.vue'
 import { useDocumentSheet } from '@/composables/useDocumentSheet'
 import { registerPoll, unregisterPoll } from '@/utils/pollScheduler'
@@ -353,9 +404,21 @@ function blankForm() {
     consignee_postal_code: '',
     customer: null,
     end_customer: null,
+    pre_pack_photo: null,
+    pre_pack_photo_url: '',
+    small_pack_photo: null,
+    small_pack_photo_url: '',
+    large_pack_photo: null,
+    large_pack_photo_url: '',
     items: [],
   }
 }
+
+const airPhotoSlots = [
+  { key: 'pre_pack_photo', urlKey: 'pre_pack_photo_url', label: 'shipment.prePackPhoto' },
+  { key: 'small_pack_photo', urlKey: 'small_pack_photo_url', label: 'shipment.smallPackPhoto' },
+  { key: 'large_pack_photo', urlKey: 'large_pack_photo_url', label: 'shipment.largePackPhoto' },
+]
 
 function formatBilingualLabel(nameEn, nameKo, fallback = '') {
   const en = (nameEn || '').trim()
@@ -412,6 +475,11 @@ function blankItem() {
     amount: '',
     shipping_mark: '',
     pallet_no: '',
+    product_use: '',
+    product_photo_id: null,
+    product_photo_url: '',
+    inbox_photo_id: null,
+    inbox_photo_url: '',
   }
 }
 
@@ -506,7 +574,12 @@ function applyShipment(s) {
     if (key === 'items') return
     form[key] = s[key] ?? base[key]
   })
-  form.items = (s.items || []).map((it) => ({ ...blankItem(), ...it }))
+  form.items = (s.items || []).map((it) => ({
+    ...blankItem(),
+    ...it,
+    product_photo_id: it.product_photo || null,
+    inbox_photo_id: it.inbox_photo || null,
+  }))
   clearHistory()
   selectedCustomerId.value = s.customer || null
   selectedEndCustomerId.value = s.end_customer || null
@@ -663,6 +736,9 @@ const sheetColumns = computed(() => {
     cols.push(
       { key: 'name_cn', label: t('shipment.nameCn'), type: 'text', minWidth: 100 },
       { key: 'art_no', label: t('shipment.artNo'), type: 'text', width: 100 },
+      { key: 'product_use', label: t('shipment.productUse'), type: 'text', minWidth: 120 },
+      { key: 'product_photo', label: t('shipment.productPhoto'), type: 'image', imageKey: 'product_photo', width: 110 },
+      { key: 'inbox_photo', label: t('shipment.inboxPhoto'), type: 'image', imageKey: 'inbox_photo', width: 110 },
     )
   }
   cols.push(
@@ -698,6 +774,8 @@ const {
   confirmPaste,
   clearHistory,
   pushHistory,
+  placeImages,
+  clearImageTracked,
 } = useDocumentSheet({
   containerRef: itemsTableRef,
   canWrite,
@@ -705,6 +783,8 @@ const {
   columns: sheetColumns,
   blankItem,
   recalcRow,
+  uploadImage: uploadItemPhoto,
+  clearImage: clearItemPhoto,
 })
 
 function buildPayload() {
@@ -731,6 +811,9 @@ function buildPayload() {
       height_cm: toNum(it.height_cm),
       cbm: toNum(it.cbm),
       hs_code: it.hs_code || '',
+      product_use: it.product_use || '',
+      product_photo: it.product_photo_id || null,
+      inbox_photo: it.inbox_photo_id || null,
       unit_price: toNum(it.unit_price),
       amount: toNum(it.amount),
     }
@@ -764,8 +847,61 @@ function buildPayload() {
     consignee_postal_code: form.consignee_postal_code,
     customer: form.customer,
     end_customer: form.end_customer,
+    pre_pack_photo: form.pre_pack_photo || null,
+    small_pack_photo: form.small_pack_photo || null,
+    large_pack_photo: form.large_pack_photo || null,
     items,
   }
+}
+
+async function ensureShipmentId() {
+  if (shipment.value?.id) return shipment.value.id
+  const kept = form.items.slice()
+  await save()
+  if (!shipment.value?.id) return null
+  const savedIds = form.items.map((row) => row.id)
+  form.items.splice(0, form.items.length, ...kept)
+  kept.forEach((row, index) => {
+    if (savedIds[index]) row.id = savedIds[index]
+  })
+  return shipment.value.id
+}
+
+async function uploadItemPhoto(row, file, column) {
+  const id = await ensureShipmentId()
+  if (!id) throw new Error(t('shipment.saveFailed'))
+  const res = await shipmentPhotoUploadApi(id, file)
+  const key = column?.imageKey || 'product_photo'
+  row[`${key}_id`] = res.data.id
+  row[`${key}_url`] = res.data.url
+}
+
+function clearItemPhoto(row, column) {
+  const key = column?.imageKey || 'product_photo'
+  row[`${key}_id`] = null
+  row[`${key}_url`] = ''
+}
+
+async function uploadAirPhoto(slot, file) {
+  if (!file) return
+  if (file.size > 20 * 1024 * 1024) {
+    ElMessage.error(t('sheet.imageTooLarge'))
+    return
+  }
+  const id = await ensureShipmentId()
+  if (!id) return
+  try {
+    const res = await shipmentPhotoUploadApi(id, file)
+    form[slot.key] = res.data.id
+    form[slot.urlKey] = res.data.url
+  } catch (e) {
+    ElMessage.error(e?.message || t('common.uploadFailed'))
+  }
+}
+
+function clearAirPhoto(slot) {
+  form[slot.key] = null
+  form[slot.urlKey] = ''
 }
 
 async function createBlank() {
@@ -968,11 +1104,36 @@ onBeforeUnmount(stopPoll)
 .items-table-wrap {
   overflow-x: auto;
 }
-.freight-box {
+.freight-box,
+.pack-photos {
   margin-top: 12px;
   padding: 12px;
   background: var(--el-fill-color-light);
   border-radius: 8px;
+}
+.pack-photo-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.pack-photo-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.pack-photo-label {
+  font-size: 13px;
+}
+.pack-photo-thumb {
+  width: 100%;
+  height: 120px;
+  border-radius: 6px;
+}
+.pack-photo-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
 }
 .freight-grid {
   display: grid;
@@ -999,7 +1160,8 @@ onBeforeUnmount(stopPoll)
 }
 @media (max-width: 768px) {
   .form-grid,
-  .freight-grid {
+  .freight-grid,
+  .pack-photo-grid {
     grid-template-columns: 1fr;
   }
   .form-grid .span-2 {

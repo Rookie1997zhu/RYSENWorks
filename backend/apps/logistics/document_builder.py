@@ -10,10 +10,17 @@ from pathlib import Path
 
 from django.core.files.base import ContentFile
 from django.db import transaction
+from django.db.models import Prefetch
 from django.utils import timezone
+from openpyxl.drawing.image import Image as XLImage
+from openpyxl.utils import get_column_letter
 
-from apps.common.oss_storage import scheduleStorageDeletesAfterCommit
-from apps.logistics.models import CompanyProfile, Shipment
+from apps.common.oss_storage import (
+    cleanupTempPath,
+    materializeStorageFile,
+    scheduleStorageDeletesAfterCommit,
+)
+from apps.logistics.models import CompanyProfile, Shipment, ShipmentItem
 from apps.orders.models import Order, StageAttachment
 from apps.orders.tasks import enqueue_attachment_pdf_conversion
 
@@ -27,11 +34,14 @@ SEA_TEMPLATE = "sea_workbook.xlsx"
 AIR_CI = "2 GPft(CI)"
 AIR_PL = "1 Pft(PL)"
 AIR_CALC = "6.계산기"
+AIR_PICTURE = "3 PICTURE(照片)"
 SEA_PACK = "PACK"
 SEA_COMBO = "综合"
 SEA_INVOICE = "INVOICE"
 SEA_UNIT_PIC = "UNIT PICTURE"
 SEA_PACK_PIC = "PACKING PICTURE"
+IMAGE_MAX_COUNT = 200
+UNIT_PICTURE_ROW_HEIGHT = 152
 
 
 def _safeName(text: str, max_len: int = 40) -> str:
@@ -91,6 +101,58 @@ def _set(ws, coord, value):
     cell.value = value
 
 
+def _anchorBoxPixels(ws, coord):
+    cell = ws[coord]
+    min_col = max_col = cell.column
+    min_row = max_row = cell.row
+    for merged in ws.merged_cells.ranges:
+        if coord in merged:
+            min_col, min_row, max_col, max_row = merged.bounds
+            break
+    width = 0
+    for col in range(min_col, max_col + 1):
+        letter = get_column_letter(col)
+        col_width = ws.column_dimensions[letter].width or 8.43
+        width += col_width * 7 + 5
+    height = 0
+    for row in range(min_row, max_row + 1):
+        row_height = ws.row_dimensions[row].height or 15
+        height += row_height * 96 / 72
+    return max(width - 8, 24), max(height - 8, 24)
+
+
+def _embedPhoto(ws, file_field, anchor, temps, counter):
+    if not file_field:
+        return
+    if counter[0] >= IMAGE_MAX_COUNT:
+        logger.warning("shipment image limit %s reached", IMAGE_MAX_COUNT)
+        return
+    counter[0] += 1
+    try:
+        path, is_temp = materializeStorageFile(file_field)
+    except Exception:
+        logger.exception("materialize shipment image failed anchor=%s", anchor)
+        return
+    temps.append((path, is_temp))
+    try:
+        img = XLImage(path)
+        box_w, box_h = _anchorBoxPixels(ws, anchor)
+        width = float(img.width or 1)
+        height = float(img.height or 1)
+        scale = min(box_w / width, box_h / height)
+        img.width = max(1, int(width * scale))
+        img.height = max(1, int(height * scale))
+        ws.add_image(img, anchor)
+    except Exception:
+        logger.exception("embed shipment image failed anchor=%s", anchor)
+
+
+def _photoFile(photo):
+    if photo is None or not getattr(photo, "file", None):
+        return None
+    return photo.file
+
+
 def _ensureItemRows(ws, first_data_row: int, total_row: int, item_count: int, copy_formula_cols: list[int] | None = None):
     """
     Template has one data row at first_data_row and totals at total_row (= first+1).
@@ -115,7 +177,7 @@ def _ensureItemRows(ws, first_data_row: int, total_row: int, item_count: int, co
     return last_data, new_total
 
 
-def _writeAirWorkbook(wb, shipment: Shipment, company: CompanyProfile):
+def _writeAirWorkbook(wb, shipment: Shipment, company: CompanyProfile, temps):
     ci = wb[AIR_CI]
     pl = wb[AIR_PL]
     calc = wb[AIR_CALC]
@@ -217,10 +279,15 @@ def _writeAirWorkbook(wb, shipment: Shipment, company: CompanyProfile):
         f'=IF(COUNTA(A4:D4)<4,"",ROUND(\'{AIR_PL}\'!I21/6000,2))',
     )
     # Picture sheet freight formulas still point at calculator G4/G17 — unchanged
+    picture = wb[AIR_PICTURE]
+    counter = [0]
+    _embedPhoto(picture, _photoFile(shipment.pre_pack_photo), "A6", temps, counter)
+    _embedPhoto(picture, _photoFile(shipment.small_pack_photo), "C6", temps, counter)
+    _embedPhoto(picture, _photoFile(shipment.large_pack_photo), "C7", temps, counter)
     return wb
 
 
-def _writeSeaWorkbook(wb, shipment: Shipment, company: CompanyProfile):
+def _writeSeaWorkbook(wb, shipment: Shipment, company: CompanyProfile, temps):
     pack = wb[SEA_PACK]
     combo = wb[SEA_COMBO]
     inv = wb[SEA_INVOICE]
@@ -296,6 +363,7 @@ def _writeSeaWorkbook(wb, shipment: Shipment, company: CompanyProfile):
     pic_start = 2
     _, pic_total = _ensureItemRows(pack_pic, pic_start, 3, n)
 
+    counter = [0]
     for idx in range(n):
         prow = pack_start + idx
         crow = combo_start + idx
@@ -327,6 +395,12 @@ def _writeSeaWorkbook(wb, shipment: Shipment, company: CompanyProfile):
         _set(unit, f"C{urow}", f"=PACK!U{prow}")
         _set(unit, f"H{urow}", f"=PACK!E{prow}")
         _set(unit, f"I{urow}", f"=PACK!F{prow}")
+        unit.row_dimensions[urow].height = UNIT_PICTURE_ROW_HEIGHT
+        item = items[idx] if idx < len(items) else None
+        _set(unit, f"E{urow}", item.product_use if item else "")
+        if item is not None and counter[0] < IMAGE_MAX_COUNT:
+            _embedPhoto(unit, _photoFile(item.product_photo), f"F{urow}", temps, counter)
+            _embedPhoto(unit, _photoFile(item.inbox_photo), f"G{urow}", temps, counter)
 
         _set(pack_pic, f"A{picrow}", idx + 1)
         _set(pack_pic, f"B{picrow}", f"=PACK!D{prow}")
@@ -353,17 +427,21 @@ def renderShipmentWorkbooks(shipment: Shipment) -> list[tuple[str, bytes]]:
     """Return a single (filename, bytes) workbook per shipment."""
     company = CompanyProfile.getSolo()
     filename = buildDocumentFilename(shipment)
+    temps = []
+    try:
+        if shipment.transport_mode == Shipment.TransportMode.AIR:
+            wb = _loadTemplate(AIR_TEMPLATE)
+            _writeAirWorkbook(wb, shipment, company, temps)
+        else:
+            wb = _loadTemplate(SEA_TEMPLATE)
+            _writeSeaWorkbook(wb, shipment, company, temps)
 
-    if shipment.transport_mode == Shipment.TransportMode.AIR:
-        wb = _loadTemplate(AIR_TEMPLATE)
-        _writeAirWorkbook(wb, shipment, company)
-    else:
-        wb = _loadTemplate(SEA_TEMPLATE)
-        _writeSeaWorkbook(wb, shipment, company)
-
-    buf = BytesIO()
-    wb.save(buf)
-    return [(filename, buf.getvalue())]
+        buf = BytesIO()
+        wb.save(buf)
+        return [(filename, buf.getvalue())]
+    finally:
+        for path, is_temp in temps:
+            cleanupTempPath(path, is_temp)
 
 
 def _deletePreviousGenerated(shipment: Shipment):
@@ -392,8 +470,20 @@ def generateAndAttachDocuments(shipment_id: int, user_id: int | None) -> list[in
 
     User = get_user_model()
     shipment = (
-        Shipment.objects.select_related("order", "customer", "end_customer")
-        .prefetch_related("items")
+        Shipment.objects.select_related(
+            "order",
+            "customer",
+            "end_customer",
+            "pre_pack_photo",
+            "small_pack_photo",
+            "large_pack_photo",
+        )
+        .prefetch_related(
+            Prefetch(
+                "items",
+                queryset=ShipmentItem.objects.select_related("product_photo", "inbox_photo"),
+            )
+        )
         .filter(pk=shipment_id)
         .first()
     )

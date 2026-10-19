@@ -92,3 +92,23 @@ class ArrivalReadState(models.Model):
 
     def __str__(self):
         return f"read#{self.user_id}"
+
+
+class ArrivalManualComplete(models.Model):
+    """未关联订单的人工确认。按标准化订单号保存，避免导入覆盖来料行时丢失。"""
+
+    norm_no = models.CharField(max_length=64, unique=True)
+    confirmed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="arrival_manual_completes",
+    )
+    confirmed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-id"]
+
+    def __str__(self):
+        return self.norm_no

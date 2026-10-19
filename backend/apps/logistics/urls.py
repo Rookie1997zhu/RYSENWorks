@@ -9,6 +9,7 @@ from apps.logistics.views import (
     ShipmentCalculateFreightView,
     ShipmentDetailView,
     ShipmentGenerateDocumentsView,
+    ShipmentPhotoUploadView,
 )
 
 urlpatterns = [
@@ -31,6 +32,11 @@ urlpatterns = [
         "logistics/shipments/<int:shipment_id>/generate-documents/",
         ShipmentGenerateDocumentsView.as_view(),
         name="shipment-generate-documents",
+    ),
+    path(
+        "logistics/shipments/<int:shipment_id>/photos/",
+        ShipmentPhotoUploadView.as_view(),
+        name="shipment-photos",
     ),
     path(
         "logistics/freight-rates/",

@@ -6,6 +6,19 @@
         <el-button v-if="canCreate" size="small" type="primary" @click="openDialog">
           {{ t('bom.open') }}
         </el-button>
+        <el-button v-if="canCreate && bom" size="small" @click="createAnother">
+          {{ t('bom.create') }}
+        </el-button>
+        <el-button
+          v-if="canDelete && bom"
+          size="small"
+          type="danger"
+          plain
+          :loading="deleting"
+          @click="deleteCurrentBom"
+        >
+          {{ t('bom.deleteBom') }}
+        </el-button>
         <el-upload
           v-if="canEdit"
           :show-file-list="false"
@@ -16,16 +29,16 @@
           <el-button size="small" :loading="importing">{{ t('bom.import') }}</el-button>
         </el-upload>
         <el-select
-          v-if="boms.length > 1"
+          v-if="boms.length >= 1"
           v-model="activeId"
           size="small"
-          style="width: 160px"
+          style="width: 180px"
           @change="onSelectBom"
         >
           <el-option
             v-for="b in boms"
             :key="b.id"
-            :label="`#${b.id} ${b.version || ''}`"
+            :label="bomOptionLabel(b)"
             :value="b.id"
           />
         </el-select>
@@ -143,7 +156,6 @@
       top="4vh"
       destroy-on-close
       class="bom-dialog"
-      @closed="onDialogClosed"
     >
       <el-form label-position="top" class="bom-form" @submit.prevent>
         <div class="form-grid">
@@ -298,6 +310,7 @@ import SheetTextCell from '@/components/SheetTextCell.vue'
 import { useDocumentSheet } from '@/composables/useDocumentSheet'
 import {
   bomCreateApi,
+  bomDeleteApi,
   bomDocumentDeleteApi,
   bomDocumentImportApi,
   bomDocumentListApi,
@@ -327,7 +340,9 @@ const canWrite = computed(() => canEdit.value || canCreate.value)
 
 const loading = ref(false)
 const saving = ref(false)
+const deleting = ref(false)
 const generating = ref(false)
+const pollingBomIds = new Set()
 const importing = ref(false)
 const dialogVisible = ref(false)
 const pickerVisible = ref(false)
@@ -505,8 +520,16 @@ function bomDocPollKey() {
   return `bom-doc:${props.orderId}`
 }
 
-function bomGenPollKey() {
-  return `bom-gen:${props.orderId}`
+function bomOptionLabel(item) {
+  const title = (item?.title || '').trim()
+  if (title) return title
+  const version = (item?.version || '').trim()
+  if (version) return version
+  return `#${item.id}`
+}
+
+function bomGenPollKey(bomId) {
+  return `bom-gen:${props.orderId}:${bomId}`
 }
 
 function stopDocumentPoll() {
@@ -695,20 +718,50 @@ async function deleteActiveDocument() {
   }
 }
 
+function syncGenerating() {
+  generating.value = Boolean(activeId.value && pollingBomIds.has(activeId.value))
+}
+
 function onSelectBom(id) {
   const current = boms.value.find((b) => b.id === id)
   applyBom(current || null)
+  syncGenerating()
 }
 
 async function openDialog() {
   if (!bom.value && canWrite.value) {
     await createBlank()
   }
-  dialogVisible.value = true
+  if (bom.value) dialogVisible.value = true
 }
 
-function onDialogClosed() {
-  stopPoll()
+async function createAnother() {
+  await createBlank()
+  if (bom.value?.id) dialogVisible.value = true
+}
+
+async function deleteCurrentBom() {
+  const id = bom.value?.id
+  if (!id) return
+  try {
+    await ElMessageBox.confirm(t('bom.deleteBomConfirm'), t('bom.deleteBom'))
+  } catch {
+    return
+  }
+  deleting.value = true
+  try {
+    await bomDeleteApi(id)
+    stopPoll(id)
+    dialogVisible.value = false
+    ElMessage.success(t('bom.deleted'))
+    activeId.value = null
+    await loadList()
+    emit('changed')
+  } catch (e) {
+    ElMessage.error(e?.message || t('bom.saveFailed'))
+  } finally {
+    deleting.value = false
+  }
 }
 
 async function createBlank() {
@@ -897,32 +950,42 @@ function clearRowImage(row) {
   row.image_url = ''
 }
 
-function stopPoll() {
-  unregisterPoll(bomGenPollKey())
+function stopPoll(bomId) {
+  if (bomId) {
+    unregisterPoll(bomGenPollKey(bomId))
+    pollingBomIds.delete(bomId)
+  } else {
+    for (const id of pollingBomIds) unregisterPoll(bomGenPollKey(id))
+    pollingBomIds.clear()
+  }
+  syncGenerating()
 }
 
-function startPoll() {
-  stopPoll()
+function startPoll(bomId) {
+  stopPoll(bomId)
+  pollingBomIds.add(bomId)
+  syncGenerating()
   let ticks = 0
   registerPoll(
-    bomGenPollKey(),
+    bomGenPollKey(bomId),
     async () => {
       ticks += 1
-      await loadList()
-      const status = bom.value?.generation_status
+      const res = await bomListApi(props.orderId)
+      const list = res.data || []
+      boms.value = list
+      const target = list.find((item) => item.id === bomId) || null
+      if (activeId.value === bomId) applyBom(target || list[0] || null)
+      const status = target?.generation_status
       if (status === 'done') {
         ElMessage.success(t('bom.generateDone'))
-        stopPoll()
-        generating.value = false
+        stopPoll(bomId)
         await loadDocuments()
         emit('changed')
       } else if (status === 'failed') {
-        ElMessage.error(bom.value?.generation_error || t('bom.generateFailed'))
-        stopPoll()
-        generating.value = false
-      } else if (ticks >= 40) {
-        stopPoll()
-        generating.value = false
+        ElMessage.error(target?.generation_error || t('bom.generateFailed'))
+        stopPoll(bomId)
+      } else if (!target || ticks >= 40) {
+        stopPoll(bomId)
       }
     },
     { maxTicks: 40 },
@@ -945,7 +1008,7 @@ async function generateDocument() {
     const res = await bomGenerateDocumentApi(bom.value.id)
     ElMessage.success(t('bom.generateQueued'))
     applyBom({ ...bom.value, generation_status: res.data?.generation_status || 'pending' })
-    startPoll()
+    startPoll(bom.value.id)
   } catch (e) {
     generating.value = false
     ElMessage.error(e?.message || t('bom.generateFailed'))

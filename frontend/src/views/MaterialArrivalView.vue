@@ -126,7 +126,7 @@
               </div>
             </template>
           </el-table-column>
-          <el-table-column prop="customer_order_no" :label="t('arrival.customerOrderNo')" min-width="220" sortable="custom">
+          <el-table-column prop="customer_order_no" :label="t('arrival.customerOrderNo')" min-width="300" sortable="custom">
             <template #default="{ row }">
               <router-link
                 v-if="row.order_id"
@@ -138,6 +138,17 @@
               <template v-else>
                 <span>{{ row.customer_order_no || '—' }}</span>
                 <el-tag size="small" type="info" class="kind-tag">{{ t('arrival.unlinked') }}</el-tag>
+                <el-button
+                  v-if="canMarkComplete(row)"
+                  class="mark-complete-btn"
+                  size="small"
+                  type="primary"
+                  plain
+                  :loading="markingOrderNo === row.customer_order_no"
+                  @click="markComplete(row)"
+                >
+                  {{ t('arrival.markComplete') }}
+                </el-button>
               </template>
             </template>
           </el-table-column>
@@ -210,6 +221,7 @@ import {
   arrivalCommitApi,
   arrivalHistoryApi,
   arrivalListApi,
+  arrivalManualCompleteApi,
   arrivalOrdersApi,
   arrivalPreviewApi,
   arrivalReadApi,
@@ -264,6 +276,7 @@ const orders = ref([])
 const loading = ref(false)
 const listSearch = ref(typeof route.query.search === 'string' ? route.query.search : '')
 const bucket = ref('open')
+const markingOrderNo = ref('')
 const changedOnly = ref(false)
 const page = ref(1)
 const pageSize = 50
@@ -401,6 +414,29 @@ async function loadLatest() {
     latest.value = (res.data || [])[0] || null
   } catch {
     latest.value = null
+  }
+}
+
+function canMarkComplete(row) {
+  if (bucket.value !== 'unlinked' || row?.order_id) return false
+  return Number(row.partial || 0) + Number(row.pending || 0) === 0 && Number(row.total || 0) > 0
+}
+
+async function markComplete(row) {
+  try {
+    await ElMessageBox.confirm(t('arrival.markCompleteConfirm'), t('arrival.markComplete'))
+  } catch {
+    return
+  }
+  markingOrderNo.value = row.customer_order_no
+  try {
+    await arrivalManualCompleteApi(row.customer_order_no)
+    ElMessage.success(t('arrival.markCompleteDone'))
+    reload()
+  } catch (error) {
+    ElMessage.error(error?.message || t('common.error'))
+  } finally {
+    markingOrderNo.value = ''
   }
 }
 
@@ -593,6 +629,10 @@ onMounted(async () => {
 }
 .kind-tag {
   margin-left: 6px;
+}
+.mark-complete-btn {
+  margin-left: 8px;
+  vertical-align: middle;
 }
 .order-link {
   color: var(--el-color-primary);

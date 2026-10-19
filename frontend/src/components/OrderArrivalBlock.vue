@@ -2,7 +2,18 @@
   <section class="arrival-block" v-loading="loading">
     <div class="arrival-header">
       <h3 class="arrival-title">{{ t('arrival.blockTitle') }}</h3>
-      <router-link class="arrival-link" :to="arrivalsLink">{{ t('arrival.viewInArrivals') }}</router-link>
+      <div class="arrival-actions">
+        <el-button
+          v-if="lines.length"
+          link
+          type="primary"
+          :loading="translating"
+          @click="toggleTranslation"
+        >
+          {{ translating ? t('order.translating') : t('order.translate') }}
+        </el-button>
+        <router-link class="arrival-link" :to="arrivalsLink">{{ t('arrival.viewInArrivals') }}</router-link>
+      </div>
     </div>
     <EmptyState v-if="!loading && !status" size="inline" :text="t('arrival.noneForOrder')" />
     <template v-else-if="status">
@@ -13,8 +24,22 @@
         <span class="muted">{{ t('arrival.pendingCount', { count: status.pending }) }}</span>
       </div>
       <el-table :data="lines" :row-class-name="rowClass" size="small">
-        <el-table-column prop="part_name" :label="t('arrival.partName')" min-width="120" />
-        <el-table-column prop="specification" :label="t('arrival.specification')" min-width="140" show-overflow-tooltip />
+        <el-table-column :label="t('arrival.partName')" min-width="120">
+          <template #default="{ row }">
+            <div>{{ row.part_name || '—' }}</div>
+            <div v-if="translatedText(row, 'part_name')" class="translated">
+              {{ t('order.translationLabel') }}：{{ translatedText(row, 'part_name') }}
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column :label="t('arrival.specification')" min-width="140">
+          <template #default="{ row }">
+            <div>{{ row.specification || '—' }}</div>
+            <div v-if="translatedText(row, 'specification')" class="translated">
+              {{ t('order.translationLabel') }}：{{ translatedText(row, 'specification') }}
+            </div>
+          </template>
+        </el-table-column>
         <el-table-column :label="t('arrival.orderQty')" width="100">
           <template #default="{ row }"><ArrivalValueCell :row="row" field="order_qty" /></template>
         </el-table-column>
@@ -24,7 +49,14 @@
         <el-table-column :label="t('arrival.planDate')" width="130">
           <template #default="{ row }"><ArrivalValueCell :row="row" field="plan_date" /></template>
         </el-table-column>
-        <el-table-column prop="supplier" :label="t('arrival.supplier')" min-width="120" show-overflow-tooltip />
+        <el-table-column :label="t('arrival.supplier')" min-width="120">
+          <template #default="{ row }">
+            <div>{{ row.supplier || '—' }}</div>
+            <div v-if="translatedText(row, 'supplier')" class="translated">
+              {{ t('order.translationLabel') }}：{{ translatedText(row, 'supplier') }}
+            </div>
+          </template>
+        </el-table-column>
         <el-table-column :label="t('arrival.status')" width="100">
           <template #default="{ row }">
             <el-tag :type="statusType(row.status)" size="small">{{ statusLabel(row.status) }}</el-tag>
@@ -39,7 +71,8 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { arrivalListApi, arrivalOrderStatusApi } from '@/api'
+import { ElMessage } from 'element-plus'
+import { arrivalListApi, arrivalOrderStatusApi, arrivalTranslationApi } from '@/api'
 import ArrivalValueCell from '@/components/ArrivalValueCell.vue'
 import EmptyState from '@/components/EmptyState.vue'
 
@@ -47,8 +80,13 @@ const props = defineProps({
   orderNo: { type: String, default: '' },
 })
 
-const { t } = useI18n()
+const TEXT_FIELDS = ['part_name', 'specification', 'supplier']
+
+const { t, locale } = useI18n()
 const loading = ref(false)
+const translating = ref(false)
+const showTranslation = ref(false)
+const translations = ref({})
 const status = ref(null)
 const lines = ref([])
 const linesTotal = ref(0)
@@ -79,11 +117,60 @@ function rowClass({ row }) {
   return row.is_changed ? 'arrival-changed' : ''
 }
 
+function fieldKey(row, field) {
+  return `${row.id}:${field}`
+}
+
+function translatedText(row, field) {
+  if (!showTranslation.value) return ''
+  return translations.value[fieldKey(row, field)] || ''
+}
+
+function translationFields() {
+  const fields = {}
+  for (const row of lines.value) {
+    for (const field of TEXT_FIELDS) {
+      const text = String(row[field] || '').trim()
+      if (text) fields[fieldKey(row, field)] = text
+    }
+  }
+  return fields
+}
+
+async function toggleTranslation() {
+  if (showTranslation.value) {
+    showTranslation.value = false
+    return
+  }
+  const fields = translationFields()
+  if (!Object.keys(fields).length) return
+  if (Object.keys(translations.value).length) {
+    showTranslation.value = true
+    return
+  }
+  translating.value = true
+  try {
+    const res = await arrivalTranslationApi(locale.value, fields)
+    translations.value = res.data?.fields || {}
+    showTranslation.value = true
+  } catch (e) {
+    if (e?.code === 'GEMINI_NOT_CONFIGURED') {
+      ElMessage.error(t('order.translationNotConfigured'))
+    } else {
+      ElMessage.error(t('order.translationFailed'))
+    }
+  } finally {
+    translating.value = false
+  }
+}
+
 async function load() {
   const orderNo = (props.orderNo || '').trim()
   status.value = null
   lines.value = []
   linesTotal.value = 0
+  translations.value = {}
+  showTranslation.value = false
   if (!orderNo) return
   loading.value = true
   try {
@@ -103,6 +190,10 @@ async function load() {
 }
 
 watch(() => props.orderNo, load, { immediate: true })
+watch(locale, () => {
+  translations.value = {}
+  showTranslation.value = false
+})
 </script>
 
 <style scoped>
@@ -119,6 +210,17 @@ watch(() => props.orderNo, load, { immediate: true })
   justify-content: space-between;
   gap: 8px;
   margin-bottom: 8px;
+}
+.arrival-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.translated {
+  margin-top: 2px;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  line-height: 1.4;
 }
 .arrival-title {
   margin: 0;

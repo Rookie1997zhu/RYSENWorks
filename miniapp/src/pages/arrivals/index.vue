@@ -76,6 +76,12 @@
                 @click.stop="openOrder(row)"
               >{{ row.customer_order_no || '—' }}</text>
               <text v-if="!row.order_id" class="tag muted-tag">{{ t('arrival.unlinked') }}</text>
+              <button
+                v-if="canMarkComplete(row)"
+                class="complete-btn"
+                size="mini"
+                @click.stop="markComplete(row)"
+              >{{ t('arrival.markComplete') }}</button>
               <text v-if="row.changed > 0" class="tag">{{ t('arrival.changedBadge', { count: row.changed }) }}</text>
             </view>
             <text class="progress">{{ t('arrival.progress', { complete: row.complete, total: row.total }) }}</text>
@@ -136,6 +142,7 @@ import {
   arrivalCommitApi,
   arrivalHistoryApi,
   arrivalListApi,
+  arrivalManualCompleteApi,
   arrivalOrdersApi,
   arrivalPreviewApi,
   arrivalReadApi,
@@ -221,6 +228,28 @@ function failMessage(err) {
   const code = err && err.code
   if (code && te(`errors.${code}`)) return t(`errors.${code}`)
   return (err && err.message) || t('common.loadFailed')
+}
+
+function canMarkComplete(row) {
+  if (bucket.value !== 'unlinked' || row?.order_id) return false
+  return Number(row.partial || 0) + Number(row.pending || 0) === 0 && Number(row.total || 0) > 0
+}
+
+function markComplete(row) {
+  uni.showModal({
+    title: t('arrival.markComplete'),
+    content: t('arrival.markCompleteConfirm'),
+    success: async (res) => {
+      if (!res.confirm) return
+      try {
+        await arrivalManualCompleteApi(row.customer_order_no)
+        uni.showToast({ title: t('arrival.markCompleteDone'), icon: 'none' })
+        await reload()
+      } catch (err) {
+        uni.showToast({ title: failMessage(err), icon: 'none' })
+      }
+    },
+  })
 }
 
 function bucketLabel(item) {
@@ -618,6 +647,14 @@ onReachBottom(() => {
   border-radius: 8rpx;
 }
 .muted-tag { color: #667; background: #eef2f5; }
+.complete-btn {
+  margin: 0;
+  padding: 0 16rpx;
+  line-height: 1.8;
+  font-size: 22rpx;
+  background: #1a3a4a !important;
+  color: #fff !important;
+}
 .muted { color: #7a8a94; font-size: 24rpx; }
 .pad { display: block; padding: 8rpx 0; }
 .nested { margin-top: 12rpx; padding-top: 12rpx; border-top: 1px solid #eef2f5; }
