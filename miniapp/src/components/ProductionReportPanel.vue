@@ -3,8 +3,11 @@
     <view class="head">
       <text class="title">{{ t('orderDetail.productionReport.title') }}</text>
       <view v-if="canWrite" class="actions">
-        <button class="ghost" size="mini" :loading="downloading" @click="downloadTemplate">
-          {{ t('orderDetail.productionReport.downloadTemplate') }}
+        <button class="ghost" size="mini" :loading="downloading === 'ko'" @click="downloadTemplate('ko')">
+          {{ t('orderDetail.productionReport.downloadTemplateKo') }}
+        </button>
+        <button class="ghost" size="mini" :loading="downloading === 'zh'" @click="downloadTemplate('zh')">
+          {{ t('orderDetail.productionReport.downloadTemplateZh') }}
         </button>
         <button class="primary" size="mini" @click="openCreate">{{ t('orderDetail.productionReport.add') }}</button>
       </view>
@@ -15,8 +18,6 @@
       <text class="date">{{ row.work_date }}</text>
       <text class="meta">
         {{ t('orderDetail.productionReport.completedQty') }} {{ row.completed_qty }}
-        · {{ t('orderDetail.productionReport.defectQty') }} {{ row.defect_qty }}
-        · {{ t('orderDetail.productionReport.defectRate') }} {{ formatRate(row.defect_rate) }}
       </text>
       <text v-if="row.remark" class="meta">{{ row.remark }}</text>
       <view v-if="canWrite" class="row-actions">
@@ -36,9 +37,6 @@
         </picker>
         <text class="label">{{ t('orderDetail.productionReport.completedQty') }}</text>
         <input class="input" type="number" v-model="form.completed_qty" />
-        <text class="label">{{ t('orderDetail.productionReport.defectQty') }}</text>
-        <input class="input" type="number" v-model="form.defect_qty" />
-        <text class="label">{{ t('orderDetail.productionReport.defectRate') }} {{ formatRate(previewRate) }}</text>
         <text class="label">{{ t('orderDetail.productionReport.remark') }}</text>
         <textarea class="textarea" v-model="form.remark" maxlength="2000" />
         <view class="dialog-actions">
@@ -74,35 +72,20 @@ const canWrite = computed(() => {
 
 const rows = ref([])
 const loading = ref(false)
-const downloading = ref(false)
+const downloading = ref('')
 const dialogVisible = ref(false)
 const saving = ref(false)
 const editingId = ref(null)
 const form = reactive({
   work_date: '',
   completed_qty: '0',
-  defect_qty: '0',
   remark: '',
-})
-
-const previewRate = computed(() => {
-  const completed = Number(form.completed_qty) || 0
-  const defect = Number(form.defect_qty) || 0
-  if (completed <= 0) return null
-  return defect / completed
 })
 
 function failMessage(err) {
   const code = err && err.code
   if (code && te(`errors.${code}`)) return t(`errors.${code}`)
   return (err && err.message) || t('common.loadFailed')
-}
-
-function formatRate(rate) {
-  if (rate === null || rate === undefined || rate === '') return '—'
-  const number = Number(rate)
-  if (!Number.isFinite(number)) return '—'
-  return `${(number * 100).toFixed(2)}%`
 }
 
 function todayIso() {
@@ -135,7 +118,6 @@ function openCreate() {
   editingId.value = null
   form.work_date = todayIso()
   form.completed_qty = '0'
-  form.defect_qty = '0'
   form.remark = ''
   dialogVisible.value = true
 }
@@ -144,7 +126,6 @@ function openEdit(row) {
   editingId.value = row.id
   form.work_date = row.work_date
   form.completed_qty = String(row.completed_qty ?? 0)
-  form.defect_qty = String(row.defect_qty ?? 0)
   form.remark = row.remark || ''
   dialogVisible.value = true
 }
@@ -152,10 +133,7 @@ function openEdit(row) {
 function validateForm() {
   if (!form.work_date) return t('orderDetail.productionReport.workDateRequired')
   const completed = Number(form.completed_qty)
-  const defect = Number(form.defect_qty)
-  if (!Number.isFinite(completed) || !Number.isFinite(defect)) return t('orderDetail.productionReport.qtyRequired')
-  if (defect > completed) return t('orderDetail.productionReport.defectTooLarge')
-  if (completed === 0 && defect > 0) return t('orderDetail.productionReport.defectNeedCompleted')
+  if (!Number.isFinite(completed) || completed < 0) return t('orderDetail.productionReport.qtyRequired')
   return ''
 }
 
@@ -169,7 +147,6 @@ async function save() {
   const payload = {
     work_date: form.work_date,
     completed_qty: Number(form.completed_qty) || 0,
-    defect_qty: Number(form.defect_qty) || 0,
     remark: form.remark || '',
   }
   try {
@@ -206,10 +183,10 @@ function removeRow(row) {
   })
 }
 
-async function downloadTemplate() {
-  downloading.value = true
+async function downloadTemplate(lang) {
+  downloading.value = lang
   try {
-    const filePath = await productionDefectReportTemplateApi()
+    const filePath = await productionDefectReportTemplateApi(lang)
     uni.openDocument({
       filePath,
       fileType: 'docx',
@@ -224,7 +201,7 @@ async function downloadTemplate() {
   } catch (err) {
     uni.showToast({ title: failMessage(err), icon: 'none' })
   } finally {
-    downloading.value = false
+    downloading.value = ''
   }
 }
 

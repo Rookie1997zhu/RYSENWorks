@@ -26,6 +26,10 @@
       v-if="stage === 'production' && !auth.isCustomer"
       :order-id="orderId"
     />
+    <QualityInspectionPanel
+      v-if="stage === 'production' && !auth.isCustomer"
+      :order-id="orderId"
+    />
 
     <!-- 文件区：点击打开弹窗 -->
     <section v-if="canViewFiles" class="panel-inner files-entry-section">
@@ -209,6 +213,7 @@ import ShipmentPanel from '@/components/ShipmentPanel.vue'
 import BomPanel from '@/components/BomPanel.vue'
 import ProformaInvoicePanel from '@/components/ProformaInvoicePanel.vue'
 import ProductionReportPanel from '@/components/ProductionReportPanel.vue'
+import QualityInspectionPanel from '@/components/QualityInspectionPanel.vue'
 import { useAuthStore } from '@/stores/auth'
 import { formatDateTime } from '@/utils/formatDateTime'
 

@@ -26,8 +26,57 @@
     <div v-if="loading" class="muted">{{ t('common.loading') }}</div>
     <EmptyState v-else-if="!shipment" :text="t('shipment.empty')" />
     <template v-else>
-      <el-form label-position="top" class="shipment-form" @submit.prevent>
-        <div class="form-row">
+      <div class="shipment-summary">
+        <div class="summary-facts">
+          <el-tag>{{ modeLabel(form.transport_mode) }}</el-tag>
+          <span>{{ t('shipment.invoiceNo') }}: {{ form.invoice_no || '—' }}</span>
+          <span>{{ t('shipment.invoiceDate') }}: {{ form.invoice_date || '—' }}</span>
+          <span>{{ t('shipment.itemCount', { count: form.items.length }) }}</span>
+          <span v-if="form.transport_mode === 'air'">{{ t('shipment.photoCount', { count: airPhotoCount }) }}</span>
+        </div>
+        <div v-if="shipment.generation_status && shipment.generation_status !== 'idle'" class="gen-status">
+          <span>{{ t('shipment.generationStatus') }}: {{ t(`shipment.gen.${shipment.generation_status}`) }}</span>
+          <span v-if="shipment.generation_error" class="err">{{ shipment.generation_error }}</span>
+        </div>
+        <div class="summary-actions">
+          <el-button size="small" type="primary" @click="editorVisible = true">
+            {{ canWrite ? t('shipment.editShipment') : t('shipment.viewShipment') }}
+          </el-button>
+          <el-button size="small" type="success" :loading="generating" @click="generateDocs">
+            {{ t('shipment.generateDocuments') }}
+          </el-button>
+        </div>
+      </div>
+
+      <DocumentEditorShell
+        v-model="editorVisible"
+        :title="t('shipment.title')"
+        :default-open="['basic']"
+        @resized="repositionHandle"
+      >
+        <template #status>
+          <el-tag>{{ modeLabel(form.transport_mode) }}</el-tag>
+          <span v-if="shipment.generation_status && shipment.generation_status !== 'idle'" class="muted">
+            {{ t('shipment.generationStatus') }}: {{ t(`shipment.gen.${shipment.generation_status}`) }}
+          </span>
+        </template>
+        <template v-if="canWrite" #actions>
+          <el-button type="primary" :loading="saving" @click="save">{{ t('common.save') }}</el-button>
+          <el-button v-if="form.transport_mode === 'air'" :loading="calculating" @click="calculateFreight">
+            {{ t('shipment.calculateFreight') }}
+          </el-button>
+          <el-button type="success" :loading="generating" @click="generateDocs">
+            {{ t('shipment.generateDocuments') }}
+          </el-button>
+        </template>
+        <template #info>
+          <el-form label-position="top" class="shipment-form" @submit.prevent>
+            <el-collapse-item name="basic">
+              <template #title>
+                {{ t('common.basicInfo') }}
+                <span class="doc-editor-summary">{{ modeLabel(form.transport_mode) }} · {{ form.invoice_no || '—' }}</span>
+              </template>
+              <div class="form-row">
           <el-form-item :label="t('shipment.transportMode')">
             <el-radio-group v-model="form.transport_mode" :disabled="!canWrite" @change="onModeChange">
               <el-radio-button value="air">{{ t('shipment.air') }}</el-radio-button>
@@ -42,7 +91,7 @@
           </el-form-item>
         </div>
 
-        <div class="form-grid">
+              <div class="doc-editor-fields">
           <el-form-item :label="t('shipment.invoiceNo')">
             <el-input
               v-model="form.invoice_no"
@@ -112,9 +161,10 @@
             />
           </el-form-item>
         </div>
+            </el-collapse-item>
 
-        <h4 class="sub-title">{{ t('shipment.consignee') }}</h4>
-        <div class="form-grid">
+            <el-collapse-item name="consignee" :title="t('shipment.consignee')">
+        <div class="doc-editor-fields">
           <el-form-item :label="t('shipment.consigneeSourceType')">
             <el-radio-group
               v-model="consigneeSourceType"
@@ -183,55 +233,9 @@
             <el-input v-model="form.consignee_address_ko" :disabled="!canWrite" />
           </el-form-item>
         </div>
+            </el-collapse-item>
 
-        <div class="section-head items-head">
-          <h4 class="sub-title">{{ t('shipment.items') }}</h4>
-          <el-button v-if="canWrite" size="small" @click="addItem">{{ t('shipment.addItem') }}</el-button>
-        </div>
-
-        <div ref="itemsTableRef" class="items-table-wrap">
-          <p v-if="canWrite" class="sheet-hint">{{ t('sheet.hint') }}</p>
-          <el-table :data="form.items" border size="small" class="items-table">
-            <el-table-column
-              v-for="col in sheetColumns"
-              :key="col.key"
-              :label="col.label"
-              :width="col.width"
-              :min-width="col.minWidth"
-            >
-              <template #default="{ row, $index }">
-                <SheetImageCell
-                  v-if="col.type === 'image'"
-                  :row="row"
-                  :row-index="$index"
-                  :column="col"
-                  :locked="!canWrite"
-                  :image-key="col.imageKey"
-                  :upload-label="t('shipment.uploadPhoto')"
-                  :remove-label="t('common.delete')"
-                  :place="(files) => placeImages($index, files, col)"
-                  :clear="() => clearImageTracked(row, col)"
-                />
-                <SheetTextCell
-                  v-else
-                  :row="row"
-                  :row-index="$index"
-                  :column="col"
-                  :locked="!canWrite"
-                  @change="recalcRow(row)"
-                />
-              </template>
-            </el-table-column>
-            <el-table-column v-if="canWrite" width="60" fixed="right">
-              <template #default="{ $index }">
-                <el-button link type="danger" @click="removeItem($index)">{{ t('common.delete') }}</el-button>
-              </template>
-            </el-table-column>
-          </el-table>
-        </div>
-
-        <div v-if="form.transport_mode === 'air'" class="pack-photos">
-          <h4 class="sub-title">{{ t('shipment.packPhotos') }}</h4>
+            <el-collapse-item v-if="form.transport_mode === 'air'" name="photos" :title="t('shipment.packPhotos')">
           <div class="pack-photo-grid">
             <div v-for="slot in airPhotoSlots" :key="slot.key" class="pack-photo-slot">
               <span class="pack-photo-label">{{ t(slot.label) }}</span>
@@ -264,10 +268,9 @@
               <span v-else-if="!form[slot.urlKey]" class="muted">—</span>
             </div>
           </div>
-        </div>
+            </el-collapse-item>
 
-        <div v-if="form.transport_mode === 'air'" class="freight-box">
-          <h4 class="sub-title">{{ t('shipment.freight') }}</h4>
+            <el-collapse-item v-if="form.transport_mode === 'air'" name="freight" :title="t('shipment.freight')">
           <div v-if="freightResult" class="freight-grid">
             <div>{{ t('shipment.actualWeight') }}: {{ freightResult.selected?.actual_weight }}</div>
             <div>{{ t('shipment.volumeWeight') }}: {{ freightResult.selected?.volume_weight }}</div>
@@ -277,33 +280,59 @@
             <div>{{ t('shipment.prepaidAmount') }}: {{ freightResult.prepaid?.freight_amount }} {{ freightResult.prepaid?.freight_currency }}</div>
           </div>
           <p v-else class="muted">{{ t('shipment.freightHint') }}</p>
+            </el-collapse-item>
+          </el-form>
+        </template>
+        <template #toolbar>
+          <h4 class="sub-title">{{ t('shipment.items') }}</h4>
+          <el-button v-if="canWrite" size="small" @click="addItem">{{ t('shipment.addItem') }}</el-button>
+          <p v-if="canWrite" class="sheet-hint sheet-hint-full">{{ t('sheet.hint') }}</p>
+        </template>
+        <template #table="{ tableHeight }">
+        <div ref="itemsTableRef" class="items-table-wrap">
+          <el-table :data="form.items" border class="items-table" :height="tableHeight">
+            <el-table-column
+              v-for="col in sheetColumns"
+              :key="col.key"
+              :label="col.label"
+              :width="col.width"
+              :min-width="col.minWidth"
+              :fixed="col.fixed ? 'left' : false"
+            >
+              <template #default="{ row, $index }">
+                <SheetImageCell
+                  v-if="col.type === 'image'"
+                  :row="row"
+                  :row-index="$index"
+                  :column="col"
+                  :locked="!canWrite"
+                  :image-key="col.imageKey"
+                  :upload-label="t('shipment.uploadPhoto')"
+                  :remove-label="t('common.delete')"
+                  :place="(files) => placeImages($index, files, col)"
+                  :clear="() => clearImageTracked(row, col)"
+                />
+                <SheetTextCell
+                  v-else
+                  :row="row"
+                  :row-index="$index"
+                  :column="col"
+                  :locked="!canWrite"
+                  :editing="isCellEditing($index, col.key)"
+                  @change="recalcRow(row)"
+                />
+              </template>
+            </el-table-column>
+            <el-table-column v-if="canWrite" width="60" fixed="right">
+              <template #default="{ $index }">
+                <el-button link type="danger" @click="removeItem($index)">{{ t('common.delete') }}</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
         </div>
-
-        <div v-if="shipment.generation_status && shipment.generation_status !== 'idle'" class="gen-status">
-          <span>{{ t('shipment.generationStatus') }}: {{ t(`shipment.gen.${shipment.generation_status}`) }}</span>
-          <span v-if="shipment.generation_error" class="err">{{ shipment.generation_error }}</span>
-        </div>
-
-        <div v-if="canWrite" class="actions">
-          <el-button type="primary" :loading="saving" @click="save">{{ t('common.save') }}</el-button>
-          <el-button
-            v-if="form.transport_mode === 'air'"
-            :loading="calculating"
-            @click="calculateFreight"
-          >
-            {{ t('shipment.calculateFreight') }}
-          </el-button>
-          <el-button type="success" :loading="generating" @click="generateDocs">
-            {{ t('shipment.generateDocuments') }}
-          </el-button>
-        </div>
-      </el-form>
+        </template>
+      </DocumentEditorShell>
     </template>
-    <PasteReviewDialog
-      v-model:visible="pasteDialogVisible"
-      :preview="pastePreview"
-      @confirm="confirmPaste"
-    />
     <SheetContextMenu
       :open="menu.open"
       :x="menu.x"
@@ -332,8 +361,8 @@ import {
   shipmentUpdateApi,
 } from '@/api'
 import { useAuthStore } from '@/stores/auth'
+import DocumentEditorShell from '@/components/DocumentEditorShell.vue'
 import EmptyState from '@/components/EmptyState.vue'
-import PasteReviewDialog from '@/components/PasteReviewDialog.vue'
 import SheetContextMenu from '@/components/SheetContextMenu.vue'
 import SheetImageCell from '@/components/SheetImageCell.vue'
 import SheetTextCell from '@/components/SheetTextCell.vue'
@@ -360,6 +389,7 @@ const generating = ref(false)
 const shipments = ref([])
 const activeId = ref(null)
 const shipment = ref(null)
+const editorVisible = ref(false)
 const freightResult = ref(null)
 const orderMeta = ref(null)
 const consigneeSourceType = ref('end_customer')
@@ -419,6 +449,7 @@ const airPhotoSlots = [
   { key: 'small_pack_photo', urlKey: 'small_pack_photo_url', label: 'shipment.smallPackPhoto' },
   { key: 'large_pack_photo', urlKey: 'large_pack_photo_url', label: 'shipment.largePackPhoto' },
 ]
+const airPhotoCount = computed(() => airPhotoSlots.filter((slot) => form[slot.key]).length)
 
 function formatBilingualLabel(nameEn, nameKo, fallback = '') {
   const en = (nameEn || '').trim()
@@ -729,53 +760,52 @@ function removeItem(index) {
 const itemsTableRef = ref(null)
 const sheetColumns = computed(() => {
   const cols = [
-    { key: 'line_no', label: '', type: 'computed', width: 44, display: (_row, index) => index + 1 },
-    { key: 'description', label: t('shipment.description'), type: 'text', minWidth: 140 },
+    { key: 'line_no', label: '', type: 'computed', width: 56, fixed: true, display: (_row, index) => index + 1 },
+    { key: 'description', label: t('shipment.description'), type: 'text', width: 200, fixed: true },
   ]
   if (form.transport_mode === 'sea') {
     cols.push(
-      { key: 'name_cn', label: t('shipment.nameCn'), type: 'text', minWidth: 100 },
-      { key: 'art_no', label: t('shipment.artNo'), type: 'text', width: 100 },
-      { key: 'product_use', label: t('shipment.productUse'), type: 'text', minWidth: 120 },
-      { key: 'product_photo', label: t('shipment.productPhoto'), type: 'image', imageKey: 'product_photo', width: 110 },
-      { key: 'inbox_photo', label: t('shipment.inboxPhoto'), type: 'image', imageKey: 'inbox_photo', width: 110 },
+      { key: 'name_cn', label: t('shipment.nameCn'), type: 'text', minWidth: 120 },
+      { key: 'art_no', label: t('shipment.artNo'), type: 'text', width: 120 },
+      { key: 'product_use', label: t('shipment.productUse'), type: 'text', minWidth: 144 },
+      { key: 'product_photo', label: t('shipment.productPhoto'), type: 'image', imageKey: 'product_photo', width: 120 },
+      { key: 'inbox_photo', label: t('shipment.inboxPhoto'), type: 'image', imageKey: 'inbox_photo', width: 120 },
     )
   }
   cols.push(
-    { key: 'quantity', label: t('shipment.quantity'), type: 'number', width: 90 },
-    { key: 'qty_per_carton', label: t('shipment.qtyPerCarton'), type: 'number', width: 90 },
-    { key: 'cartons', label: t('shipment.cartons'), type: 'computed', width: 80, display: (row) => displayNum(row.cartons) },
-    { key: 'gross_per_carton', label: t('shipment.grossPerCarton'), type: 'number', width: 90 },
-    { key: 'gross_weight', label: t('shipment.grossWeight'), type: 'computed', width: 90, display: (row) => displayNum(row.gross_weight) },
+    { key: 'quantity', label: t('shipment.quantity'), type: 'number', width: 108 },
+    { key: 'qty_per_carton', label: t('shipment.qtyPerCarton'), type: 'number', width: 108 },
+    { key: 'cartons', label: t('shipment.cartons'), type: 'computed', width: 96, display: (row) => displayNum(row.cartons) },
+    { key: 'gross_per_carton', label: t('shipment.grossPerCarton'), type: 'number', width: 108 },
+    { key: 'gross_weight', label: t('shipment.grossWeight'), type: 'computed', width: 108, display: (row) => displayNum(row.gross_weight) },
   )
   if (form.transport_mode === 'sea') {
-    cols.push({ key: 'net_per_carton', label: t('shipment.netPerCarton'), type: 'number', width: 90 })
+    cols.push({ key: 'net_per_carton', label: t('shipment.netPerCarton'), type: 'number', width: 108 })
   }
   cols.push(
-    { key: 'length_cm', label: t('shipment.L'), type: 'number', width: 70 },
-    { key: 'width_cm', label: t('shipment.W'), type: 'number', width: 70 },
-    { key: 'height_cm', label: t('shipment.H'), type: 'number', width: 70 },
-    { key: 'cbm', label: t('shipment.cbm'), type: 'computed', width: 90, display: (row) => displayNum(row.cbm) },
-    { key: 'unit_price', label: t('shipment.unitPrice'), type: 'number', width: 90 },
-    { key: 'amount', label: t('shipment.amount'), type: 'computed', width: 90, display: (row) => displayNum(row.amount) },
-    { key: 'hs_code', label: t('shipment.hsCode'), type: 'text', width: 110 },
+    { key: 'length_cm', label: t('shipment.L'), type: 'number', width: 84 },
+    { key: 'width_cm', label: t('shipment.W'), type: 'number', width: 84 },
+    { key: 'height_cm', label: t('shipment.H'), type: 'number', width: 84 },
+    { key: 'cbm', label: t('shipment.cbm'), type: 'computed', width: 108, display: (row) => displayNum(row.cbm) },
+    { key: 'unit_price', label: t('shipment.unitPrice'), type: 'number', width: 108 },
+    { key: 'amount', label: t('shipment.amount'), type: 'computed', width: 108, display: (row) => displayNum(row.amount) },
+    { key: 'hs_code', label: t('shipment.hsCode'), type: 'text', width: 132 },
   )
   return cols
 })
 const {
+  isCellEditing,
   menu,
   closeMenu,
   insertAbove,
   insertBelow,
   deleteSelectedRows,
   clearSelectionContents,
-  pasteDialogVisible,
-  pastePreview,
-  confirmPaste,
   clearHistory,
   pushHistory,
   placeImages,
   clearImageTracked,
+  repositionHandle,
 } = useDocumentSheet({
   containerRef: itemsTableRef,
   canWrite,
@@ -929,6 +959,7 @@ async function createBlank() {
     applyShipment(res.data)
     await loadList()
     applyShipment(shipments.value.find((s) => s.id === res.data.id) || res.data)
+    editorVisible.value = true
   } catch (e) {
     ElMessage.error(e?.message || t('shipment.saveFailed'))
   } finally {
@@ -1102,7 +1133,29 @@ onBeforeUnmount(stopPoll)
   margin-top: 8px;
 }
 .items-table-wrap {
-  overflow-x: auto;
+  height: 100%;
+  overflow: hidden;
+}
+.shipment-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.summary-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  font-size: 13px;
+}
+.summary-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.sheet-hint-full {
+  flex: 1 0 100%;
+  margin: 0;
 }
 .freight-box,
 .pack-photos {

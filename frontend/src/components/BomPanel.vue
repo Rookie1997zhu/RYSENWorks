@@ -149,68 +149,87 @@
       </div>
     </el-dialog>
 
-    <el-dialog
+    <DocumentEditorShell
       v-model="dialogVisible"
       :title="t('bom.dialogTitle')"
-      width="92%"
-      top="4vh"
-      destroy-on-close
-      class="bom-dialog"
+      :default-open="infoDefaultOpen"
+      @resized="repositionHandle"
     >
-      <el-form label-position="top" class="bom-form" @submit.prevent>
-        <div class="form-grid">
-          <el-form-item :label="t('bom.title')">
-            <el-input v-model="form.title" :disabled="!canWrite" />
-          </el-form-item>
-          <el-form-item :label="t('bom.version')">
-            <el-input v-model="form.version" :disabled="!canWrite" />
-          </el-form-item>
-          <el-form-item :label="t('bom.docDate')">
-            <el-date-picker
-              v-model="form.doc_date"
-              type="date"
-              value-format="YYYY-MM-DD"
-              :disabled="!canWrite"
-              style="width: 100%"
-            />
-          </el-form-item>
-          <el-form-item :label="t('bom.author')">
-            <el-input v-model="form.author" :disabled="!canWrite" />
-          </el-form-item>
-          <el-form-item :label="t('bom.planQuantity')">
-            <el-input v-model="form.plan_quantity" :disabled="!canWrite" />
-          </el-form-item>
-          <el-form-item :label="t('bom.salePrice')">
-            <el-input v-model="form.sale_price" :disabled="!canWrite" />
-          </el-form-item>
-          <el-form-item :label="t('bom.exchangeRate')">
-            <el-input v-model="form.exchange_rate" :disabled="!canWrite" />
-          </el-form-item>
-          <el-form-item :label="t('bom.status')">
-            <el-tag :type="form.status === 'confirmed' ? 'success' : 'info'">
-              {{ statusLabel(form.status) }}
-            </el-tag>
-          </el-form-item>
+      <template #status>
+        <el-tag :type="form.status === 'confirmed' ? 'success' : 'info'">
+          {{ statusLabel(form.status) }}
+        </el-tag>
+        <span class="muted">
+          {{ t('bom.generationStatus') }}: {{ genLabel(bom?.generation_status || form._gen) }}
+        </span>
+      </template>
+      <template v-if="canWrite" #actions>
+        <el-button :loading="saving" @click="save('draft')">{{ t('bom.saveDraft') }}</el-button>
+        <el-button type="primary" :loading="saving" @click="save('confirmed')">
+          {{ t('bom.saveConfirm') }}
+        </el-button>
+        <el-button type="success" :loading="generating" @click="generateDocument">
+          {{ t('bom.generateDocument') }}
+        </el-button>
+      </template>
+      <template #info>
+        <el-collapse-item name="info">
+          <template #title>
+            {{ t('common.basicInfo') }}
+            <span v-if="infoSummary" class="doc-editor-summary">{{ infoSummary }}</span>
+          </template>
+          <el-form label-position="top" class="bom-form" @submit.prevent>
+            <div class="doc-editor-fields">
+              <el-form-item :label="t('bom.title')">
+                <el-input v-model="form.title" :disabled="!canWrite" />
+              </el-form-item>
+              <el-form-item :label="t('bom.version')">
+                <el-input v-model="form.version" :disabled="!canWrite" />
+              </el-form-item>
+              <el-form-item :label="t('bom.docDate')">
+                <el-date-picker
+                  v-model="form.doc_date"
+                  type="date"
+                  value-format="YYYY-MM-DD"
+                  :disabled="!canWrite"
+                  style="width: 100%"
+                />
+              </el-form-item>
+              <el-form-item :label="t('bom.author')">
+                <el-input v-model="form.author" :disabled="!canWrite" />
+              </el-form-item>
+              <el-form-item :label="t('bom.planQuantity')">
+                <el-input v-model="form.plan_quantity" :disabled="!canWrite" />
+              </el-form-item>
+              <el-form-item :label="t('bom.salePrice')">
+                <el-input v-model="form.sale_price" :disabled="!canWrite" />
+              </el-form-item>
+              <el-form-item :label="t('bom.exchangeRate')">
+                <el-input v-model="form.exchange_rate" :disabled="!canWrite" />
+              </el-form-item>
+            </div>
+          </el-form>
+        </el-collapse-item>
+      </template>
+      <template #toolbar>
+        <h4>{{ t('bom.items') }}</h4>
+        <div v-if="canWrite" class="toolbar-actions">
+          <el-button size="small" @click="pickerVisible = true">{{ t('bom.pickStock') }}</el-button>
+          <el-button size="small" @click="addItemRow">{{ t('bom.addItem') }}</el-button>
+          <el-button size="small" @click="addGroupRow">{{ t('bom.addGroup') }}</el-button>
         </div>
-
-        <div class="items-toolbar">
-          <h4>{{ t('bom.items') }}</h4>
-          <div v-if="canWrite" class="toolbar-actions">
-            <el-button size="small" @click="pickerVisible = true">{{ t('bom.pickStock') }}</el-button>
-            <el-button size="small" @click="addItemRow">{{ t('bom.addItem') }}</el-button>
-            <el-button size="small" @click="addGroupRow">{{ t('bom.addGroup') }}</el-button>
-          </div>
-        </div>
-
+        <p v-if="canWrite" class="sheet-hint sheet-hint-full">{{ t('sheet.hint') }}</p>
+      </template>
+      <template #table="{ tableHeight }">
         <div ref="itemsTableRef" class="items-table-host">
-        <p v-if="canWrite" class="sheet-hint">{{ t('sheet.hint') }}</p>
-        <el-table :data="form.items" border size="small" class="items-table" max-height="420">
+        <el-table :data="form.items" border class="items-table" :height="tableHeight">
           <el-table-column
             v-for="col in sheetColumns"
             :key="col.key"
             :label="col.label"
             :width="col.width"
             :min-width="col.minWidth"
+            :fixed="col.fixed ? 'left' : false"
           >
             <template #default="{ row, $index }">
               <SheetImageCell
@@ -232,6 +251,7 @@
                 :column="col"
                 :locked="!canWrite"
                 :group="row.row_type === 'group'"
+                :editing="isCellEditing($index, col.key)"
                 :input-class="row.row_type === 'group' && col.key === 'part_name' ? 'is-group' : ''"
                 @change="recalcRow(row)"
               />
@@ -248,7 +268,8 @@
           </el-table-column>
         </el-table>
         </div>
-
+      </template>
+      <template #extra>
         <h4 class="sub-title">{{ t('bom.summary') }}</h4>
         <div class="summary-grid">
           <div><span class="label">{{ t('bom.mc') }}</span><strong>{{ summary.mc }}</strong></div>
@@ -258,32 +279,10 @@
           <div><span class="label">{{ t('bom.totalBenefit') }}</span><strong>{{ summary.total_benefit }}</strong></div>
           <div><span class="label">{{ t('bom.kPrice') }} (MC)</span><strong>{{ summary.mc_k }}</strong></div>
         </div>
-      </el-form>
-
-      <template v-if="canWrite" #footer>
-        <div class="dialog-footer">
-          <span class="gen-status muted">
-            {{ t('bom.generationStatus') }}: {{ genLabel(bom?.generation_status || form._gen) }}
-          </span>
-          <div class="footer-actions">
-            <el-button :loading="saving" @click="save('draft')">{{ t('bom.saveDraft') }}</el-button>
-            <el-button type="primary" :loading="saving" @click="save('confirmed')">
-              {{ t('bom.saveConfirm') }}
-            </el-button>
-            <el-button type="success" :loading="generating" @click="generateDocument">
-              {{ t('bom.generateDocument') }}
-            </el-button>
-          </div>
-        </div>
       </template>
-    </el-dialog>
+    </DocumentEditorShell>
 
     <StockItemPicker v-model="pickerVisible" @confirm="onPickStock" />
-    <PasteReviewDialog
-      v-model:visible="pasteDialogVisible"
-      :preview="pastePreview"
-      @confirm="confirmPaste"
-    />
     <SheetContextMenu
       :open="menu.open"
       :x="menu.x"
@@ -302,8 +301,8 @@ import { computed, defineAsyncComponent, onBeforeUnmount, reactive, ref, watch }
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import StockItemPicker from '@/components/StockItemPicker.vue'
+import DocumentEditorShell from '@/components/DocumentEditorShell.vue'
 import EmptyState from '@/components/EmptyState.vue'
-import PasteReviewDialog from '@/components/PasteReviewDialog.vue'
 import SheetContextMenu from '@/components/SheetContextMenu.vue'
 import SheetImageCell from '@/components/SheetImageCell.vue'
 import SheetTextCell from '@/components/SheetTextCell.vue'
@@ -345,6 +344,7 @@ const generating = ref(false)
 const pollingBomIds = new Set()
 const importing = ref(false)
 const dialogVisible = ref(false)
+const infoDefaultOpen = ref([])
 const pickerVisible = ref(false)
 const boms = ref([])
 const activeId = ref(null)
@@ -376,6 +376,13 @@ const documentPreviewTitle = computed(() => {
 })
 
 const form = reactive(blankForm())
+const infoSummary = computed(() => {
+  const parts = []
+  if (form.version) parts.push(form.version)
+  if (form.doc_date) parts.push(form.doc_date)
+  if (form.plan_quantity) parts.push(`${t('bom.planQuantity')} ${form.plan_quantity}`)
+  return parts.join(' · ')
+})
 
 function blankForm() {
   return {
@@ -729,14 +736,15 @@ function onSelectBom(id) {
 }
 
 async function openDialog() {
-  if (!bom.value && canWrite.value) {
-    await createBlank()
-  }
+  const creating = !bom.value && canWrite.value
+  if (creating) await createBlank()
+  infoDefaultOpen.value = creating ? ['info'] : []
   if (bom.value) dialogVisible.value = true
 }
 
 async function createAnother() {
   await createBlank()
+  infoDefaultOpen.value = ['info']
   if (bom.value?.id) dialogVisible.value = true
 }
 
@@ -857,35 +865,34 @@ function isGroupRow(row) {
 
 const itemsTableRef = ref(null)
 const sheetColumns = computed(() => [
-  { key: 'seq_no', label: t('bom.seqNo'), type: 'text', width: 64, groupEditable: true },
-  { key: 'part_name', label: t('bom.partName'), type: 'text', minWidth: 120, groupEditable: true },
-  { key: 'image', label: t('bom.image'), type: 'image', width: 110 },
-  { key: 'description', label: t('bom.description'), type: 'text', minWidth: 140, multiline: true },
-  { key: 'material_note', label: t('bom.materialNote'), type: 'text', minWidth: 110 },
-  { key: 'ref_no', label: t('bom.refNo'), type: 'text', width: 90 },
-  { key: 'quantity', label: t('bom.quantity'), type: 'number', width: 80 },
-  { key: 'unit_price', label: t('bom.unitPrice'), type: 'number', width: 90 },
-  { key: 'amount', label: t('bom.amount'), type: 'computed', width: 90, display: (row) => (row.row_type === 'group' ? '' : row.amount || '') },
-  { key: 'content_note', label: t('bom.contentNote'), type: 'text', width: 90 },
-  { key: 'vendor_name', label: t('bom.vendorName'), type: 'text', minWidth: 110 },
-  { key: 'vendor_contact', label: t('bom.vendorContact'), type: 'text', width: 100 },
-  { key: 'vendor_phone', label: t('bom.vendorPhone'), type: 'text', width: 100 },
-  { key: 'remark', label: t('bom.remark'), type: 'text', minWidth: 100 },
+  { key: 'seq_no', label: t('bom.seqNo'), type: 'text', width: 76, fixed: true, groupEditable: true },
+  { key: 'part_name', label: t('bom.partName'), type: 'text', width: 180, fixed: true, groupEditable: true },
+  { key: 'image', label: t('bom.image'), type: 'image', width: 120 },
+  { key: 'description', label: t('bom.description'), type: 'text', minWidth: 180, multiline: true },
+  { key: 'material_note', label: t('bom.materialNote'), type: 'text', minWidth: 132 },
+  { key: 'ref_no', label: t('bom.refNo'), type: 'text', width: 108 },
+  { key: 'quantity', label: t('bom.quantity'), type: 'number', width: 96 },
+  { key: 'unit_price', label: t('bom.unitPrice'), type: 'number', width: 108 },
+  { key: 'amount', label: t('bom.amount'), type: 'computed', width: 108, display: (row) => (row.row_type === 'group' ? '' : row.amount || '') },
+  { key: 'content_note', label: t('bom.contentNote'), type: 'text', width: 108 },
+  { key: 'vendor_name', label: t('bom.vendorName'), type: 'text', minWidth: 132 },
+  { key: 'vendor_contact', label: t('bom.vendorContact'), type: 'text', width: 120 },
+  { key: 'vendor_phone', label: t('bom.vendorPhone'), type: 'text', width: 120 },
+  { key: 'remark', label: t('bom.remark'), type: 'text', minWidth: 120 },
 ])
 const {
+  isCellEditing,
   menu,
   closeMenu,
   insertAbove,
   insertBelow,
   deleteSelectedRows,
   clearSelectionContents,
-  pasteDialogVisible,
-  pastePreview,
-  confirmPaste,
   clearHistory,
   pushHistory,
   placeImages,
   clearImageTracked,
+  repositionHandle,
 } = useDocumentSheet({
   containerRef: itemsTableRef,
   canWrite,
@@ -1139,6 +1146,9 @@ onBeforeUnmount(() => {
   gap: 6px;
   flex-wrap: wrap;
 }
+.items-table-host {
+  height: 100%;
+}
 .items-table :deep(.is-group input) {
   font-weight: 700;
 }
@@ -1159,9 +1169,13 @@ onBeforeUnmount(() => {
   gap: 2px;
 }
 .row-thumb {
-  width: 48px;
-  height: 48px;
+  width: 64px;
+  height: 64px;
   border-radius: 4px;
+}
+.sheet-hint-full {
+  flex: 1 0 100%;
+  margin: 0;
 }
 .summary-grid {
   display: grid;

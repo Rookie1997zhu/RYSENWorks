@@ -36,8 +36,6 @@ export function useDocumentSheet(options) {
     onApplied: () => positionHandle(),
   })
   const editOrigin = ref(undefined)
-  const pasteDialogVisible = ref(false)
-  const pastePreview = ref(null)
   const menu = reactive({ open: false, x: 0, y: 0 })
   let handleEl = null
   let fillDragging = false
@@ -90,15 +88,23 @@ export function useDocumentSheet(options) {
     }
     selection.editing.value = true
     nextTick(() => {
-      selection.applyClasses()
-      const el = findSheetCell(unref(containerRef), selection.active.rowIndex, selection.active.colKey)
-      const input = el?.querySelector('input, textarea')
-      if (!input) return
-      input.focus()
-      const len = String(input.value || '').length
-      if (char != null) input.setSelectionRange(len, len)
-      else input.select?.()
+      nextTick(() => {
+        selection.applyClasses()
+        const el = findSheetCell(unref(containerRef), selection.active.rowIndex, selection.active.colKey)
+        const input = el?.querySelector('input, textarea')
+        if (!input) return
+        input.focus()
+        const len = String(input.value || '').length
+        if (char != null) input.setSelectionRange(len, len)
+        else input.select?.()
+      })
     })
+  }
+
+  function isCellEditing(rowIndex, colKey) {
+    return selection.editing.value
+      && selection.active.rowIndex === rowIndex
+      && selection.active.colKey === colKey
   }
 
   function exitEdit(revert) {
@@ -530,22 +536,32 @@ export function useDocumentSheet(options) {
     isGroupRow,
     selection,
     onImageFiles: placeImages,
-    onPreview: (preview) => {
-      pastePreview.value = preview
-      pasteDialogVisible.value = true
-    },
     onApplyNow: (preview) => {
       history.push()
       paste.applyPaste(preview)
+      notifyPaste(preview)
       nextTick(() => selection.applyClasses())
     },
   })
 
-  function confirmPaste(preview) {
-    history.push()
-    paste.applyPaste(preview)
-    pastePreview.value = null
-    nextTick(() => selection.applyClasses())
+  function notifyPaste(preview) {
+    if (!preview) return
+    const parts = [t('paste.applied', { rows: preview.rowCount || 0 })]
+    const names = (preview.skippedCols || []).map((col) => col.label).filter(Boolean)
+    if (names.length) parts.push(t('paste.appliedSkipped', { names: names.join(t('paste.listSep')) }))
+    const invalid = (preview.cells || []).reduce(
+      (sum, row) => sum + (row.cells || []).filter((cell) => cell.invalid).length,
+      0,
+    )
+    if (invalid) parts.push(t('paste.appliedInvalid', { count: invalid }))
+    if (preview.truncated) parts.push(t('paste.appliedTruncated', { max: preview.maxRows }))
+    if (preview.ignoredCols) parts.push(t('paste.appliedIgnored', { count: preview.ignoredCols }))
+    if (preview.skippedGroups) parts.push(t('paste.appliedGroups', { count: preview.skippedGroups }))
+    ElMessage({
+      type: invalid ? 'warning' : 'success',
+      message: parts.join(' '),
+      duration: 4500,
+    })
   }
 
   onMounted(() => nextTick(() => bindHost(unref(containerRef))))
@@ -573,18 +589,18 @@ export function useDocumentSheet(options) {
   watch(resolveColumns, () => nextTick(() => selection.applyClasses()))
 
   return {
+    isCellEditing,
     menu,
     closeMenu,
     insertAbove,
     insertBelow,
     deleteSelectedRows,
     clearSelectionContents,
-    pasteDialogVisible,
-    pastePreview,
-    confirmPaste,
     clearHistory: history.clear,
     pushHistory: history.push,
     placeImages,
     clearImageTracked,
+    cellEditing: selection.editing,
+    repositionHandle: () => positionHandle(),
   }
 }

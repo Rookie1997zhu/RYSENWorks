@@ -431,8 +431,35 @@ export function orderProductionReportDeleteApi(orderId, reportId) {
   })
 }
 
-export function productionDefectReportTemplateApi() {
-  return downloadAuthFile('/orders/production-defect-report-template/')
+export function orderQualityInspectionListApi(orderId) {
+  return request({ url: `/orders/${orderId}/quality-inspections/`, method: 'GET' })
+}
+
+export function orderQualityInspectionCreateApi(orderId, payload) {
+  return request({
+    url: `/orders/${orderId}/quality-inspections/`,
+    method: 'POST',
+    data: payload,
+  })
+}
+
+export function orderQualityInspectionUpdateApi(orderId, inspectionId, payload) {
+  return request({
+    url: `/orders/${orderId}/quality-inspections/${inspectionId}/`,
+    method: 'PATCH',
+    data: payload,
+  })
+}
+
+export function orderQualityInspectionDeleteApi(orderId, inspectionId) {
+  return request({
+    url: `/orders/${orderId}/quality-inspections/${inspectionId}/`,
+    method: 'DELETE',
+  })
+}
+
+export function productionDefectReportTemplateApi(lang = 'ko') {
+  return downloadAuthFile(`/orders/production-defect-report-template/?lang=${lang}`)
 }
 
 export function analyticsEventBatchCreateApi(payload) {

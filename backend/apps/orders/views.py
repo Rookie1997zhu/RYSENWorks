@@ -72,6 +72,7 @@ from apps.orders.models import (
     OrderDeliveryChange,
     OrderMilestone,
     OrderProductionReport,
+    OrderQualityInspection,
     OrderStageTransition,
     StageAttachment,
     StageComment,
@@ -96,6 +97,8 @@ from apps.orders.serializers import (
     OrderMilestoneWriteSerializer,
     OrderProductionReportSerializer,
     OrderProductionReportWriteSerializer,
+    OrderQualityInspectionSerializer,
+    OrderQualityInspectionWriteSerializer,
     OrderScheduleQuerySerializer,
     OrderScheduleSerializer,
     OrderSerializer,
@@ -1276,11 +1279,23 @@ class OrderMilestoneDetailView(APIView):
         return ok({}, message="已删除", request=request)
 
 
-PRODUCTION_DEFECT_TEMPLATE_NAME = "RYSEN_不良改善报告.docx"
-PRODUCTION_DEFECT_TEMPLATE_PATH = (
-    Path(__file__).resolve().parent / "assets" / PRODUCTION_DEFECT_TEMPLATE_NAME
+PRODUCTION_DEFECT_TEMPLATE_DIR = Path(__file__).resolve().parent / "assets"
+PRODUCTION_DEFECT_TEMPLATES = {
+    "ko": ("RYSEN_不良改善报告.docx", "RYSEN_不良改善报告.docx"),
+    "zh": ("RYSEN_不良改善报告_中文.docx", "RYSEN 不良改善报告（中文版）.docx"),
+}
+PRODUCTION_DEFECT_TEMPLATE_NAME = PRODUCTION_DEFECT_TEMPLATES["ko"][0]
+PRODUCTION_DEFECT_TEMPLATE_PATH = PRODUCTION_DEFECT_TEMPLATE_DIR / PRODUCTION_DEFECT_TEMPLATE_NAME
+PRODUCTION_DEFECT_TEMPLATE_ZH_PATH = PRODUCTION_DEFECT_TEMPLATE_DIR / PRODUCTION_DEFECT_TEMPLATES["zh"][0]
+PRODUCTION_REPORT_AUDIT_FIELDS = ("work_date", "completed_qty", "remark")
+QUALITY_INSPECTION_AUDIT_FIELDS = (
+    "work_date",
+    "kind",
+    "part_name",
+    "inspected_qty",
+    "defect_qty",
+    "remark",
 )
-PRODUCTION_REPORT_AUDIT_FIELDS = ("work_date", "completed_qty", "defect_qty", "remark")
 
 
 class OrderProductionReportListCreateView(APIView):
@@ -1315,7 +1330,6 @@ class OrderProductionReportListCreateView(APIView):
             created_by=request.user,
             work_date=data["work_date"],
             completed_qty=data.get("completed_qty", 0),
-            defect_qty=data.get("defect_qty", 0),
             remark=data.get("remark", ""),
         )
         report = OrderProductionReport.objects.select_related("created_by").get(pk=report.pk)
@@ -1347,7 +1361,7 @@ class OrderProductionReportDetailView(APIView):
             return fail("VALIDATION_ERROR", "校验失败", errors=serializer.errors, request=request)
         data = serializer.validated_data
         before = snapshot(report, PRODUCTION_REPORT_AUDIT_FIELDS)
-        for field in ("work_date", "completed_qty", "defect_qty", "remark"):
+        for field in ("work_date", "completed_qty", "remark"):
             if field in data:
                 setattr(report, field, data[field])
         report.save()
@@ -1378,24 +1392,125 @@ class OrderProductionReportDetailView(APIView):
         return ok({}, message="已删除", request=request)
 
 
+class OrderQualityInspectionListCreateView(APIView):
+    """质检列表可读（内部员工）；新增仅生产或管理员。"""
+
+    def get_permissions(self):
+        if self.request.method == "POST":
+            return [IsAuthenticated(), IsProductionOrAdmin()]
+        return [IsAuthenticated(), IsNotCustomerRole()]
+
+    def get(self, request, order_id):
+        order = getOrderForUser(request.user, order_id)
+        qs = order.quality_inspections.select_related("created_by").all()
+        return ok(OrderQualityInspectionSerializer(qs, many=True).data, request=request)
+
+    @transaction.atomic
+    def post(self, request, order_id):
+        order = getOrderForUser(request.user, order_id)
+        serializer = OrderQualityInspectionWriteSerializer(data=request.data)
+        if not serializer.is_valid():
+            return fail("VALIDATION_ERROR", "校验失败", errors=serializer.errors, request=request)
+        data = serializer.validated_data
+        inspection = OrderQualityInspection.objects.create(
+            order=order,
+            created_by=request.user,
+            work_date=data["work_date"],
+            kind=data["kind"],
+            part_name=data.get("part_name", ""),
+            inspected_qty=data.get("inspected_qty"),
+            defect_qty=data.get("defect_qty", 0),
+            remark=data.get("remark", ""),
+        )
+        inspection = OrderQualityInspection.objects.select_related("created_by").get(pk=inspection.pk)
+        return ok(
+            OrderQualityInspectionSerializer(inspection).data,
+            message="已创建",
+            request=request,
+            status=201,
+        )
+
+
+class OrderQualityInspectionDetailView(APIView):
+    permission_classes = [IsAuthenticated, IsProductionOrAdmin]
+
+    def get_inspection(self, user, order_id, inspection_id):
+        order = getOrderForUser(user, order_id)
+        inspection = get_object_or_404(OrderQualityInspection, pk=inspection_id)
+        if inspection.order_id != order.id:
+            raise Http404
+        return inspection
+
+    @transaction.atomic
+    def patch(self, request, order_id, inspection_id):
+        inspection = self.get_inspection(request.user, order_id, inspection_id)
+        serializer = OrderQualityInspectionWriteSerializer(
+            data=request.data, instance=inspection, partial=True
+        )
+        if not serializer.is_valid():
+            return fail("VALIDATION_ERROR", "校验失败", errors=serializer.errors, request=request)
+        data = serializer.validated_data
+        before = snapshot(inspection, QUALITY_INSPECTION_AUDIT_FIELDS)
+        for field in QUALITY_INSPECTION_AUDIT_FIELDS:
+            if field in data:
+                setattr(inspection, field, data[field])
+        inspection.save()
+        recordAuditChanges(
+            request,
+            inspection,
+            before,
+            snapshot(inspection, QUALITY_INSPECTION_AUDIT_FIELDS),
+            target_label=str(inspection.work_date),
+            order=inspection.order,
+        )
+        inspection = OrderQualityInspection.objects.select_related("created_by").get(pk=inspection.pk)
+        return ok(OrderQualityInspectionSerializer(inspection).data, message="已更新", request=request)
+
+    @transaction.atomic
+    def delete(self, request, order_id, inspection_id):
+        inspection = self.get_inspection(request.user, order_id, inspection_id)
+        recordAuditChanges(
+            request,
+            inspection,
+            snapshot(inspection, QUALITY_INSPECTION_AUDIT_FIELDS),
+            {},
+            action=AuditLog.Action.DELETE,
+            target_label=str(inspection.work_date),
+            order=inspection.order,
+        )
+        inspection.delete()
+        return ok({}, message="已删除", request=request)
+
+
 class ProductionDefectReportTemplateView(APIView):
     """不良改善报告 Word 模板原样下载。仅生产或管理员。"""
 
     permission_classes = [IsAuthenticated, IsProductionOrAdmin]
 
     def get(self, request):
-        if not PRODUCTION_DEFECT_TEMPLATE_PATH.is_file():
+        lang = (request.query_params.get("lang") or "ko").strip() or "ko"
+        template = PRODUCTION_DEFECT_TEMPLATES.get(lang)
+        if template is None:
+            return fail(
+                "VALIDATION_ERROR",
+                "校验失败",
+                errors={"lang": "只支持 ko 或 zh"},
+                request=request,
+            )
+        asset_name, download_name = template
+        path = PRODUCTION_DEFECT_TEMPLATE_DIR / asset_name
+        if not path.is_file():
             return fail(
                 "PRODUCTION_TEMPLATE_MISSING",
                 "不良报告模板不存在",
                 request=request,
                 status=404,
             )
-        handle = open(PRODUCTION_DEFECT_TEMPLATE_PATH, "rb")
+        handle = open(path, "rb")
         response = FileResponse(
             handle,
             as_attachment=True,
-            filename=PRODUCTION_DEFECT_TEMPLATE_NAME,
+            filename=download_name,
             content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         )
         return response

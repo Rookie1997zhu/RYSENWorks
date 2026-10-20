@@ -118,9 +118,26 @@ export function orderProductionReportDeleteApi(orderId, reportId) {
   return http.delete(`/orders/${orderId}/production-reports/${reportId}/`)
 }
 
-export async function productionDefectReportTemplateApi() {
+export function orderQualityInspectionListApi(orderId) {
+  return http.get(`/orders/${orderId}/quality-inspections/`)
+}
+
+export function orderQualityInspectionCreateApi(orderId, payload) {
+  return http.post(`/orders/${orderId}/quality-inspections/`, payload)
+}
+
+export function orderQualityInspectionUpdateApi(orderId, inspectionId, payload) {
+  return http.patch(`/orders/${orderId}/quality-inspections/${inspectionId}/`, payload)
+}
+
+export function orderQualityInspectionDeleteApi(orderId, inspectionId) {
+  return http.delete(`/orders/${orderId}/quality-inspections/${inspectionId}/`)
+}
+
+export async function productionDefectReportTemplateApi(lang = 'ko') {
   try {
     const data = await http.get('/orders/production-defect-report-template/', {
+      params: { lang },
       responseType: 'blob',
     })
     if (data instanceof Blob && (data.type || '').includes('json')) {

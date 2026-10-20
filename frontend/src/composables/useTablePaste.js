@@ -61,7 +61,6 @@ export function useTablePaste(options) {
     skipRow,
     isGroupRow,
     selection,
-    onPreview,
     onImageFiles,
     onApplyNow,
   } = options
@@ -271,7 +270,7 @@ export function useTablePaste(options) {
     }
     event.preventDefault()
     const preview = buildPreview(grid, rowIndex, colIdx)
-    if (typeof onPreview === 'function') onPreview(preview)
+    if (typeof onApplyNow === 'function') onApplyNow(preview)
   }
 
   function bind() {

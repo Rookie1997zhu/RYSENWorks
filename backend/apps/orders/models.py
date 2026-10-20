@@ -326,12 +326,11 @@ class OrderMilestone(models.Model):
 
 
 class OrderProductionReport(models.Model):
-    """生产阶段每日报工。同一天允许多行。"""
+    """生产阶段每日报工。同一天允许多行。只记完成数量。"""
 
     order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="production_reports")
     work_date = models.DateField()
     completed_qty = models.PositiveIntegerField(default=0)
-    defect_qty = models.PositiveIntegerField(default=0)
     remark = models.TextField(blank=True, default="")
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -349,3 +348,35 @@ class OrderProductionReport(models.Model):
 
     def __str__(self):
         return f"{self.order_id}:{self.work_date}:{self.completed_qty}"
+
+
+class OrderQualityInspection(models.Model):
+    """生产阶段 QC 质检。来料与成品分开记，同一天允许多行。"""
+
+    class Kind(models.TextChoices):
+        INCOMING = "incoming", "来料质检"
+        FINISHED = "finished", "成品质检"
+
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="quality_inspections")
+    work_date = models.DateField()
+    kind = models.CharField(max_length=16, choices=Kind.choices)
+    part_name = models.CharField(max_length=200, blank=True, default="")
+    inspected_qty = models.PositiveIntegerField(null=True, blank=True)
+    defect_qty = models.PositiveIntegerField(default=0)
+    remark = models.TextField(blank=True, default="")
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="created_quality_inspections",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-work_date", "-id"]
+        indexes = [
+            models.Index(fields=["order", "work_date"], name="order_qc_inspect_order_date"),
+        ]
+
+    def __str__(self):
+        return f"{self.order_id}:{self.kind}:{self.work_date}"

@@ -147,6 +147,7 @@
       top="3vh"
       destroy-on-close
       class="pi-dialog"
+      :close-on-press-escape="!sheetFullscreen"
       @closed="onDialogClosed"
     >
       <el-form label-position="top" class="pi-form" @submit.prevent>
@@ -216,23 +217,30 @@
           </el-form-item>
         </div>
 
-        <div class="items-toolbar">
-          <h4>{{ t('proforma.items') }}</h4>
-          <div v-if="canWrite" class="toolbar-actions">
-            <el-button size="small" @click="pickerVisible = true">{{ t('proforma.pickStock') }}</el-button>
-            <el-button size="small" @click="addItemRow">{{ t('proforma.addItem') }}</el-button>
-          </div>
-        </div>
-
+        <SheetFullscreen
+          v-model:fullscreen="sheetFullscreen"
+          :editing="cellEditing"
+          :normal-max-height="380"
+          @resized="repositionHandle"
+        >
+          <template #toolbar>
+            <h4>{{ t('proforma.items') }}</h4>
+            <div v-if="canWrite" class="toolbar-actions">
+              <el-button size="small" @click="pickerVisible = true">{{ t('proforma.pickStock') }}</el-button>
+              <el-button size="small" @click="addItemRow">{{ t('proforma.addItem') }}</el-button>
+            </div>
+          </template>
+          <template #default="{ tableMaxHeight }">
         <div ref="itemsTableRef" class="items-table-host">
         <p v-if="canWrite" class="sheet-hint">{{ t('sheet.hint') }}</p>
-        <el-table :data="form.items" border size="small" class="items-table" max-height="380">
+        <el-table :data="form.items" border class="items-table" :max-height="tableMaxHeight">
           <el-table-column
             v-for="col in sheetColumns"
             :key="col.key"
             :label="col.label"
             :width="col.width"
             :min-width="col.minWidth"
+            :fixed="col.fixed ? 'left' : false"
           >
             <template #default="{ row, $index }">
               <SheetImageCell
@@ -252,6 +260,7 @@
                 :row-index="$index"
                 :column="col"
                 :locked="!canWrite"
+                :editing="isCellEditing($index, col.key)"
                 @change="recalcRow(row)"
               />
             </template>
@@ -267,6 +276,8 @@
           </el-table-column>
         </el-table>
         </div>
+          </template>
+        </SheetFullscreen>
 
         <h4 class="sub-title">{{ t('proforma.summary') }}</h4>
         <div class="summary-grid">
@@ -309,11 +320,6 @@
     </el-dialog>
 
     <StockItemPicker v-model="pickerVisible" @confirm="onPickStock" />
-    <PasteReviewDialog
-      v-model:visible="pasteDialogVisible"
-      :preview="pastePreview"
-      @confirm="confirmPaste"
-    />
     <SheetContextMenu
       :open="menu.open"
       :x="menu.x"
@@ -333,8 +339,8 @@ import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import StockItemPicker from '@/components/StockItemPicker.vue'
 import EmptyState from '@/components/EmptyState.vue'
-import PasteReviewDialog from '@/components/PasteReviewDialog.vue'
 import SheetContextMenu from '@/components/SheetContextMenu.vue'
+import SheetFullscreen from '@/components/SheetFullscreen.vue'
 import SheetImageCell from '@/components/SheetImageCell.vue'
 import SheetTextCell from '@/components/SheetTextCell.vue'
 import { useDocumentSheet } from '@/composables/useDocumentSheet'
@@ -922,36 +928,40 @@ function removeRow(index) {
 }
 
 const itemsTableRef = ref(null)
+const sheetFullscreen = ref(false)
+watch(dialogVisible, (open) => {
+  if (!open) sheetFullscreen.value = false
+})
 const sheetColumns = computed(() => [
-  { key: 'line_no', label: t('proforma.itemNo'), type: 'computed', width: 58, display: (_row, index) => index + 1 },
-  { key: 'model_name', label: t('proforma.model'), type: 'text', minWidth: 140 },
-  { key: 'specification', label: t('proforma.specification'), type: 'text', minWidth: 120 },
-  { key: 'image', label: t('proforma.picture'), type: 'image', width: 110 },
-  { key: 'end_customer', label: t('proforma.endCustomer'), type: 'text', width: 100 },
-  { key: 'quantity', label: t('proforma.quantity'), type: 'number', width: 90 },
-  { key: 'unit_price', label: t('proforma.unitPrice'), type: 'number', width: 100 },
-  { key: 'total', label: t('proforma.total'), type: 'computed', width: 100, display: (row) => row.total || '—' },
-  { key: 'real_price', label: t('proforma.realPrice'), type: 'number', width: 100 },
-  { key: 'total_real', label: t('proforma.totalReal'), type: 'computed', width: 100, display: (row) => row.total_real || '—' },
-  { key: 'profit', label: t('proforma.profit'), type: 'computed', width: 90, display: (row) => row.profit || '—' },
-  { key: 'profit_total', label: t('proforma.profitTotal'), type: 'computed', width: 100, display: (row) => row.profit_total || '—' },
-  { key: 'percentage', label: t('proforma.percentage'), type: 'computed', width: 90, display: (row) => formatPct(row.percentage) },
-  { key: 'remark', label: t('proforma.itemRemark'), type: 'text', minWidth: 100 },
+  { key: 'line_no', label: t('proforma.itemNo'), type: 'computed', width: 70, fixed: true, display: (_row, index) => index + 1 },
+  { key: 'model_name', label: t('proforma.model'), type: 'text', width: 180, fixed: true },
+  { key: 'specification', label: t('proforma.specification'), type: 'text', minWidth: 144 },
+  { key: 'image', label: t('proforma.picture'), type: 'image', width: 120 },
+  { key: 'end_customer', label: t('proforma.endCustomer'), type: 'text', width: 120 },
+  { key: 'quantity', label: t('proforma.quantity'), type: 'number', width: 108 },
+  { key: 'unit_price', label: t('proforma.unitPrice'), type: 'number', width: 120 },
+  { key: 'total', label: t('proforma.total'), type: 'computed', width: 120, display: (row) => row.total || '—' },
+  { key: 'real_price', label: t('proforma.realPrice'), type: 'number', width: 120 },
+  { key: 'total_real', label: t('proforma.totalReal'), type: 'computed', width: 120, display: (row) => row.total_real || '—' },
+  { key: 'profit', label: t('proforma.profit'), type: 'computed', width: 108, display: (row) => row.profit || '—' },
+  { key: 'profit_total', label: t('proforma.profitTotal'), type: 'computed', width: 120, display: (row) => row.profit_total || '—' },
+  { key: 'percentage', label: t('proforma.percentage'), type: 'computed', width: 108, display: (row) => formatPct(row.percentage) },
+  { key: 'remark', label: t('proforma.itemRemark'), type: 'text', minWidth: 120 },
 ])
 const {
+  isCellEditing,
   menu,
   closeMenu,
   insertAbove,
   insertBelow,
   deleteSelectedRows,
   clearSelectionContents,
-  pasteDialogVisible,
-  pastePreview,
-  confirmPaste,
   clearHistory,
   pushHistory,
   placeImages,
   clearImageTracked,
+  cellEditing,
+  repositionHandle,
 } = useDocumentSheet({
   containerRef: itemsTableRef,
   canWrite,
@@ -1219,8 +1229,8 @@ onBeforeUnmount(() => {
   gap: 2px;
 }
 .row-thumb {
-  width: 48px;
-  height: 48px;
+  width: 64px;
+  height: 64px;
   border-radius: 4px;
 }
 .summary-grid {

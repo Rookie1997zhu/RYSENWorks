@@ -142,6 +142,10 @@
         v-if="selectedStage === 'production' && !isCustomerUser"
         :order-id="order.id"
       />
+      <QualityInspectionPanel
+        v-if="selectedStage === 'production' && !isCustomerUser"
+        :order-id="order.id"
+      />
 
       <scroll-view scroll-x class="breadcrumb" enable-flex>
         <text
@@ -347,6 +351,7 @@ import {
 } from '../../utils/permissions.js'
 import OrderArrivalBlock from '../../components/OrderArrivalBlock.vue'
 import ProductionReportPanel from '../../components/ProductionReportPanel.vue'
+import QualityInspectionPanel from '../../components/QualityInspectionPanel.vue'
 import { normalizeRichHtml, extractImageSrcs, STAGE_PROGRESS_KEYS, stripHtml } from '../../utils/richHtml.js'
 
 const { t, locale } = useI18n()

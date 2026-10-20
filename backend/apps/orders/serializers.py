@@ -17,6 +17,7 @@ from apps.orders.models import (
     OrderDeliveryChange,
     OrderMilestone,
     OrderProductionReport,
+    OrderQualityInspection,
     OrderStageTransition,
     StageAttachment,
     StageComment,
@@ -584,17 +585,17 @@ class OrderMilestoneWriteSerializer(serializers.Serializer):
         return attrs
 
 
-def computeProductionDefectRate(completed_qty, defect_qty):
-    completed = int(completed_qty or 0)
+def computeInspectionDefectRate(kind, inspected_qty, defect_qty):
+    del kind
+    inspected = int(inspected_qty or 0)
     defect = int(defect_qty or 0)
-    if completed <= 0:
+    if inspected <= 0:
         return None
-    return round(defect / completed, 6)
+    return round(defect / inspected, 6)
 
 
 class OrderProductionReportSerializer(serializers.ModelSerializer):
     created_by_name = serializers.SerializerMethodField()
-    defect_rate = serializers.SerializerMethodField()
 
     class Meta:
         model = OrderProductionReport
@@ -603,6 +604,45 @@ class OrderProductionReportSerializer(serializers.ModelSerializer):
             "order",
             "work_date",
             "completed_qty",
+            "remark",
+            "created_by",
+            "created_by_name",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = fields
+
+    def get_created_by_name(self, obj):
+        return user_display_name(obj.created_by)
+
+
+class OrderProductionReportWriteSerializer(serializers.Serializer):
+    work_date = serializers.DateField(required=False)
+    completed_qty = serializers.IntegerField(required=False, min_value=0)
+    remark = serializers.CharField(required=False, allow_blank=True, max_length=2000)
+
+    def to_internal_value(self, data):
+        if hasattr(data, "__contains__") and "defect_qty" in data:
+            raise serializers.ValidationError({"defect_qty": "产量不记录不良数量"})
+        return super().to_internal_value(data)
+
+    def validate_remark(self, value):
+        return (value or "").strip()
+
+
+class OrderQualityInspectionSerializer(serializers.ModelSerializer):
+    created_by_name = serializers.SerializerMethodField()
+    defect_rate = serializers.SerializerMethodField()
+
+    class Meta:
+        model = OrderQualityInspection
+        fields = (
+            "id",
+            "order",
+            "work_date",
+            "kind",
+            "part_name",
+            "inspected_qty",
             "defect_qty",
             "defect_rate",
             "remark",
@@ -617,29 +657,58 @@ class OrderProductionReportSerializer(serializers.ModelSerializer):
         return user_display_name(obj.created_by)
 
     def get_defect_rate(self, obj):
-        return computeProductionDefectRate(obj.completed_qty, obj.defect_qty)
+        return computeInspectionDefectRate(obj.kind, obj.inspected_qty, obj.defect_qty)
 
 
-class OrderProductionReportWriteSerializer(serializers.Serializer):
+class OrderQualityInspectionWriteSerializer(serializers.Serializer):
     work_date = serializers.DateField(required=False)
-    completed_qty = serializers.IntegerField(required=False, min_value=0)
+    kind = serializers.ChoiceField(choices=OrderQualityInspection.Kind.choices, required=False)
+    part_name = serializers.CharField(required=False, allow_blank=True, max_length=200)
+    inspected_qty = serializers.IntegerField(required=False, allow_null=True, min_value=0)
     defect_qty = serializers.IntegerField(required=False, min_value=0)
     remark = serializers.CharField(required=False, allow_blank=True, max_length=2000)
 
     def validate_remark(self, value):
         return (value or "").strip()
 
+    def validate_part_name(self, value):
+        return (value or "").strip()
+
     def validate(self, attrs):
-        completed = attrs.get("completed_qty", getattr(self.instance, "completed_qty", None))
-        defect = attrs.get("defect_qty", getattr(self.instance, "defect_qty", None))
-        if completed is None:
-            completed = 0
+        instance = self.instance
+        kind = attrs.get("kind", getattr(instance, "kind", None) if instance else None)
+        if not kind:
+            raise serializers.ValidationError({"kind": "必填"})
+        if instance is None and "work_date" not in attrs:
+            raise serializers.ValidationError({"work_date": "必填"})
+
+        part_name = attrs.get("part_name", getattr(instance, "part_name", "") if instance else "")
+        part_name = (part_name or "").strip()
+        defect = attrs.get("defect_qty", getattr(instance, "defect_qty", 0) if instance else 0)
         if defect is None:
             defect = 0
-        if defect > completed:
-            raise serializers.ValidationError({"defect_qty": "不良数量不能大于完成数量"})
-        if completed == 0 and defect > 0:
-            raise serializers.ValidationError({"defect_qty": "完成数量为 0 时不能有不良数量"})
+        if "inspected_qty" in attrs:
+            inspected = attrs.get("inspected_qty")
+        else:
+            inspected = getattr(instance, "inspected_qty", None) if instance else None
+
+        if kind == OrderQualityInspection.Kind.INCOMING:
+            if not part_name:
+                raise serializers.ValidationError({"part_name": "来料质检必须填写物料名称"})
+            attrs["part_name"] = part_name
+        else:
+            if part_name:
+                raise serializers.ValidationError({"part_name": "成品质检不填写物料名称"})
+            attrs["part_name"] = ""
+        qty_name = "总数量"
+        if inspected is None:
+            raise serializers.ValidationError({"inspected_qty": f"必须填写{qty_name}"})
+        if defect > inspected:
+            raise serializers.ValidationError({"defect_qty": f"不良数量不能大于{qty_name}"})
+        if inspected == 0 and defect > 0:
+            raise serializers.ValidationError({"defect_qty": f"{qty_name}为 0 时不能有不良数量"})
+        attrs["inspected_qty"] = inspected
+        attrs["defect_qty"] = defect
         return attrs
 
 

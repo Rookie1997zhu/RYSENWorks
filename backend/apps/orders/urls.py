@@ -8,6 +8,8 @@ from apps.orders.views import (
     OrderMilestoneListCreateView,
     OrderProductionReportDetailView,
     OrderProductionReportListCreateView,
+    OrderQualityInspectionDetailView,
+    OrderQualityInspectionListCreateView,
     OrderViewSet,
     ProductionDefectReportTemplateView,
     StageAttachmentDetailView,
@@ -57,6 +59,16 @@ urlpatterns = [
         "orders/<int:order_id>/production-reports/<int:report_id>/",
         OrderProductionReportDetailView.as_view(),
         name="order_production_report_detail",
+    ),
+    path(
+        "orders/<int:order_id>/quality-inspections/",
+        OrderQualityInspectionListCreateView.as_view(),
+        name="order_quality_inspections",
+    ),
+    path(
+        "orders/<int:order_id>/quality-inspections/<int:inspection_id>/",
+        OrderQualityInspectionDetailView.as_view(),
+        name="order_quality_inspection_detail",
     ),
     path(
         "orders/<int:order_id>/comments/<int:comment_id>/translate/",
