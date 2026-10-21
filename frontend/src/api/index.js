@@ -382,6 +382,26 @@ export function arrivalManualCompleteApi(customerOrderNo) {
   return http.post('/material-arrivals/manual-completes/', { customer_order_no: customerOrderNo })
 }
 
+export function hsSearchApi(params) {
+  return http.get('/hs/search/', { params })
+}
+
+export function hsTreeApi(prefix = '') {
+  return http.get('/hs/tree/', { params: { prefix } })
+}
+
+export function hsDetailApi(hsCode) {
+  return http.get(`/hs/codes/${hsCode}/`)
+}
+
+export function hsTariffApi(hsCode, params) {
+  return http.get(`/hs/codes/${hsCode}/tariffs/`, { params })
+}
+
+export function hsMetaApi() {
+  return http.get('/hs/meta/')
+}
+
 export function notificationListApi(params) {
   return http.get('/notifications/', { params })
 }

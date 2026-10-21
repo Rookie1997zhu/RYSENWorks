@@ -40,6 +40,7 @@ INSTALLED_APPS = [
     "apps.console",
     "apps.approvals",
     "apps.material_arrivals",
+    "apps.hs_codes",
 ]
 
 MIDDLEWARE = [

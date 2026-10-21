@@ -23,6 +23,7 @@ urlpatterns = [
     path("api/console/", include("apps.console.urls")),
     path("api/", include("apps.approvals.urls")),
     path("api/", include("apps.material_arrivals.urls")),
+    path("api/", include("apps.hs_codes.urls")),
 ]
 
 if settings.DEBUG:

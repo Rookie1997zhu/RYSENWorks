@@ -55,6 +55,18 @@ const router = createRouter({
           meta: { denyCustomer: true },
         },
         {
+          path: 'volume-calculator',
+          name: 'volume-calculator',
+          component: () => import('@/views/VolumeCalculatorView.vue'),
+          meta: { denyCustomer: true },
+        },
+        {
+          path: 'hs-codes',
+          name: 'hs-codes',
+          component: () => import('@/views/HsCodeView.vue'),
+          meta: { denyCustomer: true },
+        },
+        {
           path: 'notifications',
           name: 'notifications',
           component: () => import('@/views/NotificationView.vue'),
