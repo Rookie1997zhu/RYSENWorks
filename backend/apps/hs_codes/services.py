@@ -84,6 +84,56 @@ DATASET_SHEETS = {
     "tariffs": "HS_TARIFFS",
 }
 
+KOREAN_SHEETS = {
+    "HS_CODES": "HS코드",
+    "PRODUCT_NAMES": "표준품명",
+    "HS_CATEGORIES": "품목분류",
+    "HS_TARIFFS": "한중협정세율",
+}
+
+KOREAN_FIELDS = {
+    "HS코드": "hs_code",
+    "HS CODE": "hs_code",
+    "공식 한국어 품명": "name_ko_official",
+    "공식 영어 품명": "name_en_official",
+    "시행일": "effective_from",
+    "종료일": "effective_to",
+    "수량 단위": "quantity_unit",
+    "중량 단위": "weight_unit",
+    "비고": "description",
+    "출처 파일": "source_file",
+    "품명 번호": "name_id",
+    "한국어 규격": "spec_ko",
+    "영어 규격": "spec_en",
+    "규격 값": "spec_value",
+    "상세": "detail",
+    "유효 시작일": "valid_from",
+    "유효 종료일": "valid_to",
+    "용도 구분": "purpose_type",
+    "HS 원장 일치": "in_hs_master",
+    "2단위 류": "chapter_2",
+    "4단위 호": "heading_4",
+    "6단위 소호": "subheading_6",
+    "10단위 세번": "item_10",
+    "성질 대분류 코드": "nature_major_code",
+    "성질 대분류명": "nature_major_name",
+    "성질 중분류 코드": "nature_mid_code",
+    "성질 중분류명": "nature_mid_name",
+    "성질 소분류 코드": "nature_minor_code",
+    "성질 소분류명": "nature_minor_name",
+    "협정 구분": "agreement_name",
+    "관세 구분 코드": "tariff_type",
+    "세율 원본값": "rate_raw",
+    "단위당 세액": "amount_per_unit",
+    "기준가격": "base_price",
+    "적용국가구분 코드": "country_scope_code",
+    "용도세율구분 코드": "purpose_rate_code",
+    "적용 시작일": "effective_from",
+    "적용 종료일": "effective_to",
+    "HS 원장 연결": "in_hs_master",
+    "원본 출처": "source_file",
+}
+
 
 class HsImportError(Exception):
     pass
@@ -126,7 +176,36 @@ def _decimal(value, sheet, row_number, column):
         raise HsImportError(f"{sheet} 第 {row_number} 行 {column} 不是数字") from exc
 
 
+def _is_korean_workbook(workbook):
+    return "HS코드" in workbook.sheetnames
+
+
+def _korean_rows(workbook, logical_name):
+    sheet_name = KOREAN_SHEETS[logical_name]
+    if sheet_name not in workbook.sheetnames:
+        raise HsImportError(f"缺少工作表 {sheet_name}")
+    sheet = workbook[sheet_name]
+    iterator = sheet.iter_rows(values_only=True)
+    header = next(iterator, None)
+    fields = [KOREAN_FIELDS.get(_text(cell)) for cell in (header or ())]
+    missing = set(SHEET_HEADERS[logical_name]) - {name for name in fields if name}
+    if missing:
+        raise HsImportError(f"{sheet_name} 表头与标准文件不一致")
+    for index, row in enumerate(iterator, start=2):
+        if row is None or all(cell is None or cell == "" for cell in row):
+            continue
+        item = {}
+        for pos, name in enumerate(fields):
+            if not name:
+                continue
+            item[name] = row[pos] if pos < len(row) else None
+        yield index, item
+
+
 def _rows(workbook, sheet_name):
+    if _is_korean_workbook(workbook):
+        yield from _korean_rows(workbook, sheet_name)
+        return
     if sheet_name not in workbook.sheetnames:
         raise HsImportError(f"缺少工作表 {sheet_name}")
     sheet = workbook[sheet_name]
@@ -220,6 +299,8 @@ def _validate(workbook, metadata):
     counts["tariffs"] = tariff_count
 
     for dataset, actual in counts.items():
+        if dataset not in expected:
+            continue
         if actual != expected[dataset]:
             raise HsImportError(f"{DATASET_SHEETS[dataset]} 行数 {actual} 与导入说明 {expected[dataset]} 不一致")
     return counts
@@ -288,6 +369,7 @@ def _tariff_row(index, item):
         effective_to=_date(item["effective_to"], "HS_TARIFFS", index, "effective_to"),
         in_hs_master=_text(item["in_hs_master"]),
         source_file=_text(item["source_file"]),
+        agreement_name=_text(item.get("agreement_name")),
     )
 
 
@@ -306,18 +388,90 @@ def _open(path):
     return load_workbook(path, read_only=True, data_only=True)
 
 
+def _korean_notes(workbook):
+    if "데이터안내" not in workbook.sheetnames:
+        raise HsImportError("缺少工作表 데이터안내")
+    sheet = workbook["데이터안내"]
+    expected = None
+    note = ""
+    version = ""
+    for row in sheet.iter_rows(min_row=2, values_only=True):
+        if not row:
+            continue
+        key = _text(row[0])
+        value = row[1] if len(row) > 1 else None
+        if key == "세율 레코드 합계":
+            try:
+                expected = int(value)
+            except (TypeError, ValueError) as exc:
+                raise HsImportError("데이터안내 的税率合计不是整数") from exc
+        elif key == "관세 범위":
+            note = _text(value)
+        elif key == "자료 버전":
+            version = _text(value)
+    if expected is None:
+        raise HsImportError("데이터안내 缺少税率合计")
+    return expected, note, version
+
+
+def _korean_metadata(counts, note, version):
+    sheets = {
+        "codes": "HS코드",
+        "names": "표준품명",
+        "categories": "품목분류",
+        "tariffs": "한중협정세율",
+    }
+    return [
+        {
+            "dataset": dataset,
+            "source_filename": "HS CODE.xlsx",
+            "source_sheet": sheets[dataset],
+            "rows_exported": counts[dataset],
+            "official_data_date": version,
+            "note": note if dataset == "tariffs" else "",
+        }
+        for dataset in sheets
+    ]
+
+
+def _prepare(workbook):
+    if not _is_korean_workbook(workbook):
+        metadata = _read_metadata(workbook)
+        counts = _validate(workbook, metadata)
+        return metadata, counts, ""
+    expected, note, version = _korean_notes(workbook)
+    counts = _validate(workbook, [])
+    if counts["tariffs"] != expected:
+        raise HsImportError(f"한중협정세율 行数 {counts['tariffs']} 与导入说明 {expected} 不一致")
+    return _korean_metadata(counts, note, version), counts, note
+
+
+def inspect_hs_workbook(path):
+    workbook = _open(path)
+    try:
+        metadata, counts, note = _prepare(workbook)
+    finally:
+        workbook.close()
+    return {
+        "format": "korean" if any(item["source_sheet"] == "HS코드" for item in metadata) else "english",
+        "counts": counts,
+        "tariff_note": note,
+        "official_data_date": next((item["official_data_date"] for item in metadata if item["dataset"] == "codes"), ""),
+    }
+
+
 def import_hs_workbook(path, *, dry_run=False):
     workbook = _open(path)
     try:
-        metadata = _read_metadata(workbook)
-        counts = _validate(workbook, metadata)
+        metadata, counts, _note = _prepare(workbook)
     finally:
         workbook.close()
+    tariff_label = f"（标准快照 {OFFICIAL_TARIFF_ROWS}）" if not _note else ""
     lines = [
         f"HS_CODES {counts['codes']}",
         f"PRODUCT_NAMES {counts['names']}",
         f"HS_CATEGORIES {counts['categories']}",
-        f"HS_TARIFFS {counts['tariffs']}（标准快照 {OFFICIAL_TARIFF_ROWS}）",
+        f"HS_TARIFFS {counts['tariffs']}{tariff_label}",
     ]
     if dry_run:
         lines.append("dry-run：未写入数据库")

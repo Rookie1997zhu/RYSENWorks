@@ -164,6 +164,11 @@ const router = createRouter({
           name: 'console-ai-reports',
           component: () => import('@/views/console/ConsoleAiReportView.vue'),
         },
+        {
+          path: 'hs-import',
+          name: 'console-hs-import',
+          component: () => import('@/views/console/ConsoleHsImportView.vue'),
+        },
       ],
     },
   ],

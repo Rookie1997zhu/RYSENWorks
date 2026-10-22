@@ -12,9 +12,19 @@ export default {
     settings: '系统配置',
     aiReports: 'AI 周报',
     release: '版本发布',
+    hsImport: 'HS CODE 导入',
   },
   common: {
     noData: '暂无数据',
+  },
+  hsImport: {
+    hint: '上传官方 xlsx 后先看行数。确认后才会替换当前数据，并开始重建向量。',
+    choose: '选择文件',
+    preview: '上传并预览',
+    confirm: '确认替换',
+    counts: '编码 {codes}，标准品名 {names}，分类 {categories}，税率 {tariffs}',
+    note: '税率说明：{note}',
+    started: '已替换主库。向量重建：{status}',
   },
   monitor: {
     checkedAt: '检查时间',

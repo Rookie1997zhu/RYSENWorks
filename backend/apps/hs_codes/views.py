@@ -47,6 +47,7 @@ def _tariff_payload(item):
         "effective_to": item.effective_to,
         "in_hs_master": item.in_hs_master,
         "source_file": item.source_file,
+        "agreement_name": item.agreement_name,
     }
 
 
@@ -192,4 +193,6 @@ class HsMetaView(APIView):
             for item in HsImportMeta.objects.all()
         ]
         imported_at = max((item["imported_at"] for item in items), default=None)
-        return ok({"imported_at": imported_at, "items": items}, request=request)
+        from apps.hs_vectors.services import ai_availability
+
+        return ok({"imported_at": imported_at, "items": items, **ai_availability()}, request=request)

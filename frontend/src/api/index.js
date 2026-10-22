@@ -402,6 +402,24 @@ export function hsMetaApi() {
   return http.get('/hs/meta/')
 }
 
+export function hsAiSearchApi(params) {
+  return http.get('/hs/ai-search/', { params, timeout: 60000 })
+}
+
+export function hsRecommendationCreateApi(payload) {
+  return http.post('/hs/recommendations/', payload, { timeout: 60000 })
+}
+
+export function hsImportUploadApi(file) {
+  const body = new FormData()
+  body.append('file', file)
+  return http.post('/hs/imports/', body, uploadRequestConfig())
+}
+
+export function hsImportConfirmApi(importId) {
+  return http.post(`/hs/imports/${importId}/`, {}, { timeout: UPLOAD_TIMEOUT })
+}
+
 export function notificationListApi(params) {
   return http.get('/notifications/', { params })
 }

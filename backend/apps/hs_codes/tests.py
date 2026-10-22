@@ -156,6 +156,16 @@ class ImportCommandTests(TestCase):
         self.assertEqual(HsCode.objects.count(), 3)
         self.assertEqual(HsImportMeta.objects.count(), 4)
 
+    def test_korean_bad_header_keeps_existing_rows(self):
+        good = self._path("good-before-korean.xlsx")
+        workbook_file(good, sample_sheets())
+        call_command("import_hs_data", good)
+        bad = self._path("bad-korean.xlsx")
+        workbook_file(bad, {"HS코드": [["wrong"]], "데이터안내": [["항목", "설명"]]})
+        with self.assertRaises(CommandError):
+            call_command("import_hs_data", bad)
+        self.assertEqual(HsCode.objects.count(), 3)
+
     def _path(self, name):
         return str(Path(self.directory.name) / name)
 

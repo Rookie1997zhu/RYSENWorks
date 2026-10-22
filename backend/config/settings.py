@@ -41,6 +41,7 @@ INSTALLED_APPS = [
     "apps.approvals",
     "apps.material_arrivals",
     "apps.hs_codes",
+    "apps.hs_vectors",
 ]
 
 MIDDLEWARE = [
@@ -93,6 +94,17 @@ else:
             "PORT": os.getenv("DB_PORT", "5432"),
         }
     }
+    if os.getenv("HS_VECTOR_DB_HOST"):
+        DATABASES["hs_vector"] = {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": os.getenv("HS_VECTOR_DB_NAME", "hs_vector"),
+            "USER": os.getenv("HS_VECTOR_DB_USER", "hs_vector_user"),
+            "PASSWORD": os.getenv("HS_VECTOR_DB_PASSWORD", "hs_vector_password"),
+            "HOST": os.getenv("HS_VECTOR_DB_HOST"),
+            "PORT": os.getenv("HS_VECTOR_DB_PORT", "5432"),
+        }
+
+DATABASE_ROUTERS = ["apps.hs_vectors.router.HsVectorRouter"]
 
 
 CACHES = {
@@ -130,6 +142,13 @@ RQ_QUEUES = {
         "DB": 2,
         "PASSWORD": REDIS_PASSWORD,
         "DEFAULT_TIMEOUT": 120,
+    },
+    "hs": {
+        "HOST": REDIS_HOST or "localhost",
+        "PORT": REDIS_PORT,
+        "DB": 2,
+        "PASSWORD": REDIS_PASSWORD,
+        "DEFAULT_TIMEOUT": 3600,
     },
 }
 
@@ -246,6 +265,12 @@ GEMINI_TRANSLATE_CACHE_TTL = int(os.getenv("GEMINI_TRANSLATE_CACHE_TTL", "3600")
 # 熔断：连续失败达阈值后进入冷却，避免 Gemini 故障时持续拖慢留言接口
 GEMINI_CIRCUIT_FAILURE_THRESHOLD = int(os.getenv("GEMINI_CIRCUIT_FAILURE_THRESHOLD", "3"))
 GEMINI_CIRCUIT_COOLDOWN = int(os.getenv("GEMINI_CIRCUIT_COOLDOWN", "60"))
+HS_EMBEDDING_MODEL = os.getenv("HS_EMBEDDING_MODEL", "models/gemini-embedding-001")
+HS_EMBEDDING_DIM = 768
+HS_AI_RATE_LIMIT = int(os.getenv("HS_AI_RATE_LIMIT", "20"))
+HS_AI_RATE_WINDOW = int(os.getenv("HS_AI_RATE_WINDOW", "60"))
+HS_AI_RECOMMEND_ENABLED = os.getenv("HS_AI_RECOMMEND_ENABLED", "0") == "1"
+HS_UPLOAD_MAX_BYTES = 20 * 1024 * 1024
 
 STAGE_MEDIA_SIGNED_MAX_AGE = int(os.getenv("STAGE_MEDIA_SIGNED_MAX_AGE", "3600"))
 LARGE_PDF_PREVIEW_BYTES = int(os.getenv("LARGE_PDF_PREVIEW_BYTES", str(5 * 1024 * 1024)))

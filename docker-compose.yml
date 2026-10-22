@@ -51,6 +51,12 @@ services:
       - .env
     environment:
       SEED_DEMO: ${SEED_DEMO:-0}
+      HS_VECTOR_DB_HOST: hs-vector
+      HS_VECTOR_DB_NAME: ${HS_VECTOR_DB_NAME:-hs_vector}
+      HS_VECTOR_DB_USER: ${HS_VECTOR_DB_USER:-hs_vector_user}
+      HS_VECTOR_DB_PASSWORD: ${HS_VECTOR_DB_PASSWORD:-hs_vector_password}
+      HS_VECTOR_DB_PORT: "5432"
+      HS_AI_RECOMMEND_ENABLED: ${HS_AI_RECOMMEND_ENABLED:-0}
     volumes:
       - media_data:/app/media
       - static_data:/app/staticfiles
@@ -70,6 +76,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      hs-vector:
+        condition: service_healthy
       redis:
         condition: service_started
       gotenberg:
@@ -82,7 +90,13 @@ services:
     logging: *defaultLogging
     env_file:
       - .env
-    entrypoint: ["python", "manage.py", "rqworker", "pdf", "notify"]
+    entrypoint: ["python", "manage.py", "rqworker", "pdf", "notify", "hs"]
+    environment:
+      HS_VECTOR_DB_HOST: hs-vector
+      HS_VECTOR_DB_NAME: ${HS_VECTOR_DB_NAME:-hs_vector}
+      HS_VECTOR_DB_USER: ${HS_VECTOR_DB_USER:-hs_vector_user}
+      HS_VECTOR_DB_PASSWORD: ${HS_VECTOR_DB_PASSWORD:-hs_vector_password}
+      HS_VECTOR_DB_PORT: "5432"
     volumes:
       - media_data:/app/media
     healthcheck:
@@ -98,6 +112,8 @@ services:
           memory: 1536M
     depends_on:
       db:
+        condition: service_healthy
+      hs-vector:
         condition: service_healthy
       redis:
         condition: service_started
@@ -144,6 +160,28 @@ services:
       resources:
         limits:
           memory: 1G
+
+  hs-vector:
+    build: ./deploy/hs-vector
+    image: pgvector/pgvector:pg15
+    container_name: erp-hs-vector
+    restart: unless-stopped
+    logging: *defaultLogging
+    environment:
+      POSTGRES_DB: ${HS_VECTOR_DB_NAME:-hs_vector}
+      POSTGRES_USER: ${HS_VECTOR_DB_USER:-hs_vector_user}
+      POSTGRES_PASSWORD: ${HS_VECTOR_DB_PASSWORD:-hs_vector_password}
+    volumes:
+      - hs_vector_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    deploy:
+      resources:
+        limits:
+          memory: 512M
 
   db:
     image: postgres:15
@@ -232,6 +270,7 @@ services:
 
 volumes:
   pg_data:
+  hs_vector_data:
   caddy_data:
   caddy_config:
   media_data:

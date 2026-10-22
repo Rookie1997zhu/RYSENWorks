@@ -12,9 +12,19 @@ export default {
     settings: '시스템 설정',
     aiReports: 'AI 주간 보고',
     release: '버전 배포',
+    hsImport: 'HS CODE 가져오기',
   },
   common: {
     noData: '데이터 없음',
+  },
+  hsImport: {
+    hint: '공식 xlsx를 올리면 먼저 행 수를 보여 줍니다. 확인한 뒤에만 현재 데이터를 바꾸고 벡터를 다시 만듭니다.',
+    choose: '파일 선택',
+    preview: '업로드하고 미리보기',
+    confirm: '교체 확인',
+    counts: '코드 {codes}, 표준품명 {names}, 분류 {categories}, 세율 {tariffs}',
+    note: '세율 설명: {note}',
+    started: '본 데이터를 바꿨습니다. 벡터 재생성: {status}',
   },
   monitor: {
     checkedAt: '점검 시간',

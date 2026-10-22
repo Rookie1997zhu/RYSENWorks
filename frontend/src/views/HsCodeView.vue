@@ -4,20 +4,33 @@
     <p class="muted disclaimer">{{ t('hs.disclaimer') }}</p>
     <p class="muted meta">{{ t('hs.portalSource') }}</p>
     <p class="muted meta">{{ t('hs.portalUpdated') }}</p>
+    <p class="muted meta">{{ t('hs.tariffScope') }}</p>
     <p class="muted meta">{{ metaText }}</p>
     <div class="search-row">
       <el-input v-model="query" :placeholder="t('hs.query')" clearable @keyup.enter="runSearch(1)" />
       <el-button type="primary" :loading="searching" @click="runSearch(1)">{{ t('common.search') }}</el-button>
+      <el-switch v-if="aiAvailable" v-model="aiEnabled" :active-text="t('hs.aiSearch')" />
+      <el-button v-if="recommendEnabled" @click="recommendOpen = true">{{ t('hs.recommend') }}</el-button>
     </div>
-    <p class="muted hint">{{ t('hs.emptyHint') }}</p>
+    <p class="muted hint">{{ aiAvailable && aiEnabled ? t('hs.aiHint') : t('hs.emptyHint') }}</p>
+    <p v-if="aiNotice" class="muted hint">{{ aiNotice }}</p>
+    <p v-if="keywordText" class="muted hint">{{ t('hs.keywords', { words: keywordText }) }}</p>
 
     <section class="panel">
       <el-tabs v-model="tab">
         <el-tab-pane :label="t('hs.searchTab')" name="search">
           <el-table :data="results" v-loading="searching" @row-click="openDetail">
             <el-table-column prop="hs_code" :label="t('hs.code')" width="140" />
+            <el-table-column :label="t('hs.category')" min-width="180" show-overflow-tooltip>
+              <template #default="{ row }">{{ categoryPath(row) }}</template>
+            </el-table-column>
             <el-table-column prop="name_ko_official" :label="t('hs.nameKo')" min-width="180" show-overflow-tooltip />
             <el-table-column prop="name_en_official" :label="t('hs.nameEn')" min-width="180" show-overflow-tooltip />
+            <el-table-column :label="t('hs.matchSource')" width="140">
+              <template #default="{ row }">
+                <span v-for="source in row.sources || []" :key="source" class="source-tag">{{ t(`hs.source_${source}`) }}</span>
+              </template>
+            </el-table-column>
           </el-table>
           <el-empty v-if="searched && !searching && !results.length" :description="t('hs.empty')" />
           <div v-if="pagination.total_pages > 1" class="pager">
@@ -91,6 +104,7 @@
         <p v-if="!tariffs.length" class="muted">{{ t('hs.noTariffs') }}</p>
         <el-table v-else :data="tariffs" size="small">
           <el-table-column prop="tariff_type" :label="t('hs.tariffType')" min-width="100" />
+          <el-table-column prop="agreement_name" :label="t('hs.agreement')" min-width="120" />
           <el-table-column prop="rate_raw" :label="t('hs.rate')" width="90" />
           <el-table-column prop="country_scope_code" :label="t('hs.countryScope')" width="120" />
           <el-table-column prop="purpose_rate_code" :label="t('hs.purposeRate')" width="90" />
@@ -100,6 +114,30 @@
         </el-table>
       </div>
     </el-drawer>
+
+    <el-dialog v-model="recommendOpen" :title="t('hs.recommend')" width="520px">
+      <p class="muted">{{ t('hs.recommendDisclaimer') }}</p>
+      <el-form label-position="top">
+        <el-form-item :label="t('hs.recommendDescription')">
+          <el-input v-model="recommendForm.description" type="textarea" :rows="3" />
+        </el-form-item>
+        <el-form-item :label="t('hs.recommendMaterial')">
+          <el-input v-model="recommendForm.material" />
+        </el-form-item>
+        <el-form-item :label="t('hs.recommendUse')">
+          <el-input v-model="recommendForm.use" />
+        </el-form-item>
+      </el-form>
+      <el-button type="primary" :loading="recommending" @click="runRecommend">{{ t('hs.recommend') }}</el-button>
+      <ul v-if="recommendations.length" class="names">
+        <li v-for="item in recommendations" :key="item.hs_code">
+          <el-button text @click="openDetail(item)">{{ item.hs_code }}</el-button>
+          <div>{{ item.name_ko_official }} / {{ item.name_en_official }}</div>
+          <div>{{ item.reason }}</div>
+          <div v-if="item.missing_info?.length" class="muted">{{ item.missing_info.join('；') }}</div>
+        </li>
+      </ul>
+    </el-dialog>
   </div>
 </template>
 
@@ -107,7 +145,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
-import { hsDetailApi, hsMetaApi, hsSearchApi, hsTariffApi, hsTreeApi } from '@/api'
+import { hsAiSearchApi, hsDetailApi, hsMetaApi, hsRecommendationCreateApi, hsSearchApi, hsTariffApi, hsTreeApi } from '@/api'
 
 const { t } = useI18n()
 const tab = ref('search')
@@ -126,6 +164,15 @@ const detail = ref(null)
 const tariffs = ref([])
 const tariffDate = ref(new Date().toISOString().slice(0, 10))
 const showAll = ref(false)
+const aiAvailable = ref(false)
+const aiEnabled = ref(true)
+const recommendEnabled = ref(false)
+const aiNotice = ref('')
+const keywordText = ref('')
+const recommendOpen = ref(false)
+const recommending = ref(false)
+const recommendations = ref([])
+const recommendForm = ref({ description: '', material: '', use: '' })
 
 const codesMeta = computed(() => (meta.value?.items || []).find((item) => item.dataset === 'codes'))
 const metaText = computed(() => {
@@ -154,14 +201,43 @@ async function runSearch(page = 1) {
   searching.value = true
   searched.value = true
   try {
-    const res = await hsSearchApi({ q: text, page, page_size: 20 })
+    const res = aiAvailable.value && aiEnabled.value
+      ? await hsAiSearchApi({ q: text, page, page_size: 20 })
+      : await hsSearchApi({ q: text, page, page_size: 20 })
     results.value = res.data.items || []
     pagination.value = res.data.pagination || pagination.value
+    const keywords = res.data.keywords
+    keywordText.value = keywords ? [...(keywords.ko || []), ...(keywords.en || [])].join('、') : ''
+    if (res.data.mode === 'fallback') {
+      aiNotice.value = t('hs.aiFallback')
+    } else if (res.data.vector_reason === 'snapshot_mismatch') {
+      aiNotice.value = t('hs.vectorStale')
+    } else {
+      aiNotice.value = ''
+    }
   } catch (error) {
     ElMessage.error(error?.message || t('common.error'))
   } finally {
     searching.value = false
   }
+}
+
+async function runRecommend() {
+  if (!recommendForm.value.description.trim()) return
+  recommending.value = true
+  try {
+    const res = await hsRecommendationCreateApi(recommendForm.value)
+    recommendations.value = res.data.items || []
+    if (!recommendations.value.length) ElMessage.info(res.data.message || t('hs.recommendEmpty'))
+  } catch (error) {
+    ElMessage.error(error?.message || t('common.error'))
+  } finally {
+    recommending.value = false
+  }
+}
+
+function categoryPath(row) {
+  return [row.chapter_2, row.heading_4, row.subheading_6].filter(Boolean).join(' / ')
 }
 
 async function loadTree(nextPrefix) {
@@ -216,6 +292,8 @@ onMounted(async () => {
   try {
     const res = await hsMetaApi()
     meta.value = res.data
+    aiAvailable.value = Boolean(res.data.ai_search_available)
+    recommendEnabled.value = Boolean(res.data.ai_recommend_enabled)
   } catch {
     meta.value = null
   }
@@ -239,8 +317,18 @@ onMounted(async () => {
 .search-row {
   display: flex;
   gap: 8px;
-  max-width: 640px;
+  align-items: center;
+  flex-wrap: wrap;
+  max-width: 860px;
   margin-bottom: 8px;
+}
+.source-tag {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: #e8f3f6;
+  font-size: 12px;
 }
 .pager,
 .tariff-tools,

@@ -74,6 +74,7 @@ const menuItems = [
   { name: 'console-release', label: 'console.menu.release' },
   { name: 'console-settings', label: 'console.menu.settings' },
   { name: 'console-ai-reports', label: 'console.menu.aiReports' },
+  { name: 'console-hs-import', label: 'console.menu.hsImport' },
 ]
 
 const currentTitle = computed(() => {

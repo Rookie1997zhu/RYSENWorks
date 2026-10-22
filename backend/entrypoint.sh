@@ -3,6 +3,10 @@ set -e
 
 python manage.py migrate --noinput
 
+if [ -n "${HS_VECTOR_DB_HOST}" ]; then
+  python manage.py migrate --database=hs_vector --noinput
+fi
+
 if [ "${SEED_DEMO:-0}" = "1" ]; then
   python manage.py seed_demo
 fi

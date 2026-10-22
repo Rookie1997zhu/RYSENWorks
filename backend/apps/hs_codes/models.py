@@ -72,6 +72,7 @@ class HsTariff(models.Model):
     effective_to = models.DateField(null=True, blank=True)
     in_hs_master = models.CharField(max_length=8, blank=True, default="")
     source_file = models.CharField(max_length=255, blank=True, default="")
+    agreement_name = models.CharField(max_length=64, blank=True, default="")
 
     class Meta:
         ordering = ["hs_code", "tariff_type", "id"]
