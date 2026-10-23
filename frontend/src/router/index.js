@@ -55,11 +55,27 @@ const router = createRouter({
           meta: { denyCustomer: true },
         },
         {
-          path: 'volume-calculator',
-          name: 'volume-calculator',
-          component: () => import('@/views/VolumeCalculatorView.vue'),
+          path: 'logistics',
+          component: () => import('@/views/LogisticsView.vue'),
           meta: { denyCustomer: true },
+          redirect: { name: 'logistics-pallet' },
+          children: [
+            {
+              path: 'pallet',
+              name: 'logistics-pallet',
+              component: () => import('@/views/PalletCalculatorView.vue'),
+              meta: { denyCustomer: true },
+            },
+            {
+              path: 'volume',
+              name: 'logistics-volume',
+              component: () => import('@/views/VolumeCalculatorView.vue'),
+              meta: { denyCustomer: true },
+            },
+          ],
         },
+        { path: 'volume-calculator', redirect: { name: 'logistics-volume' } },
+        { path: 'pallet-calculator', redirect: { name: 'logistics-pallet' } },
         {
           path: 'hs-codes',
           name: 'hs-codes',

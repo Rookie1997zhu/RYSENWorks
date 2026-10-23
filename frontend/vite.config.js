@@ -21,6 +21,7 @@ export default defineConfig({
           if (id.includes('@fullcalendar')) return 'fullcalendar'
           if (id.includes('quill')) return 'quill'
           if (id.includes('pdfjs-dist')) return 'pdfjs'
+          if (id.includes('three')) return 'three'
           if (id.includes('mammoth') || id.includes('xlsx')) return 'doc-preview'
         },
       },

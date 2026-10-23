@@ -15,7 +15,7 @@
           {{ t('nav.arrivals') }}
           <span v-if="arrivalUnread > 0" class="badge">{{ arrivalUnread }}</span>
         </router-link>
-        <router-link v-if="!auth.isCustomer" to="/volume-calculator">{{ t('nav.volume') }}</router-link>
+        <router-link v-if="!auth.isCustomer" to="/logistics">{{ t('nav.logistics') }}</router-link>
         <router-link v-if="!auth.isCustomer" to="/hs-codes">{{ t('nav.hsCodes') }}</router-link>
         <router-link v-if="!auth.isCustomer" to="/approvals" class="notif-link">
           {{ t('nav.approvals') }}
@@ -63,8 +63,8 @@
           {{ t('nav.arrivals') }}
           <span v-if="arrivalUnread > 0" class="badge">{{ arrivalUnread }}</span>
         </router-link>
-        <router-link v-if="!auth.isCustomer" to="/volume-calculator" @click="drawerOpen = false">
-          {{ t('nav.volume') }}
+        <router-link v-if="!auth.isCustomer" to="/logistics" @click="drawerOpen = false">
+          {{ t('nav.logistics') }}
         </router-link>
         <router-link v-if="!auth.isCustomer" to="/hs-codes" @click="drawerOpen = false">
           {{ t('nav.hsCodes') }}
