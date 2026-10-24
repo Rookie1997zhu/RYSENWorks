@@ -14,7 +14,7 @@ from openpyxl.drawing.image import Image as XLImage
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
 from apps.boms.models import Bom, BomItem
-from apps.common.oss_storage import cleanupTempPath, materializeStorageFile, scheduleStorageDeletesAfterCommit
+from apps.common.oss_storage import cleanupTempPath, materializeStorageFile
 from apps.orders.models import Order, StageAttachment
 from apps.orders.tasks import enqueue_attachment_pdf_conversion
 
@@ -308,26 +308,6 @@ def renderBomWorkbook(bom: Bom) -> tuple[str, bytes]:
     return buildDocumentFilename(bom), buf.getvalue()
 
 
-def _deletePreviousGenerated(bom: Bom):
-    marker = f"[bom:{bom.id}]"
-    qs = StageAttachment.objects.filter(
-        order_id=bom.order_id,
-        stage=Order.Stage.PURCHASE,
-        original_name__contains=marker,
-    )
-    storage_names = []
-    ids = []
-    for att in qs:
-        ids.append(att.id)
-        if att.file:
-            storage_names.append(att.file.name)
-        if att.preview_pdf:
-            storage_names.append(att.preview_pdf.name)
-    if ids:
-        StageAttachment.objects.filter(id__in=ids).delete()
-        scheduleStorageDeletesAfterCommit(storage_names)
-
-
 def generateAndAttachBomDocument(bom_id: int, user_id: int | None) -> list[int]:
     from django.contrib.auth import get_user_model
 
@@ -363,8 +343,8 @@ def generateAndAttachBomDocument(bom_id: int, user_id: int | None) -> list[int]:
         filename, content = renderBomWorkbook(bom)
         attachment_ids = []
         with transaction.atomic():
-            _deletePreviousGenerated(bom)
-            marked = filename.replace(".xlsx", f" [bom:{bom.id}].xlsx")
+            stamp = timezone.localtime().strftime("%H%M%S")
+            marked = filename.replace(".xlsx", f" [bom:{bom.id}] {stamp}.xlsx")
             att = StageAttachment(
                 order=bom.order,
                 stage=Order.Stage.PURCHASE,

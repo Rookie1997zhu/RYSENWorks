@@ -330,3 +330,12 @@ class BomDocumentBuilderTests(TestCase):
         self.assertEqual(att.stage, Order.Stage.PURCHASE)
         self.assertIn(f"[bom:{bom.id}]", att.original_name)
         mock_pdf.assert_called()
+
+        again = generateAndAttachBomDocument(bom.id, admin.id)
+        self.assertEqual(len(again), 1)
+        self.assertNotEqual(again[0], ids[0])
+        kept = StageAttachment.objects.filter(
+            order=order,
+            display_zone=StageAttachment.DisplayZone.BOM,
+        )
+        self.assertEqual(kept.count(), 2)

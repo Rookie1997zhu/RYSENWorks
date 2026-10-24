@@ -289,65 +289,27 @@
           <p v-if="canWrite" class="sheet-hint sheet-hint-full">{{ t('sheet.hint') }}</p>
         </template>
         <template #table="{ tableHeight }">
-        <div ref="itemsTableRef" class="items-table-wrap">
-          <el-table :data="form.items" border class="items-table" :height="tableHeight">
-            <el-table-column
-              v-for="col in sheetColumns"
-              :key="col.key"
-              :label="col.label"
-              :width="col.width"
-              :min-width="col.minWidth"
-              :fixed="col.fixed ? 'left' : false"
-            >
-              <template #default="{ row, $index }">
-                <SheetImageCell
-                  v-if="col.type === 'image'"
-                  :row="row"
-                  :row-index="$index"
-                  :column="col"
-                  :locked="!canWrite"
-                  :image-key="col.imageKey"
-                  :upload-label="t('shipment.uploadPhoto')"
-                  :remove-label="t('common.delete')"
-                  :place="(files) => placeImages($index, files, col)"
-                  :clear="() => clearImageTracked(row, col)"
-                />
-                <SheetTextCell
-                  v-else
-                  :row="row"
-                  :row-index="$index"
-                  :column="col"
-                  :locked="!canWrite"
-                  :editing="isCellEditing($index, col.key)"
-                  @change="recalcRow(row)"
-                />
-              </template>
-            </el-table-column>
-            <el-table-column v-if="canWrite" width="60" fixed="right">
-              <template #default="{ $index }">
-                <el-button link type="danger" @click="removeItem($index)">{{ t('common.delete') }}</el-button>
-              </template>
-            </el-table-column>
-          </el-table>
-        </div>
+          <UniverSheet
+            v-if="editorVisible"
+            ref="sheetRef"
+            :height="tableHeight"
+            :columns="sheetColumns"
+            :items="form.items"
+            :can-write="canWrite"
+            :blank-item="blankItem"
+            :recalc-row="recalcRow"
+            :upload-image="uploadItemPhoto"
+            :clear-image="clearItemPhoto"
+            @items-change="onSheetItems"
+          />
         </template>
       </DocumentEditorShell>
     </template>
-    <SheetContextMenu
-      :open="menu.open"
-      :x="menu.x"
-      :y="menu.y"
-      @close="closeMenu"
-      @insert-above="insertAbove"
-      @insert-below="insertBelow"
-      @delete-rows="deleteSelectedRows"
-      @clear="clearSelectionContents"
-    />
   </section>
 </template>
 
 <script setup>
-import { computed, inject, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, inject, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import {
@@ -363,10 +325,8 @@ import {
 import { useAuthStore } from '@/stores/auth'
 import DocumentEditorShell from '@/components/DocumentEditorShell.vue'
 import EmptyState from '@/components/EmptyState.vue'
-import SheetContextMenu from '@/components/SheetContextMenu.vue'
-import SheetImageCell from '@/components/SheetImageCell.vue'
-import SheetTextCell from '@/components/SheetTextCell.vue'
-import { useDocumentSheet } from '@/composables/useDocumentSheet'
+
+const UniverSheet = defineAsyncComponent(() => import('@/components/UniverSheet.vue'))
 import { registerPoll, unregisterPoll } from '@/utils/pollScheduler'
 
 const props = defineProps({
@@ -390,6 +350,11 @@ const shipments = ref([])
 const activeId = ref(null)
 const shipment = ref(null)
 const editorVisible = ref(false)
+const sheetRef = ref(null)
+
+function onSheetItems(items) {
+  form.items = items
+}
 const freightResult = ref(null)
 const orderMeta = ref(null)
 const consigneeSourceType = ref('end_customer')
@@ -598,7 +563,7 @@ function applyShipment(s) {
     selectedCustomerId.value = null
     selectedEndCustomerId.value = null
     consigneeSourceType.value = 'end_customer'
-    clearHistory()
+    sheetRef.value?.reload(form.items)
     return
   }
   Object.keys(base).forEach((key) => {
@@ -611,7 +576,7 @@ function applyShipment(s) {
     product_photo_id: it.product_photo || null,
     inbox_photo_id: it.inbox_photo || null,
   }))
-  clearHistory()
+  sheetRef.value?.reload(form.items)
   selectedCustomerId.value = s.customer || null
   selectedEndCustomerId.value = s.end_customer || null
   consigneeSourceType.value = s.end_customer ? 'end_customer' : 'customer'
@@ -748,16 +713,11 @@ function onModeChange() {
 }
 
 function addItem() {
-  pushHistory()
-  form.items.push(blankItem())
+  const row = blankItem()
+  if (sheetRef.value) sheetRef.value.appendRows([row])
+  else form.items.push(row)
 }
 
-function removeItem(index) {
-  pushHistory()
-  form.items.splice(index, 1)
-}
-
-const itemsTableRef = ref(null)
 const sheetColumns = computed(() => {
   const cols = [
     { key: 'line_no', label: '', type: 'computed', width: 56, fixed: true, display: (_row, index) => index + 1 },
@@ -792,29 +752,6 @@ const sheetColumns = computed(() => {
     { key: 'hs_code', label: t('shipment.hsCode'), type: 'text', width: 132 },
   )
   return cols
-})
-const {
-  isCellEditing,
-  menu,
-  closeMenu,
-  insertAbove,
-  insertBelow,
-  deleteSelectedRows,
-  clearSelectionContents,
-  clearHistory,
-  pushHistory,
-  placeImages,
-  clearImageTracked,
-  repositionHandle,
-} = useDocumentSheet({
-  containerRef: itemsTableRef,
-  canWrite,
-  items: () => form.items,
-  columns: sheetColumns,
-  blankItem,
-  recalcRow,
-  uploadImage: uploadItemPhoto,
-  clearImage: clearItemPhoto,
 })
 
 function buildPayload() {
@@ -894,6 +831,7 @@ async function ensureShipmentId() {
   kept.forEach((row, index) => {
     if (savedIds[index]) row.id = savedIds[index]
   })
+  await sheetRef.value?.reload(form.items)
   return shipment.value.id
 }
 

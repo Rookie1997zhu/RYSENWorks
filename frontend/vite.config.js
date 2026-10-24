@@ -23,6 +23,7 @@ export default defineConfig({
           if (id.includes('pdfjs-dist')) return 'pdfjs'
           if (id.includes('three')) return 'three'
           if (id.includes('mammoth') || id.includes('xlsx')) return 'doc-preview'
+          if (id.includes('@univerjs') || id.includes('node_modules/react')) return 'univer'
         },
       },
     },

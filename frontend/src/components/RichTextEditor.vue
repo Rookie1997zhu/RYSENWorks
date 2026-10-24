@@ -153,11 +153,22 @@ let resizeStartPct = 100
 let onDocMove = null
 let onDocUp = null
 
-const toolbar = [
-  ['bold', 'italic', 'underline'],
-  [{ list: 'ordered' }, { list: 'bullet' }],
-  ['link', 'image', 'attach'],
-]
+const toolbar = {
+  container: [
+    ['bold', 'italic', 'underline'],
+    [{ list: 'ordered' }, { list: 'bullet' }],
+    ['link', 'image', 'attach'],
+  ],
+  // handler 必须在工具栏初始化时就存在，否则 Quill 不会给未注册格式 attach 绑定点击
+  handlers: {
+    image() {
+      pickImage()
+    },
+    attach() {
+      pickFile()
+    },
+  },
+}
 
 const overlayStyle = computed(() => ({
   top: `${overlayBox.value.top}px`,
@@ -289,12 +300,6 @@ function onReady(quill) {
       '<svg viewbox="0 0 18 18"><path class="ql-stroke" d="M7.5 11.5L10.5 8.5M11.5 7.5L8.5 10.5M12.5 3.5L6 10c-.8.8-.8 2.1 0 2.9s2.1.8 2.9 0l6.6-6.6c1.4-1.4 1.4-3.7 0-5.1s-3.7-1.4-5.1 0L3.6 8.6c-2 2-2 5.2 0 7.2s5.2 2 7.2 0l6.5-6.5" fill="none" stroke-width="1.2"></path></svg>'
   } catch {
     /* ignore icon patch failures */
-  }
-
-  const toolbarModule = quill.getModule('toolbar')
-  if (toolbarModule) {
-    toolbarModule.addHandler('image', pickImage)
-    toolbarModule.addHandler('attach', pickFile)
   }
 
   onRootPaste = (event) => handlePaste(event)

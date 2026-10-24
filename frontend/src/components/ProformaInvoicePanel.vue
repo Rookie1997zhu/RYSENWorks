@@ -219,9 +219,7 @@
 
         <SheetFullscreen
           v-model:fullscreen="sheetFullscreen"
-          :editing="cellEditing"
           :normal-max-height="380"
-          @resized="repositionHandle"
         >
           <template #toolbar>
             <h4>{{ t('proforma.items') }}</h4>
@@ -229,53 +227,22 @@
               <el-button size="small" @click="pickerVisible = true">{{ t('proforma.pickStock') }}</el-button>
               <el-button size="small" @click="addItemRow">{{ t('proforma.addItem') }}</el-button>
             </div>
+            <p v-if="canWrite" class="sheet-hint">{{ t('sheet.hint') }}</p>
           </template>
           <template #default="{ tableMaxHeight }">
-        <div ref="itemsTableRef" class="items-table-host">
-        <p v-if="canWrite" class="sheet-hint">{{ t('sheet.hint') }}</p>
-        <el-table :data="form.items" border class="items-table" :max-height="tableMaxHeight">
-          <el-table-column
-            v-for="col in sheetColumns"
-            :key="col.key"
-            :label="col.label"
-            :width="col.width"
-            :min-width="col.minWidth"
-            :fixed="col.fixed ? 'left' : false"
-          >
-            <template #default="{ row, $index }">
-              <SheetImageCell
-                v-if="col.type === 'image'"
-                :row="row"
-                :row-index="$index"
-                :column="col"
-                :locked="!canWrite"
-                :upload-label="t('proforma.uploadImage')"
-                :remove-label="t('proforma.removeImage')"
-                :place="(files) => placeImages($index, files)"
-                :clear="() => clearImageTracked(row)"
-              />
-              <SheetTextCell
-                v-else
-                :row="row"
-                :row-index="$index"
-                :column="col"
-                :locked="!canWrite"
-                :editing="isCellEditing($index, col.key)"
-                @change="recalcRow(row)"
-              />
-            </template>
-          </el-table-column>
-          <el-table-column v-if="canWrite" :label="t('common.actions')" width="150" fixed="right">
-            <template #default="{ $index }">
-              <el-button size="small" link @click="moveRow($index, -1)">{{ t('proforma.moveUp') }}</el-button>
-              <el-button size="small" link @click="moveRow($index, 1)">{{ t('proforma.moveDown') }}</el-button>
-              <el-button size="small" link type="danger" @click="removeRow($index)">
-                {{ t('proforma.removeRow') }}
-              </el-button>
-            </template>
-          </el-table-column>
-        </el-table>
-        </div>
+            <UniverSheet
+              v-if="dialogVisible"
+              ref="sheetRef"
+              :height="tableMaxHeight"
+              :columns="sheetColumns"
+              :items="form.items"
+              :can-write="canWrite"
+              :blank-item="blankItem"
+              :recalc-row="recalcRow"
+              :upload-image="uploadRowImage"
+              :clear-image="clearRowImage"
+              @items-change="onSheetItems"
+            />
           </template>
         </SheetFullscreen>
 
@@ -320,16 +287,6 @@
     </el-dialog>
 
     <StockItemPicker v-model="pickerVisible" @confirm="onPickStock" />
-    <SheetContextMenu
-      :open="menu.open"
-      :x="menu.x"
-      :y="menu.y"
-      @close="closeMenu"
-      @insert-above="insertAbove"
-      @insert-below="insertBelow"
-      @delete-rows="deleteSelectedRows"
-      @clear="clearSelectionContents"
-    />
   </section>
 </template>
 
@@ -339,11 +296,9 @@ import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import StockItemPicker from '@/components/StockItemPicker.vue'
 import EmptyState from '@/components/EmptyState.vue'
-import SheetContextMenu from '@/components/SheetContextMenu.vue'
 import SheetFullscreen from '@/components/SheetFullscreen.vue'
-import SheetImageCell from '@/components/SheetImageCell.vue'
-import SheetTextCell from '@/components/SheetTextCell.vue'
-import { useDocumentSheet } from '@/composables/useDocumentSheet'
+
+const UniverSheet = defineAsyncComponent(() => import('@/components/UniverSheet.vue'))
 import {
   customerListApi,
   orderDetailApi,
@@ -379,6 +334,7 @@ const loading = ref(false)
 const saving = ref(false)
 const generating = ref(false)
 const dialogVisible = ref(false)
+const sheetRef = ref(null)
 const pickerVisible = ref(false)
 const proformas = ref([])
 const activeId = ref(null)
@@ -594,7 +550,7 @@ function applyProforma(p) {
     Object.assign(form, base)
     form.items = []
     snapshotDirty.value = false
-    if (!preserveSheetHistory) clearHistory()
+    if (!preserveSheetHistory) sheetRef.value?.reload(form.items)
     return
   }
   Object.keys(base).forEach((key) => {
@@ -610,7 +566,11 @@ function applyProforma(p) {
     return row
   })
   snapshotDirty.value = false
-  if (!preserveSheetHistory) clearHistory()
+  if (!preserveSheetHistory) sheetRef.value?.reload(form.items)
+}
+
+function onSheetItems(items) {
+  form.items = items
 }
 
 async function loadCustomers() {
@@ -917,17 +877,18 @@ async function save(status) {
   }
 }
 
+function addSheetRows(rows) {
+  if (sheetRef.value) {
+    sheetRef.value.appendRows(rows)
+    return
+  }
+  form.items.push(...rows)
+}
+
 function addItemRow() {
-  pushHistory()
-  form.items.push(blankItem())
+  addSheetRows([blankItem()])
 }
 
-function removeRow(index) {
-  pushHistory()
-  form.items.splice(index, 1)
-}
-
-const itemsTableRef = ref(null)
 const sheetFullscreen = ref(false)
 watch(dialogVisible, (open) => {
   if (!open) sheetFullscreen.value = false
@@ -948,42 +909,9 @@ const sheetColumns = computed(() => [
   { key: 'percentage', label: t('proforma.percentage'), type: 'computed', width: 108, display: (row) => formatPct(row.percentage) },
   { key: 'remark', label: t('proforma.itemRemark'), type: 'text', minWidth: 120 },
 ])
-const {
-  isCellEditing,
-  menu,
-  closeMenu,
-  insertAbove,
-  insertBelow,
-  deleteSelectedRows,
-  clearSelectionContents,
-  clearHistory,
-  pushHistory,
-  placeImages,
-  clearImageTracked,
-  cellEditing,
-  repositionHandle,
-} = useDocumentSheet({
-  containerRef: itemsTableRef,
-  canWrite,
-  items: () => form.items,
-  columns: sheetColumns,
-  blankItem,
-  recalcRow,
-  uploadImage: uploadRowImage,
-  clearImage: clearRowImage,
-})
-
-function moveRow(index, delta) {
-  const target = index + delta
-  if (target < 0 || target >= form.items.length) return
-  const list = form.items
-  const tmp = list[index]
-  list[index] = list[target]
-  list[target] = tmp
-}
 
 function onPickStock(stocks) {
-  for (const s of stocks) {
+  addSheetRows(stocks.map((s) => {
     const row = blankItem({
       stock_item: s.id,
       model_name: s.model_no || s.product_detail?.name || '',
@@ -995,8 +923,8 @@ function onPickStock(stocks) {
       real_price: '',
     })
     recalcRow(row)
-    form.items.push(row)
-  }
+    return row
+  }))
 }
 
 async function ensureProformaId() {
@@ -1006,6 +934,7 @@ async function ensureProformaId() {
   try {
     await createBlank()
     if (proforma.value?.id) form.items.splice(0, form.items.length, ...kept)
+    await sheetRef.value?.reload(form.items)
   } finally {
     preserveSheetHistory = false
   }

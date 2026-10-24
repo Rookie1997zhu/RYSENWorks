@@ -21,6 +21,7 @@
         </el-button>
         <el-upload
           v-if="canEdit"
+          multiple
           :show-file-list="false"
           accept=".xlsx,.xls,.csv"
           :disabled="importing"
@@ -53,31 +54,38 @@
     <div class="bom-document-zone">
       <div class="bom-document-head">
         <h4>{{ t('bom.documentZone') }}</h4>
-        <div class="bom-document-actions">
-          <el-select
-            v-if="documents.length > 1"
-            v-model="activeDocumentId"
-            size="small"
-            style="width: 220px"
-            @change="onSelectDocument"
-          >
-            <el-option
-              v-for="doc in documents"
-              :key="doc.id"
-              :label="doc.original_name"
-              :value="doc.id"
-            />
-          </el-select>
-          <template v-if="activeDocument">
+      </div>
+      <div v-if="documentsLoading" class="muted">{{ t('common.loading') }}</div>
+      <EmptyState v-else-if="!documents.length" :text="t('bom.documentEmpty')" />
+      <ul v-else class="bom-document-list">
+        <li v-for="doc in documents" :key="doc.id" class="bom-document-row">
+          <div class="bom-document-main">
+            <p class="bom-document-name">{{ doc.original_name }}</p>
+            <p
+              v-if="['pending', 'processing'].includes(doc.conversion_status)"
+              class="muted converting-hint"
+            >
+              {{ t('order.converting') }}
+            </p>
+            <p v-else-if="doc.conversion_status === 'failed'" class="muted converting-hint">
+              {{ t('order.convertFailed') }}
+            </p>
+          </div>
+          <div class="bom-document-actions">
             <el-button
               size="small"
               plain
-              :disabled="!canPreviewActiveDocument"
-              @click="openDocumentPreview"
+              :disabled="!canPreviewDocument(doc)"
+              @click="openDocumentPreview(doc)"
             >
               {{ t('bom.preview') }}
             </el-button>
-            <el-button size="small" plain :loading="downloadingDoc" @click="downloadActiveDocument">
+            <el-button
+              size="small"
+              plain
+              :loading="downloadingDocId === doc.id"
+              @click="downloadDocument(doc)"
+            >
               {{ t('order.download') }}
             </el-button>
             <el-button
@@ -85,31 +93,14 @@
               size="small"
               plain
               type="danger"
-              :loading="deletingDoc"
-              @click="deleteActiveDocument"
+              :loading="deletingDocId === doc.id"
+              @click="deleteDocument(doc)"
             >
               {{ t('common.delete') }}
             </el-button>
-          </template>
-        </div>
-      </div>
-      <div v-if="documentsLoading" class="muted">{{ t('common.loading') }}</div>
-      <EmptyState v-else-if="!activeDocument" :text="t('bom.documentEmpty')" />
-      <div v-else class="bom-document-body">
-        <p class="bom-document-name">{{ activeDocument.original_name }}</p>
-        <p
-          v-if="['pending', 'processing'].includes(activeDocument.conversion_status)"
-          class="muted converting-hint"
-        >
-          {{ t('order.converting') }}
-        </p>
-        <p
-          v-else-if="activeDocument.conversion_status === 'failed'"
-          class="muted converting-hint"
-        >
-          {{ t('order.convertFailed') }}
-        </p>
-      </div>
+          </div>
+        </li>
+      </ul>
     </div>
 
     <el-dialog
@@ -141,7 +132,13 @@
             <el-button size="small" @click="openDocumentPreviewInNewTab">
               {{ t('order.openInNewTab') }}
             </el-button>
-            <el-button size="small" type="primary" :loading="downloadingDoc" @click="downloadActiveDocument">
+            <el-button
+              size="small"
+              type="primary"
+              :loading="downloadingDocId === activeDocument?.id"
+              :disabled="!activeDocument"
+              @click="downloadDocument(activeDocument)"
+            >
               {{ t('order.download') }}
             </el-button>
           </div>
@@ -153,7 +150,6 @@
       v-model="dialogVisible"
       :title="t('bom.dialogTitle')"
       :default-open="infoDefaultOpen"
-      @resized="repositionHandle"
     >
       <template #status>
         <el-tag :type="form.status === 'confirmed' ? 'success' : 'info'">
@@ -221,53 +217,20 @@
         <p v-if="canWrite" class="sheet-hint sheet-hint-full">{{ t('sheet.hint') }}</p>
       </template>
       <template #table="{ tableHeight }">
-        <div ref="itemsTableRef" class="items-table-host">
-        <el-table :data="form.items" border class="items-table" :height="tableHeight">
-          <el-table-column
-            v-for="col in sheetColumns"
-            :key="col.key"
-            :label="col.label"
-            :width="col.width"
-            :min-width="col.minWidth"
-            :fixed="col.fixed ? 'left' : false"
-          >
-            <template #default="{ row, $index }">
-              <SheetImageCell
-                v-if="col.type === 'image'"
-                :row="row"
-                :row-index="$index"
-                :column="col"
-                :locked="!canWrite"
-                :group="row.row_type === 'group'"
-                :upload-label="t('bom.uploadImage')"
-                :remove-label="t('bom.removeImage')"
-                :place="(files) => placeImages($index, files)"
-                :clear="() => clearImageTracked(row)"
-              />
-              <SheetTextCell
-                v-else
-                :row="row"
-                :row-index="$index"
-                :column="col"
-                :locked="!canWrite"
-                :group="row.row_type === 'group'"
-                :editing="isCellEditing($index, col.key)"
-                :input-class="row.row_type === 'group' && col.key === 'part_name' ? 'is-group' : ''"
-                @change="recalcRow(row)"
-              />
-            </template>
-          </el-table-column>
-          <el-table-column v-if="canWrite" :label="t('common.actions')" width="150" fixed="right">
-            <template #default="{ $index }">
-              <el-button size="small" link @click="moveRow($index, -1)">{{ t('bom.moveUp') }}</el-button>
-              <el-button size="small" link @click="moveRow($index, 1)">{{ t('bom.moveDown') }}</el-button>
-              <el-button size="small" link type="danger" @click="removeRow($index)">
-                {{ t('bom.removeRow') }}
-              </el-button>
-            </template>
-          </el-table-column>
-        </el-table>
-        </div>
+        <UniverSheet
+          v-if="dialogVisible"
+          ref="sheetRef"
+          :height="tableHeight"
+          :columns="sheetColumns"
+          :items="form.items"
+          :can-write="canWrite"
+          :blank-item="blankItem"
+          :recalc-row="recalcRow"
+          :is-group-row="isGroupRow"
+          :upload-image="uploadRowImage"
+          :clear-image="clearRowImage"
+          @items-change="onSheetItems"
+        />
       </template>
       <template #extra>
         <h4 class="sub-title">{{ t('bom.summary') }}</h4>
@@ -283,16 +246,6 @@
     </DocumentEditorShell>
 
     <StockItemPicker v-model="pickerVisible" @confirm="onPickStock" />
-    <SheetContextMenu
-      :open="menu.open"
-      :x="menu.x"
-      :y="menu.y"
-      @close="closeMenu"
-      @insert-above="insertAbove"
-      @insert-below="insertBelow"
-      @delete-rows="deleteSelectedRows"
-      @clear="clearSelectionContents"
-    />
   </section>
 </template>
 
@@ -303,10 +256,8 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import StockItemPicker from '@/components/StockItemPicker.vue'
 import DocumentEditorShell from '@/components/DocumentEditorShell.vue'
 import EmptyState from '@/components/EmptyState.vue'
-import SheetContextMenu from '@/components/SheetContextMenu.vue'
-import SheetImageCell from '@/components/SheetImageCell.vue'
-import SheetTextCell from '@/components/SheetTextCell.vue'
-import { useDocumentSheet } from '@/composables/useDocumentSheet'
+
+const UniverSheet = defineAsyncComponent(() => import('@/components/UniverSheet.vue'))
 import {
   bomCreateApi,
   bomDeleteApi,
@@ -343,7 +294,10 @@ const deleting = ref(false)
 const generating = ref(false)
 const pollingBomIds = new Set()
 const importing = ref(false)
+let importInFlight = 0
+let importHadSuccess = false
 const dialogVisible = ref(false)
+const sheetRef = ref(null)
 const infoDefaultOpen = ref([])
 const pickerVisible = ref(false)
 const boms = ref([])
@@ -353,8 +307,8 @@ const bom = ref(null)
 const documents = ref([])
 const documentsLoading = ref(false)
 const activeDocumentId = ref(null)
-const downloadingDoc = ref(false)
-const deletingDoc = ref(false)
+const downloadingDocId = ref(null)
+const deletingDocId = ref(null)
 const documentPreviewVisible = ref(false)
 const documentPreviewPdfUrl = ref('')
 const documentPreviewUseIframe = ref(false)
@@ -365,10 +319,9 @@ const activeDocument = computed(
   () => documents.value.find((d) => d.id === activeDocumentId.value) || null,
 )
 
-const canPreviewActiveDocument = computed(() => {
-  const doc = activeDocument.value
+function canPreviewDocument(doc) {
   return Boolean(doc && doc.conversion_status === 'done' && doc.preview_pdf_url)
-})
+}
 
 const documentPreviewTitle = computed(() => {
   const name = activeDocument.value?.original_name
@@ -487,7 +440,7 @@ function applyBom(s) {
   if (!s) {
     Object.assign(form, base)
     form.items = []
-    if (!preserveSheetHistory) clearHistory()
+    if (!preserveSheetHistory) sheetRef.value?.reload(form.items)
     return
   }
   Object.keys(base).forEach((key) => {
@@ -502,7 +455,11 @@ function applyBom(s) {
     recalcRow(row)
     return row
   })
-  if (!preserveSheetHistory) clearHistory()
+  if (!preserveSheetHistory) sheetRef.value?.reload(form.items)
+}
+
+function onSheetItems(items) {
+  form.items = items
 }
 
 async function loadList() {
@@ -583,10 +540,6 @@ async function loadDocuments({ silent = false } = {}) {
   }
 }
 
-function onSelectDocument() {
-  closeDocumentPreview()
-}
-
 function clearDocumentPreviewSlowTimer() {
   if (documentPreviewSlowTimer) {
     clearTimeout(documentPreviewSlowTimer)
@@ -633,9 +586,9 @@ function openDocumentPreviewInNewTab() {
   if (url) window.open(url, '_blank', 'noopener')
 }
 
-async function openDocumentPreview() {
-  const doc = activeDocument.value
+async function openDocumentPreview(doc) {
   if (!doc) return
+  activeDocumentId.value = doc.id
 
   const status = doc.conversion_status
   if (status === 'pending' || status === 'processing') {
@@ -675,44 +628,50 @@ async function onImportBom(opt) {
   const file = opt?.file
   if (!file) return
   if (!isAllowedBomFile(file)) {
-    ElMessage.warning(t('bom.importInvalidType'))
+    ElMessage.warning(`${file.name}：${t('bom.importInvalidType')}`)
     return
   }
+  if (importInFlight === 0) importHadSuccess = false
+  importInFlight += 1
   importing.value = true
   try {
     await bomDocumentImportApi(props.orderId, file)
-    ElMessage.success(t('bom.importSuccess'))
-    await loadDocuments()
-    emit('changed')
+    importHadSuccess = true
+    ElMessage.success(`${file.name}：${t('bom.importSuccess')}`)
   } catch (e) {
-    ElMessage.error(e?.message || t('bom.saveFailed'))
+    ElMessage.error(`${file.name}：${e?.message || t('bom.saveFailed')}`)
   } finally {
-    importing.value = false
+    importInFlight -= 1
+    if (importInFlight === 0) {
+      importing.value = false
+      if (importHadSuccess) {
+        await loadDocuments()
+        emit('changed')
+      }
+    }
   }
 }
 
-async function downloadActiveDocument() {
-  const doc = activeDocument.value
+async function downloadDocument(doc) {
   if (!doc?.file_url) return
-  downloadingDoc.value = true
+  downloadingDocId.value = doc.id
   try {
     await downloadFile(doc.file_url, doc.original_name)
   } catch (e) {
     ElMessage.error(e?.message || t('common.downloadFailed'))
   } finally {
-    downloadingDoc.value = false
+    downloadingDocId.value = null
   }
 }
 
-async function deleteActiveDocument() {
-  const doc = activeDocument.value
+async function deleteDocument(doc) {
   if (!doc) return
   try {
     await ElMessageBox.confirm(t('bom.documentDeleteConfirm'), t('common.delete'))
   } catch {
     return
   }
-  deletingDoc.value = true
+  deletingDocId.value = doc.id
   try {
     await bomDocumentDeleteApi(doc.id)
     ElMessage.success(t('bom.documentDeleted'))
@@ -721,7 +680,7 @@ async function deleteActiveDocument() {
   } catch (e) {
     ElMessage.error(e?.message || t('bom.saveFailed'))
   } finally {
-    deletingDoc.value = false
+    deletingDocId.value = null
   }
 }
 
@@ -844,26 +803,26 @@ async function save(status) {
   }
 }
 
+function addSheetRows(rows) {
+  if (sheetRef.value) {
+    sheetRef.value.appendRows(rows)
+    return
+  }
+  form.items.push(...rows)
+}
+
 function addItemRow() {
-  pushHistory()
-  form.items.push(blankItem({ seq_no: String(form.items.filter((r) => r.row_type === 'item').length + 1) }))
+  addSheetRows([blankItem({ seq_no: String(form.items.filter((r) => r.row_type === 'item').length + 1) })])
 }
 
 function addGroupRow() {
-  pushHistory()
-  form.items.push(blankItem({ row_type: 'group', part_name: t('bom.groupRow') }))
-}
-
-function removeRow(index) {
-  pushHistory()
-  form.items.splice(index, 1)
+  addSheetRows([blankItem({ row_type: 'group', part_name: t('bom.groupRow') })])
 }
 
 function isGroupRow(row) {
   return row?.row_type === 'group'
 }
 
-const itemsTableRef = ref(null)
 const sheetColumns = computed(() => [
   { key: 'seq_no', label: t('bom.seqNo'), type: 'text', width: 76, fixed: true, groupEditable: true },
   { key: 'part_name', label: t('bom.partName'), type: 'text', width: 180, fixed: true, groupEditable: true },
@@ -880,55 +839,17 @@ const sheetColumns = computed(() => [
   { key: 'vendor_phone', label: t('bom.vendorPhone'), type: 'text', width: 120 },
   { key: 'remark', label: t('bom.remark'), type: 'text', minWidth: 120 },
 ])
-const {
-  isCellEditing,
-  menu,
-  closeMenu,
-  insertAbove,
-  insertBelow,
-  deleteSelectedRows,
-  clearSelectionContents,
-  clearHistory,
-  pushHistory,
-  placeImages,
-  clearImageTracked,
-  repositionHandle,
-} = useDocumentSheet({
-  containerRef: itemsTableRef,
-  canWrite,
-  items: () => form.items,
-  columns: sheetColumns,
-  blankItem,
-  recalcRow,
-  skipRow: isGroupRow,
-  isGroupRow,
-  uploadImage: uploadRowImage,
-  clearImage: clearRowImage,
-})
-
-function moveRow(index, delta) {
-  const target = index + delta
-  if (target < 0 || target >= form.items.length) return
-  const list = form.items
-  const tmp = list[index]
-  list[index] = list[target]
-  list[target] = tmp
-}
 
 function onPickStock(stocks) {
-  for (const s of stocks) {
-    form.items.push(
-      blankItem({
-        stock_item: s.id,
-        part_name: s.product_detail?.name || '',
-        description: s.model_no || '',
-        vendor_name: s.supplier_name || '',
-        image_url: s.image_url || '',
-        quantity: '1',
-        unit_price: '',
-      }),
-    )
-  }
+  addSheetRows(stocks.map((s) => blankItem({
+    stock_item: s.id,
+    part_name: s.product_detail?.name || '',
+    description: s.model_no || '',
+    vendor_name: s.supplier_name || '',
+    image_url: s.image_url || '',
+    quantity: '1',
+    unit_price: '',
+  })))
 }
 
 async function ensureBomId() {
@@ -938,6 +859,7 @@ async function ensureBomId() {
   try {
     await createBlank()
     if (bom.value?.id) form.items.splice(0, form.items.length, ...kept)
+    await sheetRef.value?.reload(form.items)
   } finally {
     preserveSheetHistory = false
   }
@@ -1084,6 +1006,30 @@ onBeforeUnmount(() => {
   margin: 0;
   font-size: 14px;
 }
+.bom-document-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.bom-document-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--erp-border, #e5e7eb);
+}
+.bom-document-row:first-child {
+  padding-top: 0;
+  border-top: none;
+}
+.bom-document-main {
+  min-width: 0;
+  flex: 1;
+}
 .bom-document-actions {
   display: flex;
   align-items: center;
@@ -1091,9 +1037,10 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
 }
 .bom-document-name {
-  margin: 0 0 8px;
+  margin: 0 0 4px;
   font-size: 13px;
   font-weight: 600;
+  word-break: break-all;
 }
 .converting-hint {
   margin: 0;
