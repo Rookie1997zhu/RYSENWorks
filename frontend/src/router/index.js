@@ -14,7 +14,13 @@ const router = createRouter({
       path: '/',
       component: () => import('@/views/AppLayout.vue'),
       children: [
-        { path: '', redirect: '/orders' },
+        {
+          path: '',
+          redirect: () => {
+            const auth = useAuthStore()
+            return auth.isCustomer ? '/orders' : '/dashboard'
+          },
+        },
         {
           path: 'dashboard',
           name: 'dashboard',
@@ -196,7 +202,7 @@ router.beforeEach((to) => {
     return { name: 'login', query: { redirect: to.fullPath } }
   }
   if (to.name === 'login' && auth.isLoggedIn) {
-    return { name: 'orders' }
+    return { name: auth.isCustomer ? 'orders' : 'dashboard' }
   }
   if (to.meta.admin && !auth.isAdmin) {
     return { name: 'orders' }

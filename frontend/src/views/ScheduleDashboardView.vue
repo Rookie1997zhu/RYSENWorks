@@ -3,257 +3,331 @@
     <div class="header-row">
       <h2 class="page-title">{{ t('dashboard.title') }}</h2>
       <div class="header-tools">
+        <el-button @click="router.push({ name: 'orders' })">{{ t('nav.orders') }}</el-button>
         <el-button @click="router.push({ name: 'schedule' })">{{ t('dashboard.openCalendar') }}</el-button>
-        <el-button :loading="loading || otherLoading" @click="refreshAll">{{ t('common.refresh') }}</el-button>
+        <el-button :loading="loading || otherLoading || scheduleLoading" @click="refreshAll">
+          {{ t('common.refresh') }}
+        </el-button>
       </div>
     </div>
 
     <p class="muted as-of" v-if="payload.as_of">{{ t('dashboard.asOf', { date: payload.as_of }) }}</p>
 
-    <div class="metric-grid" v-loading="loading">
-      <button
-        v-for="card in metricCards"
-        :key="card.key"
-        type="button"
-        class="metric-card"
-        :class="card.tone"
-        @click="scrollTo(card.anchor)"
-      >
-        <div class="metric-value">{{ card.value }}</div>
-        <div class="metric-label">{{ card.label }}</div>
-      </button>
-    </div>
+    <div class="ops-layout">
+      <aside class="ops-side ops-side-left panel">
+        <h3 class="section-title">{{ t('dashboard.stageBacklog') }}</h3>
+        <EmptyState
+          v-if="!loading && !payload.stage_backlog?.length"
+          class="empty-hint"
+          :text="t('dashboard.stageBacklogEmpty')"
+        />
+        <ul v-else class="stage-list" v-loading="loading">
+          <li v-for="row in payload.stage_backlog" :key="row.stage">
+            <button
+              type="button"
+              class="stage-item"
+              :class="{ active: activeStage === row.stage }"
+              @click="toggleStage(row.stage)"
+            >
+              <span class="stage-name">{{ stageLabel(row.stage) }}</span>
+              <span class="stage-count">{{ row.count }}</span>
+            </button>
+          </li>
+        </ul>
+      </aside>
 
-    <div v-if="payload.stage_backlog?.length" class="panel backlog-panel">
-      <h3 class="section-title">{{ t('dashboard.stageBacklog') }}</h3>
-      <div class="backlog-chips">
-        <span v-for="row in payload.stage_backlog" :key="row.stage" class="backlog-chip">
-          {{ stageLabel(row.stage) }} · {{ row.count }}
-        </span>
-      </div>
-    </div>
+      <main class="ops-main">
+        <div class="metric-grid" v-loading="loading">
+          <button
+            v-for="card in metricCards"
+            :key="card.key"
+            type="button"
+            class="metric-card"
+            :class="[card.tone, { active: activeFilter === card.key }]"
+            @click="setFilter(card.key)"
+          >
+            <div class="metric-value">{{ card.value }}</div>
+            <div class="metric-label">{{ card.label }}</div>
+          </button>
+        </div>
 
-    <div ref="deliverySection" class="panel">
-      <div class="section-head">
-        <h3 class="section-title">{{ t('dashboard.deliverySection') }}</h3>
-        <el-button-group class="view-toggle">
-          <el-tooltip :content="t('order.viewList')" placement="top">
-            <el-button :type="listViewMode === 'table' ? 'primary' : 'default'" @click="setListViewMode('table')">
-              <el-icon><List /></el-icon>
-            </el-button>
-          </el-tooltip>
-          <el-tooltip :content="t('order.viewCover')" placement="top">
-            <el-button :type="listViewMode === 'cover' ? 'primary' : 'default'" @click="setListViewMode('cover')">
-              <el-icon><Grid /></el-icon>
-            </el-button>
-          </el-tooltip>
-        </el-button-group>
-      </div>
-      <el-table
-        v-if="listViewMode === 'table'"
-        :data="payload.delivery || []"
-        v-loading="loading"
-        :empty-text="t('common.emptyDash')"
-        highlight-current-row
-        style="cursor: pointer"
-        @row-click="openOrder"
-      >
-        <el-table-column prop="order_no" :label="t('order.orderNo')" min-width="120" />
-        <el-table-column prop="name" :label="t('order.name')" min-width="160" show-overflow-tooltip />
-        <el-table-column prop="customer_name" :label="t('order.customer')" min-width="140" show-overflow-tooltip />
-        <el-table-column :label="t('order.stage')" min-width="100">
-          <template #default="{ row }">
-            {{ stageLabel(row.current_stage) }}
-          </template>
-        </el-table-column>
-        <el-table-column prop="delivery_date" :label="t('order.deliveryDate')" min-width="120" />
-        <el-table-column :label="t('dashboard.urgency')" min-width="120">
-          <template #default="{ row }">
-            <span class="level-tag" :class="row.level">{{ formatAttentionOffset(t, row.offset_days) }}</span>
-          </template>
-        </el-table-column>
-      </el-table>
-      <div v-else class="cover-grid">
-        <article
-          v-for="row in payload.delivery || []"
-          :key="row.order_id"
-          class="cover-card"
-          @click="openOrder(row)"
-        >
-          <div class="cover-media">
-            <el-image v-if="row.cover_image_url" :src="row.cover_image_url" fit="cover" class="cover-img" lazy />
-            <div v-else class="cover-placeholder">{{ t('order.noCover') }}</div>
+        <div class="panel todo-panel">
+          <div class="section-head">
+            <h3 class="section-title section-title-row">
+              <span>{{ isApprovalsFilter ? t('dashboard.approvalsTodoSection') : t('dashboard.todoSection') }}</span>
+              <span v-if="isApprovalsFilter ? approvalRows.length : filteredTodos.length" class="section-count">
+                {{ isApprovalsFilter ? approvalRows.length : filteredTodos.length }}
+              </span>
+              <el-button
+                v-if="activeFilter !== 'all' || activeStage"
+                link
+                type="primary"
+                @click="clearFilters"
+              >
+                {{ t('dashboard.clearFilter') }}
+              </el-button>
+              <el-button
+                v-if="isApprovalsFilter"
+                link
+                type="primary"
+                @click="router.push({ name: 'approvals' })"
+              >
+                {{ t('dashboard.openApprovals') }}
+              </el-button>
+            </h3>
+            <el-button-group v-if="!isApprovalsFilter" class="view-toggle">
+              <el-tooltip :content="t('order.viewList')" placement="top">
+                <el-button
+                  :type="listViewMode === 'table' ? 'primary' : 'default'"
+                  @click="setListViewMode('table')"
+                >
+                  <el-icon><List /></el-icon>
+                </el-button>
+              </el-tooltip>
+              <el-tooltip :content="t('order.viewCover')" placement="top">
+                <el-button
+                  :type="listViewMode === 'cover' ? 'primary' : 'default'"
+                  @click="setListViewMode('cover')"
+                >
+                  <el-icon><Grid /></el-icon>
+                </el-button>
+              </el-tooltip>
+            </el-button-group>
           </div>
-          <div class="cover-body">
-            <p class="cover-title" :title="`${row.order_no} ${row.name || ''}`">
-              <strong>{{ row.order_no }}</strong>
-              <span v-if="row.name"> · {{ row.name }}</span>
-            </p>
-            <p class="cover-meta muted">
-              <span>{{ row.customer_name || '—' }}</span>
-              <span>·</span>
-              <span>{{ stageLabel(row.current_stage) || '—' }}</span>
-              <span>·</span>
-              <span>{{ row.delivery_date || '—' }}</span>
-            </p>
-            <span class="level-tag" :class="row.level">{{ formatAttentionOffset(t, row.offset_days) }}</span>
-          </div>
-        </article>
-      </div>
-      <EmptyState
-        v-if="!loading && !(payload.delivery || []).length"
-        class="empty-hint"
-        :text="t('dashboard.deliveryEmpty')"
-      />
-    </div>
 
-    <div ref="milestoneSection" class="panel">
-      <div class="section-head">
-        <h3 class="section-title">{{ t('dashboard.milestoneSection') }}</h3>
-        <el-button-group class="view-toggle">
-          <el-tooltip :content="t('order.viewList')" placement="top">
-            <el-button :type="listViewMode === 'table' ? 'primary' : 'default'" @click="setListViewMode('table')">
-              <el-icon><List /></el-icon>
-            </el-button>
-          </el-tooltip>
-          <el-tooltip :content="t('order.viewCover')" placement="top">
-            <el-button :type="listViewMode === 'cover' ? 'primary' : 'default'" @click="setListViewMode('cover')">
-              <el-icon><Grid /></el-icon>
-            </el-button>
-          </el-tooltip>
-        </el-button-group>
-      </div>
-      <el-table
-        v-if="listViewMode === 'table'"
-        :data="payload.milestone || []"
-        v-loading="loading"
-        :empty-text="t('common.emptyDash')"
-        highlight-current-row
-        style="cursor: pointer"
-        @row-click="openOrder"
-      >
-        <el-table-column prop="order_no" :label="t('order.orderNo')" min-width="120" />
-        <el-table-column :label="t('dashboard.milestoneKind')" min-width="140">
-          <template #default="{ row }">
-            {{ milestoneLabel(row) }}
+          <template v-if="isApprovalsFilter">
+            <el-table
+              :data="approvalRows"
+              v-loading="approvalLoading"
+              :empty-text="t('common.emptyDash')"
+              highlight-current-row
+              style="cursor: pointer"
+              @row-click="openApproval"
+            >
+              <el-table-column prop="doc_no" :label="t('approval.docNo')" min-width="160" />
+              <el-table-column :label="t('approval.formType')" min-width="140">
+                <template #default="{ row }">{{ t(`approval.types.${row.form_type}`) }}</template>
+              </el-table-column>
+              <el-table-column :label="t('approval.docTitle')" min-width="160" show-overflow-tooltip>
+                <template #default="{ row }">{{ approvalDisplayTitle(row) }}</template>
+              </el-table-column>
+              <el-table-column :label="t('approval.applicant')" min-width="100">
+                <template #default="{ row }">
+                  {{ row.applicant?.first_name || row.applicant?.username || '—' }}
+                </template>
+              </el-table-column>
+              <el-table-column :label="t('approval.submittedAt')" min-width="150">
+                <template #default="{ row }">{{ formatApprovalDate(row.created_at) }}</template>
+              </el-table-column>
+            </el-table>
+            <EmptyState
+              v-if="!approvalLoading && !approvalRows.length"
+              class="empty-hint"
+              :text="t('dashboard.approvalsTodoEmpty')"
+            />
           </template>
-        </el-table-column>
-        <el-table-column prop="date" :label="t('dashboard.milestoneDate')" min-width="120" />
-        <el-table-column :label="t('dashboard.urgency')" min-width="120">
-          <template #default="{ row }">
-            <span class="level-tag" :class="row.level">{{ formatAttentionOffset(t, row.offset_days) }}</span>
-          </template>
-        </el-table-column>
-      </el-table>
-      <div v-else class="cover-grid">
-        <article
-          v-for="row in payload.milestone || []"
-          :key="row.milestone_id"
-          class="cover-card"
-          @click="openOrder(row)"
-        >
-          <div class="cover-media">
-            <el-image v-if="row.cover_image_url" :src="row.cover_image_url" fit="cover" class="cover-img" lazy />
-            <div v-else class="cover-placeholder">{{ t('order.noCover') }}</div>
-          </div>
-          <div class="cover-body">
-            <p class="cover-title" :title="row.order_no">
-              <strong>{{ row.order_no }}</strong>
-            </p>
-            <p class="cover-meta muted">
-              <span>{{ milestoneLabel(row) }}</span>
-              <span>·</span>
-              <span>{{ row.date || '—' }}</span>
-            </p>
-            <span class="level-tag" :class="row.level">{{ formatAttentionOffset(t, row.offset_days) }}</span>
-          </div>
-        </article>
-      </div>
-      <EmptyState
-        v-if="!loading && !(payload.milestone || []).length"
-        class="empty-hint"
-        :text="t('dashboard.milestoneEmpty')"
-      />
-    </div>
 
-    <div class="panel">
-      <div class="section-head">
-        <h3 class="section-title section-title-row">
-          <span>{{ t('dashboard.otherDeliverySection') }}</span>
-          <span v-if="otherPagination.count" class="section-count">{{ otherPagination.count }}</span>
-        </h3>
-        <el-button-group class="view-toggle">
-          <el-tooltip :content="t('order.viewList')" placement="top">
-            <el-button :type="listViewMode === 'table' ? 'primary' : 'default'" @click="setListViewMode('table')">
-              <el-icon><List /></el-icon>
-            </el-button>
-          </el-tooltip>
-          <el-tooltip :content="t('order.viewCover')" placement="top">
-            <el-button :type="listViewMode === 'cover' ? 'primary' : 'default'" @click="setListViewMode('cover')">
-              <el-icon><Grid /></el-icon>
-            </el-button>
-          </el-tooltip>
-        </el-button-group>
-      </div>
-      <el-table
-        v-if="listViewMode === 'table'"
-        :data="otherItems"
-        v-loading="otherLoading"
-        :empty-text="t('common.emptyDash')"
-        highlight-current-row
-        style="cursor: pointer"
-        @row-click="openOrder"
-      >
-        <el-table-column prop="order_no" :label="t('order.orderNo')" min-width="120" />
-        <el-table-column prop="name" :label="t('order.name')" min-width="160" show-overflow-tooltip />
-        <el-table-column prop="customer_name" :label="t('order.customer')" min-width="140" show-overflow-tooltip />
-        <el-table-column :label="t('order.stage')" min-width="100">
-          <template #default="{ row }">
-            {{ stageLabel(row.current_stage) }}
+          <template v-else>
+            <el-table
+              v-if="listViewMode === 'table'"
+              :data="filteredTodos"
+              v-loading="loading"
+              :empty-text="t('common.emptyDash')"
+              highlight-current-row
+              style="cursor: pointer"
+              @row-click="openOrder"
+            >
+              <el-table-column :label="t('dashboard.todoType')" min-width="100">
+                <template #default="{ row }">
+                  <span class="type-tag" :class="row.source">{{ todoTypeLabel(row) }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column prop="order_no" :label="t('order.orderNo')" min-width="120" />
+              <el-table-column :label="t('order.name')" min-width="160" show-overflow-tooltip>
+                <template #default="{ row }">
+                  {{ row.name || todoDetailLabel(row) }}
+                </template>
+              </el-table-column>
+              <el-table-column :label="t('order.customer')" min-width="140" show-overflow-tooltip>
+                <template #default="{ row }">
+                  {{ row.customer_name || '—' }}
+                </template>
+              </el-table-column>
+              <el-table-column :label="t('dashboard.todoDate')" min-width="120">
+                <template #default="{ row }">
+                  {{ row.event_date || '—' }}
+                </template>
+              </el-table-column>
+              <el-table-column :label="t('dashboard.urgency')" min-width="120">
+                <template #default="{ row }">
+                  <span class="level-tag" :class="row.level">{{ formatAttentionOffset(t, row.offset_days) }}</span>
+                </template>
+              </el-table-column>
+            </el-table>
+
+            <div v-else class="cover-grid" v-loading="loading">
+              <article
+                v-for="row in filteredTodos"
+                :key="row.row_key"
+                class="cover-card"
+                @click="openOrder(row)"
+              >
+                <div class="cover-media">
+                  <el-image
+                    v-if="row.cover_image_url"
+                    :src="row.cover_image_url"
+                    fit="cover"
+                    class="cover-img"
+                    lazy
+                  />
+                  <div v-else class="cover-placeholder">{{ t('order.noCover') }}</div>
+                </div>
+                <div class="cover-body">
+                  <p class="cover-title" :title="`${row.order_no} ${row.name || ''}`">
+                    <strong>{{ row.order_no }}</strong>
+                    <span v-if="row.name"> · {{ row.name }}</span>
+                  </p>
+                  <p class="cover-meta muted">
+                    <span class="type-tag" :class="row.source">{{ todoTypeLabel(row) }}</span>
+                    <span>·</span>
+                    <span>{{ row.event_date || '—' }}</span>
+                  </p>
+                  <span class="level-tag" :class="row.level">{{ formatAttentionOffset(t, row.offset_days) }}</span>
+                </div>
+              </article>
+            </div>
+
+            <EmptyState
+              v-if="!loading && !filteredTodos.length"
+              class="empty-hint"
+              :text="t('dashboard.todoEmpty')"
+            />
           </template>
-        </el-table-column>
-        <el-table-column prop="delivery_date" :label="t('order.deliveryDate')" min-width="120" />
-        <el-table-column :label="t('dashboard.urgency')" min-width="120">
-          <template #default="{ row }">
-            <span class="level-tag soon">{{ formatAttentionOffset(t, row.offset_days) }}</span>
-          </template>
-        </el-table-column>
-      </el-table>
-      <div v-else class="cover-grid">
-        <article
-          v-for="row in otherItems"
-          :key="row.order_id"
-          class="cover-card"
-          @click="openOrder(row)"
-        >
-          <div class="cover-media">
-            <el-image v-if="row.cover_image_url" :src="row.cover_image_url" fit="cover" class="cover-img" lazy />
-            <div v-else class="cover-placeholder">{{ t('order.noCover') }}</div>
+        </div>
+
+        <div class="panel">
+          <div class="section-head">
+            <h3 class="section-title section-title-row">
+              <span>{{ t('dashboard.otherDeliverySection') }}</span>
+              <span v-if="otherPagination.count" class="section-count">{{ otherPagination.count }}</span>
+            </h3>
+            <el-button-group class="view-toggle">
+              <el-tooltip :content="t('order.viewList')" placement="top">
+                <el-button
+                  :type="listViewMode === 'table' ? 'primary' : 'default'"
+                  @click="setListViewMode('table')"
+                >
+                  <el-icon><List /></el-icon>
+                </el-button>
+              </el-tooltip>
+              <el-tooltip :content="t('order.viewCover')" placement="top">
+                <el-button
+                  :type="listViewMode === 'cover' ? 'primary' : 'default'"
+                  @click="setListViewMode('cover')"
+                >
+                  <el-icon><Grid /></el-icon>
+                </el-button>
+              </el-tooltip>
+            </el-button-group>
           </div>
-          <div class="cover-body">
-            <p class="cover-title" :title="`${row.order_no} ${row.name || ''}`">
-              <strong>{{ row.order_no }}</strong>
-              <span v-if="row.name"> · {{ row.name }}</span>
-            </p>
-            <p class="cover-meta muted">
-              <span>{{ row.customer_name || '—' }}</span>
-              <span>·</span>
-              <span>{{ stageLabel(row.current_stage) || '—' }}</span>
-              <span>·</span>
-              <span>{{ row.delivery_date || '—' }}</span>
-            </p>
-            <span class="level-tag soon">{{ formatAttentionOffset(t, row.offset_days) }}</span>
+          <el-table
+            v-if="listViewMode === 'table'"
+            :data="otherItems"
+            v-loading="otherLoading"
+            :empty-text="t('common.emptyDash')"
+            highlight-current-row
+            style="cursor: pointer"
+            @row-click="openOrder"
+          >
+            <el-table-column prop="order_no" :label="t('order.orderNo')" min-width="120" />
+            <el-table-column prop="name" :label="t('order.name')" min-width="160" show-overflow-tooltip />
+            <el-table-column prop="customer_name" :label="t('order.customer')" min-width="140" show-overflow-tooltip />
+            <el-table-column :label="t('order.stage')" min-width="100">
+              <template #default="{ row }">
+                {{ stageLabel(row.current_stage) }}
+              </template>
+            </el-table-column>
+            <el-table-column prop="delivery_date" :label="t('order.deliveryDate')" min-width="120" />
+            <el-table-column :label="t('dashboard.urgency')" min-width="120">
+              <template #default="{ row }">
+                <span class="level-tag soon">{{ formatAttentionOffset(t, row.offset_days) }}</span>
+              </template>
+            </el-table-column>
+          </el-table>
+          <div v-else class="cover-grid">
+            <article
+              v-for="row in otherItems"
+              :key="row.order_id"
+              class="cover-card"
+              @click="openOrder(row)"
+            >
+              <div class="cover-media">
+                <el-image
+                  v-if="row.cover_image_url"
+                  :src="row.cover_image_url"
+                  fit="cover"
+                  class="cover-img"
+                  lazy
+                />
+                <div v-else class="cover-placeholder">{{ t('order.noCover') }}</div>
+              </div>
+              <div class="cover-body">
+                <p class="cover-title" :title="`${row.order_no} ${row.name || ''}`">
+                  <strong>{{ row.order_no }}</strong>
+                  <span v-if="row.name"> · {{ row.name }}</span>
+                </p>
+                <p class="cover-meta muted">
+                  <span>{{ row.customer_name || '—' }}</span>
+                  <span>·</span>
+                  <span>{{ stageLabel(row.current_stage) || '—' }}</span>
+                  <span>·</span>
+                  <span>{{ row.delivery_date || '—' }}</span>
+                </p>
+                <span class="level-tag soon">{{ formatAttentionOffset(t, row.offset_days) }}</span>
+              </div>
+            </article>
           </div>
-        </article>
-      </div>
-      <EmptyState
-        v-if="!otherLoading && !otherItems.length"
-        class="empty-hint"
-        :text="t('dashboard.otherDeliveryEmpty')"
-      />
-      <div ref="otherSentinel" class="list-sentinel">
-        <span v-if="otherLoadingMore" class="muted">{{ t('common.loading') }}</span>
-      </div>
+          <EmptyState
+            v-if="!otherLoading && !otherItems.length"
+            class="empty-hint"
+            :text="t('dashboard.otherDeliveryEmpty')"
+          />
+          <div ref="otherSentinel" class="list-sentinel">
+            <span v-if="otherLoadingMore" class="muted">{{ t('common.loading') }}</span>
+          </div>
+        </div>
+      </main>
+
+      <aside class="ops-side ops-side-right panel">
+        <div class="section-head">
+          <h3 class="section-title">{{ t('dashboard.scheduleSection') }}</h3>
+        </div>
+        <p class="muted schedule-hint">{{ t('dashboard.scheduleHint') }}</p>
+        <EmptyState
+          v-if="!scheduleLoading && !scheduleDays.length"
+          class="empty-hint"
+          :text="t('dashboard.scheduleEmpty')"
+        />
+        <div v-loading="scheduleLoading" class="schedule-days">
+          <section v-for="day in scheduleDays" :key="day.date" class="schedule-day">
+            <h4 class="schedule-day-title">
+              <span>{{ day.date }}</span>
+              <span v-if="day.isToday" class="today-pill">{{ t('dashboard.todayDue') }}</span>
+            </h4>
+            <ul class="schedule-items">
+              <li v-for="item in day.items" :key="item.key">
+                <button type="button" class="schedule-item" @click="openOrder(item)">
+                  <span class="type-tag" :class="item.source">{{ scheduleItemTypeLabel(item) }}</span>
+                  <span class="schedule-item-text">{{ item.order_no }}</span>
+                </button>
+              </li>
+            </ul>
+          </section>
+        </div>
+        <el-button class="schedule-open-btn" @click="router.push({ name: 'schedule' })">
+          {{ t('dashboard.openCalendar') }}
+        </el-button>
+      </aside>
     </div>
   </div>
 </template>
@@ -264,8 +338,10 @@ import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { Grid, List } from '@element-plus/icons-vue'
-import { orderAttentionApi, orderOtherDeliveryApi } from '@/api'
+import { approvalListApi, orderAttentionApi, orderOtherDeliveryApi, orderScheduleApi } from '@/api'
 import EmptyState from '@/components/EmptyState.vue'
+import { refreshApprovalTodo, useApprovalTodo } from '@/composables/useApprovalTodo'
+import { useAuthStore } from '@/stores/auth'
 import { ATTENTION_AHEAD_DAYS, formatAttentionOffset } from '@/utils/attention'
 
 const MILESTONE_KIND_KEYS = {
@@ -277,9 +353,18 @@ const MILESTONE_KIND_KEYS = {
 }
 
 const VIEW_MODE_KEY = 'erp.dashboardAttentionViewMode'
+const SCHEDULE_DAYS = 7
 
 const { t } = useI18n()
 const router = useRouter()
+const auth = useAuthStore()
+const { todoCount } = useApprovalTodo()
+
+const APPROVAL_DEFAULT_TITLES = {
+  leave: '休假申请书',
+  sick_leave: '病假申请书',
+  expense: '费用支出审批单',
+}
 
 function loadViewMode() {
   try {
@@ -315,13 +400,46 @@ function milestoneLabel(row) {
   if (title) return `${kindText} · ${title}`
   return kindText
 }
+
+function todoTypeLabel(row) {
+  if (row.source === 'milestone') return t('dashboard.todoTypeMilestone')
+  return t('dashboard.todoTypeDelivery')
+}
+
+function todoDetailLabel(row) {
+  if (row.source === 'milestone') return milestoneLabel(row)
+  return row.current_stage_label || stageLabel(row.current_stage) || '—'
+}
+
+function scheduleItemTypeLabel(item) {
+  if (item.source === 'milestone') return t('dashboard.todoTypeMilestone')
+  return t('dashboard.todoTypeDelivery')
+}
+
+function formatDate(date) {
+  const y = date.getFullYear()
+  const m = String(date.getMonth() + 1).padStart(2, '0')
+  const d = String(date.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+
+function addDays(date, days) {
+  const next = new Date(date.getFullYear(), date.getMonth(), date.getDate())
+  next.setDate(next.getDate() + days)
+  return next
+}
+
 const loading = ref(false)
 const otherLoading = ref(false)
 const otherLoadingMore = ref(false)
-const deliverySection = ref(null)
-const milestoneSection = ref(null)
+const scheduleLoading = ref(false)
+const approvalLoading = ref(false)
 const otherSentinel = ref(null)
 const otherItems = ref([])
+const scheduleDays = ref([])
+const approvalRows = ref([])
+const activeFilter = ref('all')
+const activeStage = ref('')
 const otherPagination = reactive({
   page: 1,
   page_size: 20,
@@ -329,6 +447,7 @@ const otherPagination = reactive({
 })
 let otherRequestId = 0
 let otherObserver = null
+const isApprovalsFilter = computed(() => activeFilter.value === 'approvals_todo')
 
 const hasMoreOther = computed(() => otherItems.value.length < otherPagination.count)
 const payload = reactive({
@@ -339,46 +458,165 @@ const payload = reactive({
   milestone: [],
 })
 
+const mergedTodos = computed(() => {
+  const deliveryRows = (payload.delivery || []).map((row) => ({
+    ...row,
+    source: 'delivery',
+    row_key: `delivery-${row.order_id}`,
+    event_date: row.delivery_date,
+    sortKey: row.offset_days,
+  }))
+  const milestoneRows = (payload.milestone || []).map((row) => ({
+    ...row,
+    source: 'milestone',
+    row_key: `milestone-${row.milestone_id}`,
+    event_date: row.date,
+    sortKey: row.offset_days,
+    name: row.name || '',
+    customer_name: row.customer_name || '',
+  }))
+  return deliveryRows.concat(milestoneRows).sort((a, b) => {
+    if (a.sortKey !== b.sortKey) return a.sortKey - b.sortKey
+    return String(a.order_no || '').localeCompare(String(b.order_no || ''))
+  })
+})
+
+const filteredTodos = computed(() => {
+  let rows = mergedTodos.value
+  const filter = activeFilter.value
+  if (filter === 'must_see') {
+    rows = rows.filter((row) => {
+      if (row.source === 'delivery') return row.level === 'overdue' || row.level === 'today'
+      return row.level === 'overdue'
+    })
+  } else if (filter === 'delivery_overdue') {
+    rows = rows.filter((row) => row.source === 'delivery' && row.level === 'overdue')
+  } else if (filter === 'delivery_today') {
+    rows = rows.filter((row) => row.source === 'delivery' && row.level === 'today')
+  } else if (filter === 'delivery_soon') {
+    rows = rows.filter((row) => row.source === 'delivery' && row.level === 'soon')
+  } else if (filter === 'milestone_overdue') {
+    rows = rows.filter((row) => row.source === 'milestone' && row.level === 'overdue')
+  } else if (filter === 'milestone_soon') {
+    rows = rows.filter((row) => row.source === 'milestone' && row.level === 'soon')
+  }
+  if (activeStage.value) {
+    rows = rows.filter((row) => row.source === 'delivery' && row.current_stage === activeStage.value)
+  }
+  return rows
+})
+
 const metricCards = computed(() => {
   const s = payload.summary || {}
-  return [
+  const mustSee =
+    (s.delivery_overdue || 0) + (s.delivery_today || 0) + (s.milestone_overdue || 0)
+  const cards = [
+    {
+      key: 'must_see',
+      value: mustSee,
+      label: t('dashboard.metricMustSee'),
+      tone: 'tone-must',
+    },
+  ]
+  if (auth.isAdmin) {
+    cards.push({
+      key: 'approvals_todo',
+      value: todoCount.value || 0,
+      label: t('dashboard.metricApprovalsTodo'),
+      tone: 'tone-approval',
+    })
+  }
+  cards.push(
     {
       key: 'delivery_overdue',
       value: s.delivery_overdue || 0,
       label: t('dashboard.metricDeliveryOverdue'),
       tone: 'tone-danger',
-      anchor: 'delivery',
     },
     {
       key: 'delivery_today',
       value: s.delivery_today || 0,
       label: t('dashboard.metricDeliveryToday'),
       tone: 'tone-warn',
-      anchor: 'delivery',
     },
     {
       key: 'delivery_soon',
       value: s.delivery_soon || 0,
       label: t('dashboard.metricDeliverySoon', { days: ATTENTION_AHEAD_DAYS }),
       tone: 'tone-info',
-      anchor: 'delivery',
     },
     {
       key: 'milestone_overdue',
       value: s.milestone_overdue || 0,
       label: t('dashboard.metricMilestoneOverdue'),
       tone: 'tone-danger',
-      anchor: 'milestone',
     },
     {
       key: 'milestone_soon',
       value: s.milestone_soon || 0,
       label: t('dashboard.metricMilestoneSoon'),
       tone: 'tone-info',
-      anchor: 'milestone',
     },
-  ]
+  )
+  return cards
 })
+
+function setFilter(key) {
+  if (!auth.isAdmin && key === 'approvals_todo') return
+  const next = activeFilter.value === key ? 'all' : key
+  activeFilter.value = next
+  if (next === 'approvals_todo') {
+    activeStage.value = ''
+    loadApprovalsTodo()
+  }
+}
+
+function toggleStage(stage) {
+  if (activeFilter.value === 'approvals_todo') {
+    activeFilter.value = 'all'
+  }
+  activeStage.value = activeStage.value === stage ? '' : stage
+}
+
+function clearFilters() {
+  activeFilter.value = 'all'
+  activeStage.value = ''
+}
+
+function approvalDisplayTitle(row) {
+  if (!row?.title || APPROVAL_DEFAULT_TITLES[row.form_type] === row.title) {
+    return t(`approval.types.${row.form_type}`)
+  }
+  return row.title
+}
+
+function formatApprovalDate(value) {
+  return value ? String(value).replace('T', ' ').slice(0, 16) : ''
+}
+
+async function loadApprovalsTodo() {
+  if (!auth.isAdmin) return
+  approvalLoading.value = true
+  try {
+    const res = await approvalListApi({
+      scope: 'todo',
+      page: 1,
+      page_size: 20,
+      ordering: '-created_at',
+    })
+    approvalRows.value = res.data?.items || []
+  } catch (e) {
+    approvalRows.value = []
+    ElMessage.error(e?.message || t('common.loadFailed'))
+  } finally {
+    approvalLoading.value = false
+  }
+}
+
+function openApproval(row) {
+  if (!row?.id) return
+  router.push({ name: 'approval-detail', params: { id: row.id } })
+}
 
 async function load() {
   loading.value = true
@@ -398,6 +636,57 @@ async function load() {
     ElMessage.error(e?.message || t('common.loadFailed'))
   } finally {
     loading.value = false
+  }
+}
+
+async function loadSchedule() {
+  scheduleLoading.value = true
+  try {
+    const today = new Date()
+    const from = formatDate(today)
+    const to = formatDate(addDays(today, SCHEDULE_DAYS - 1))
+    const res = await orderScheduleApi({ from, to })
+    const orders = Array.isArray(res.data) ? res.data : []
+    const byDate = new Map()
+    for (let i = 0; i < SCHEDULE_DAYS; i += 1) {
+      const date = formatDate(addDays(today, i))
+      byDate.set(date, [])
+    }
+    for (const order of orders) {
+      const delivery = order.delivery_date
+      if (delivery && byDate.has(delivery)) {
+        byDate.get(delivery).push({
+          key: `d-${order.id}-${delivery}`,
+          order_id: order.id,
+          order_no: order.order_no,
+          source: 'delivery',
+        })
+      }
+      for (const m of order.milestones || []) {
+        if (m.date && byDate.has(m.date)) {
+          byDate.get(m.date).push({
+            key: `m-${m.id || `${order.id}-${m.date}`}`,
+            order_id: order.id,
+            order_no: order.order_no,
+            source: 'milestone',
+            kind: m.kind,
+            title: m.title,
+          })
+        }
+      }
+    }
+    const todayStr = formatDate(today)
+    scheduleDays.value = [...byDate.entries()]
+      .filter(([, items]) => items.length > 0)
+      .map(([date, items]) => ({
+        date,
+        isToday: date === todayStr,
+        items,
+      }))
+  } catch {
+    scheduleDays.value = []
+  } finally {
+    scheduleLoading.value = false
   }
 }
 
@@ -463,12 +752,12 @@ function setupOtherObserver() {
 }
 
 function refreshAll() {
-  return Promise.all([load(), loadOtherDelivery()])
-}
-
-function scrollTo(anchor) {
-  const el = anchor === 'milestone' ? milestoneSection.value : deliverySection.value
-  el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  const tasks = [load(), loadOtherDelivery(), loadSchedule()]
+  if (auth.isAdmin) {
+    tasks.push(refreshApprovalTodo())
+    if (activeFilter.value === 'approvals_todo') tasks.push(loadApprovalsTodo())
+  }
+  return Promise.all(tasks)
 }
 
 function openOrder(row) {
@@ -505,9 +794,23 @@ onBeforeUnmount(() => {
   margin: 0 0 12px;
   font-size: 13px;
 }
+.ops-layout {
+  display: grid;
+  grid-template-columns: minmax(180px, 220px) minmax(0, 1fr) minmax(220px, 280px);
+  gap: 16px;
+  align-items: start;
+}
+.ops-side {
+  position: sticky;
+  top: 12px;
+  padding: 14px;
+}
+.ops-main {
+  min-width: 0;
+}
 .metric-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
   margin-bottom: 16px;
 }
@@ -518,11 +821,15 @@ onBeforeUnmount(() => {
   padding: 14px 12px;
   text-align: left;
   cursor: pointer;
-  transition: box-shadow 0.15s ease, transform 0.15s ease;
+  transition: box-shadow 0.15s ease, transform 0.15s ease, outline-color 0.15s ease;
 }
 .metric-card:hover {
   box-shadow: var(--erp-shadow-lg, 0 6px 18px rgba(15, 23, 42, 0.08));
   transform: translateY(-1px);
+}
+.metric-card.active {
+  outline: 2px solid var(--erp-accent, #0f766e);
+  outline-offset: 1px;
 }
 .metric-value {
   font-size: 28px;
@@ -534,6 +841,20 @@ onBeforeUnmount(() => {
   margin-top: 6px;
   font-size: 13px;
   color: var(--erp-muted, #6b7280);
+}
+.tone-must {
+  border-color: #fbcfe8;
+  background: linear-gradient(180deg, #fdf2f8 0%, #fff 70%);
+}
+.tone-must .metric-value {
+  color: #be185d;
+}
+.tone-approval {
+  border-color: #ddd6fe;
+  background: linear-gradient(180deg, #f5f3ff 0%, #fff 70%);
+}
+.tone-approval .metric-value {
+  color: #6d28d9;
 }
 .tone-danger {
   border-color: var(--erp-level-overdue-border, #fecaca);
@@ -559,6 +880,9 @@ onBeforeUnmount(() => {
 .panel {
   margin-bottom: 16px;
 }
+.todo-panel {
+  padding-top: 4px;
+}
 .section-head {
   display: flex;
   align-items: center;
@@ -576,6 +900,51 @@ onBeforeUnmount(() => {
   margin: 0 0 12px;
   font-size: 16px;
   font-weight: 650;
+}
+.section-title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.section-count {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--erp-muted, #6b7280);
+}
+.stage-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.stage-item {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--erp-border, #e5e7eb);
+  border-radius: 10px;
+  background: #f8fafc;
+  padding: 10px 12px;
+  cursor: pointer;
+  text-align: left;
+}
+.stage-item:hover,
+.stage-item.active {
+  border-color: var(--erp-accent, #0f766e);
+  background: #f0fdfa;
+}
+.stage-name {
+  font-size: 13px;
+  color: #334155;
+}
+.stage-count {
+  font-weight: 700;
+  color: #0f172a;
 }
 .cover-grid {
   display: grid;
@@ -639,28 +1008,20 @@ onBeforeUnmount(() => {
   font-size: 12px;
   line-height: 1.4;
 }
-.section-title-row {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-}
-.section-count {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--erp-muted, #6b7280);
-}
-.backlog-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.backlog-chip {
+.type-tag {
   display: inline-flex;
-  padding: 4px 10px;
-  border-radius: var(--erp-radius-pill, 999px);
-  background: #f1f5f9;
-  color: #334155;
-  font-size: 13px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.type-tag.delivery {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+.type-tag.milestone {
+  background: #f5f3ff;
+  color: #6d28d9;
 }
 .level-tag {
   font-weight: 600;
@@ -684,14 +1045,93 @@ onBeforeUnmount(() => {
   text-align: center;
   font-size: 13px;
 }
-@media (max-width: 1100px) {
-  .metric-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+.schedule-hint {
+  margin: -4px 0 12px;
+  font-size: 12px;
+}
+.schedule-days {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: calc(100vh - 220px);
+  overflow: auto;
+}
+.schedule-day-title {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 650;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.today-pill {
+  font-size: 11px;
+  font-weight: 600;
+  color: #ea580c;
+  background: #fff7ed;
+  border-radius: 999px;
+  padding: 1px 6px;
+}
+.schedule-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.schedule-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--erp-border, #e5e7eb);
+  border-radius: 8px;
+  background: #fff;
+  padding: 8px 10px;
+  cursor: pointer;
+  text-align: left;
+}
+.schedule-item:hover {
+  border-color: var(--erp-accent, #0f766e);
+}
+.schedule-item-text {
+  font-size: 13px;
+  color: #0f172a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.schedule-open-btn {
+  width: 100%;
+  margin-top: 12px;
+}
+@media (max-width: 1200px) {
+  .ops-layout {
+    grid-template-columns: minmax(160px, 200px) minmax(0, 1fr);
+  }
+  .ops-side-right {
+    grid-column: 1 / -1;
+    position: static;
+  }
+  .schedule-days {
+    max-height: none;
   }
 }
-@media (max-width: 768px) {
+@media (max-width: 900px) {
+  .ops-layout {
+    grid-template-columns: 1fr;
+  }
+  .ops-side {
+    position: static;
+  }
   .metric-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 560px) {
+  .metric-grid {
+    grid-template-columns: 1fr;
   }
 }
 </style>

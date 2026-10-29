@@ -79,7 +79,8 @@ async function onSubmit() {
   try {
     await auth.login(loginForm.username, loginForm.password)
     ElMessage.success(t('login.success'))
-    router.replace(route.query.redirect || '/orders')
+    const fallback = auth.isCustomer ? '/orders' : '/dashboard'
+    router.replace(route.query.redirect || fallback)
   } catch (e) {
     ElMessage.error(e?.message || t('login.failed'))
   } finally {

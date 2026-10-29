@@ -10,7 +10,7 @@
           {{ t(item.label) }}
         </router-link>
       </nav>
-      <router-link to="/orders" class="back-link">{{ t('console.backToWorkspace') }}</router-link>
+      <router-link to="/dashboard" class="back-link">{{ t('console.backToWorkspace') }}</router-link>
     </aside>
 
     <div class="body">
@@ -41,7 +41,7 @@
         >
           {{ t(item.label) }}
         </router-link>
-        <router-link to="/orders" class="back-link" @click="drawerOpen = false">
+        <router-link to="/dashboard" class="back-link" @click="drawerOpen = false">
           {{ t('console.backToWorkspace') }}
         </router-link>
       </nav>
