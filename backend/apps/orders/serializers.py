@@ -528,6 +528,10 @@ class OrderAttentionQuerySerializer(serializers.Serializer):
     limit = serializers.IntegerField(required=False, min_value=0, max_value=200)
 
 
+class PendingReviewQuerySerializer(serializers.Serializer):
+    limit = serializers.IntegerField(required=False, min_value=0, max_value=200, default=50)
+
+
 class OrderMilestoneSerializer(serializers.ModelSerializer):
     created_by_name = serializers.SerializerMethodField()
     kind_label = serializers.CharField(source="get_kind_display", read_only=True)

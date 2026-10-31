@@ -169,6 +169,8 @@ class OrderAttentionApiTests(TestCase):
         data = res.data["data"]
         self.assertEqual(data["summary"]["delivery_soon"], 1)
         self.assertEqual(data["summary"]["milestone_overdue"], 1)
+        self.assertIn("ahead_days", data)
+        self.assertIn("overdue_days", data)
         self.assertEqual(len(data["delivery"]), 1)
         self.assertEqual(data["delivery"][0]["order_no"], "77-001")
 

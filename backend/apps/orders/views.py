@@ -91,6 +91,7 @@ from apps.orders.serializers import (
     AttachmentReviewSerializer,
     OrderAttentionQuerySerializer,
     OrderCreateSerializer,
+    PendingReviewQuerySerializer,
     OrderImageContentSerializer,
     OrderListSerializer,
     OrderMilestoneSerializer,
@@ -517,6 +518,8 @@ class OrderViewSet(viewsets.ModelViewSet):
         return ok(
             {
                 "as_of": today.isoformat(),
+                "ahead_days": ahead,
+                "overdue_days": overdue,
                 "summary": summary,
                 "stage_backlog": stage_backlog,
                 "delivery": delivery_items,
@@ -1074,6 +1077,73 @@ class StageFolderDetailView(APIView):
         folder = get_object_or_404(StageFolder, pk=folder_id, order=order, stage=stage)
         cascadeDeleteStageFolder(folder)
         return ok({}, message="已删除", request=request)
+
+
+class StageAttachmentPendingReviewView(APIView):
+    """Dashboard: pending attachment reviews for users with attachment.review."""
+
+    permission_classes = [IsAuthenticated, RequirePermission]
+    permission_code = "attachment.review"
+
+    def get(self, request):
+        query = PendingReviewQuerySerializer(data=request.query_params)
+        if not query.is_valid():
+            return fail(
+                "VALIDATION_ERROR",
+                "校验失败",
+                errors=query.errors,
+                request=request,
+                status=400,
+            )
+        limit = query.validated_data.get("limit", 50)
+        qs = (
+            StageAttachment.objects.filter(
+                review_status=StageAttachment.ReviewStatus.PENDING,
+                stage__in=REVIEW_REQUIRED_STAGES,
+            )
+            .select_related("order", "uploaded_by")
+            .order_by("-created_at", "-id")
+        )
+        count = qs.count()
+        items = []
+        for attachment in qs[:limit]:
+            uploader = attachment.uploaded_by
+            uploaded_by_name = ""
+            if uploader:
+                uploaded_by_name = (uploader.first_name or "").strip() or uploader.username
+            items.append(
+                {
+                    "id": attachment.id,
+                    "order_id": attachment.order_id,
+                    "order_no": attachment.order.order_no if attachment.order_id else "",
+                    "stage": attachment.stage,
+                    "original_name": attachment.original_name,
+                    "uploaded_by_name": uploaded_by_name,
+                    "uploaded_at": attachment.created_at.isoformat() if attachment.created_at else None,
+                }
+            )
+        return ok({"count": count, "items": items}, request=request)
+
+
+class StageAttachmentApproveAllPendingView(APIView):
+    """Dashboard: approve all pending attachments that require review."""
+
+    permission_classes = [IsAuthenticated, RequirePermission]
+    permission_code = "attachment.review"
+
+    @transaction.atomic
+    def post(self, request):
+        now = timezone.now()
+        approved_count = StageAttachment.objects.filter(
+            review_status=StageAttachment.ReviewStatus.PENDING,
+            stage__in=REVIEW_REQUIRED_STAGES,
+        ).update(
+            review_status=StageAttachment.ReviewStatus.APPROVED,
+            reject_reason="",
+            reviewed_by=request.user,
+            reviewed_at=now,
+        )
+        return ok({"approved_count": approved_count}, message="审核完成", request=request)
 
 
 class StageAttachmentReviewView(APIView):

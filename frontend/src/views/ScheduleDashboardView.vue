@@ -11,7 +11,13 @@
       </div>
     </div>
 
-    <p class="muted as-of" v-if="payload.as_of">{{ t('dashboard.asOf', { date: payload.as_of }) }}</p>
+    <div class="as-of-row">
+      <p class="muted as-of" v-if="payload.as_of">{{ t('dashboard.asOf', { date: payload.as_of }) }}</p>
+      <el-radio-group v-model="mustSeeMode" size="small" class="must-see-toggle" @change="persistMustSeeMode">
+        <el-radio-button value="urgent">{{ t('dashboard.mustSeeUrgent') }}</el-radio-button>
+        <el-radio-button value="window">{{ t('dashboard.mustSeeWindow', { days: aheadDays }) }}</el-radio-button>
+      </el-radio-group>
+    </div>
 
     <div class="ops-layout">
       <aside class="ops-side ops-side-left panel">
@@ -54,10 +60,8 @@
         <div class="panel todo-panel">
           <div class="section-head">
             <h3 class="section-title section-title-row">
-              <span>{{ isApprovalsFilter ? t('dashboard.approvalsTodoSection') : t('dashboard.todoSection') }}</span>
-              <span v-if="isApprovalsFilter ? approvalRows.length : filteredTodos.length" class="section-count">
-                {{ isApprovalsFilter ? approvalRows.length : filteredTodos.length }}
-              </span>
+              <span>{{ todoSectionTitle }}</span>
+              <span v-if="todoSectionCount" class="section-count">{{ todoSectionCount }}</span>
               <el-button
                 v-if="activeFilter !== 'all' || activeStage"
                 link
@@ -74,8 +78,33 @@
               >
                 {{ t('dashboard.openApprovals') }}
               </el-button>
+              <el-button
+                v-if="isArrivalsFilter"
+                link
+                type="primary"
+                @click="router.push({ name: 'arrivals', query: { view: 'orders' } })"
+              >
+                {{ t('dashboard.openArrivals') }}
+              </el-button>
+              <el-button
+                v-if="isAttachmentsFilter && attachmentPendingCount > 0"
+                type="primary"
+                size="small"
+                :loading="approveAllLoading"
+                @click="approveAllPending"
+              >
+                {{ t('dashboard.approveAllPending') }}
+              </el-button>
+              <el-button
+                v-if="isNotificationsFilter || isMentionsFilter"
+                link
+                type="primary"
+                @click="router.push({ name: 'notifications' })"
+              >
+                {{ t('dashboard.openNotifications') }}
+              </el-button>
             </h3>
-            <el-button-group v-if="!isApprovalsFilter" class="view-toggle">
+            <el-button-group v-if="!isSpecialListFilter" class="view-toggle">
               <el-tooltip :content="t('order.viewList')" placement="top">
                 <el-button
                   :type="listViewMode === 'table' ? 'primary' : 'default'"
@@ -124,6 +153,91 @@
               v-if="!approvalLoading && !approvalRows.length"
               class="empty-hint"
               :text="t('dashboard.approvalsTodoEmpty')"
+            />
+          </template>
+
+          <template v-else-if="isArrivalsFilter">
+            <el-table
+              :data="arrivalRows"
+              v-loading="arrivalLoading"
+              :empty-text="t('common.emptyDash')"
+              highlight-current-row
+              style="cursor: pointer"
+              @row-click="openArrivalRow"
+            >
+              <el-table-column prop="customer_order_no" :label="t('arrival.customerOrderNo')" min-width="180" />
+              <el-table-column :label="t('dashboard.arrivalComplete')" min-width="160">
+                <template #default="{ row }">
+                  {{ t('arrival.progress', { complete: row.complete || 0, total: row.total || 0 }) }}
+                </template>
+              </el-table-column>
+              <el-table-column :label="t('dashboard.arrivalPartial')" min-width="90">
+                <template #default="{ row }">{{ row.partial || 0 }}</template>
+              </el-table-column>
+              <el-table-column :label="t('dashboard.arrivalPending')" min-width="90">
+                <template #default="{ row }">{{ row.pending || 0 }}</template>
+              </el-table-column>
+            </el-table>
+            <EmptyState
+              v-if="!arrivalLoading && !arrivalRows.length"
+              class="empty-hint"
+              :text="t('dashboard.arrivalsOpenEmpty')"
+            />
+          </template>
+
+          <template v-else-if="isAttachmentsFilter">
+            <el-table
+              :data="attachmentRows"
+              v-loading="attachmentLoading"
+              :empty-text="t('common.emptyDash')"
+              highlight-current-row
+              style="cursor: pointer"
+              @row-click="openAttachmentRow"
+            >
+              <el-table-column prop="order_no" :label="t('order.orderNo')" min-width="120" />
+              <el-table-column :label="t('order.stage')" min-width="100">
+                <template #default="{ row }">{{ stageLabel(row.stage) }}</template>
+              </el-table-column>
+              <el-table-column prop="original_name" :label="t('dashboard.attachmentName')" min-width="180" show-overflow-tooltip />
+              <el-table-column prop="uploaded_by_name" :label="t('dashboard.uploadedBy')" min-width="100" />
+              <el-table-column :label="t('dashboard.uploadedAt')" min-width="150">
+                <template #default="{ row }">{{ formatApprovalDate(row.uploaded_at) }}</template>
+              </el-table-column>
+            </el-table>
+            <EmptyState
+              v-if="!attachmentLoading && !attachmentRows.length"
+              class="empty-hint"
+              :text="t('dashboard.attachmentsPendingEmpty')"
+            />
+          </template>
+
+          <template v-else-if="isNotificationsFilter || isMentionsFilter">
+            <el-table
+              :data="notificationRows"
+              v-loading="notificationLoading"
+              :empty-text="t('common.emptyDash')"
+              highlight-current-row
+              style="cursor: pointer"
+              @row-click="openNotificationRow"
+            >
+              <el-table-column prop="order_no" :label="t('order.orderNo')" min-width="120" />
+              <el-table-column :label="t('order.stage')" min-width="100">
+                <template #default="{ row }">{{ stageLabel(row.stage) }}</template>
+              </el-table-column>
+              <el-table-column :label="t('dashboard.todoType')" min-width="120">
+                <template #default="{ row }">
+                  <span>{{ notificationEventLabel(row.event_type) }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column prop="summary" :label="t('notification.title')" min-width="200" show-overflow-tooltip />
+              <el-table-column :label="t('dashboard.uploadedAt')" min-width="150">
+                <template #default="{ row }">{{ formatApprovalDate(row.created_at) }}</template>
+              </el-table-column>
+            </el-table>
+            <EmptyState
+              v-if="!notificationLoading && !notificationRows.length"
+              class="empty-hint"
+              :text="isMentionsFilter ? t('dashboard.mentionsEmpty') : t('dashboard.unreadEmpty')"
             />
           </template>
 
@@ -336,9 +450,20 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { Grid, List } from '@element-plus/icons-vue'
-import { approvalListApi, orderAttentionApi, orderOtherDeliveryApi, orderScheduleApi } from '@/api'
+import {
+  approvalListApi,
+  arrivalOrdersApi,
+  attachmentApproveAllPendingApi,
+  attachmentPendingReviewApi,
+  notificationListApi,
+  notificationReadApi,
+  notificationUnreadApi,
+  orderAttentionApi,
+  orderOtherDeliveryApi,
+  orderScheduleApi,
+} from '@/api'
 import EmptyState from '@/components/EmptyState.vue'
 import { refreshApprovalTodo, useApprovalTodo } from '@/composables/useApprovalTodo'
 import { useAuthStore } from '@/stores/auth'
@@ -353,6 +478,14 @@ const MILESTONE_KIND_KEYS = {
 }
 
 const VIEW_MODE_KEY = 'erp.dashboardAttentionViewMode'
+const MUST_SEE_MODE_KEY = 'dashboard.mustSeeMode'
+const SPECIAL_FILTERS = new Set([
+  'approvals_todo',
+  'arrivals_open',
+  'attachments_pending',
+  'notifications_unread',
+  'notifications_mention',
+])
 const SCHEDULE_DAYS = 7
 
 const { t } = useI18n()
@@ -376,13 +509,33 @@ function loadViewMode() {
   return 'table'
 }
 
+function loadMustSeeMode() {
+  try {
+    const raw = localStorage.getItem(MUST_SEE_MODE_KEY)
+    if (raw === 'urgent' || raw === 'window') return raw
+  } catch {
+    /* ignore */
+  }
+  return 'window'
+}
+
 const listViewMode = ref(loadViewMode())
+const mustSeeMode = ref(loadMustSeeMode())
+const aheadDays = ref(ATTENTION_AHEAD_DAYS)
 
 function setListViewMode(mode) {
   if (mode !== 'table' && mode !== 'cover') return
   listViewMode.value = mode
   try {
     localStorage.setItem(VIEW_MODE_KEY, mode)
+  } catch {
+    /* ignore */
+  }
+}
+
+function persistMustSeeMode() {
+  try {
+    localStorage.setItem(MUST_SEE_MODE_KEY, mustSeeMode.value)
   } catch {
     /* ignore */
   }
@@ -434,10 +587,22 @@ const otherLoading = ref(false)
 const otherLoadingMore = ref(false)
 const scheduleLoading = ref(false)
 const approvalLoading = ref(false)
+const arrivalLoading = ref(false)
+const attachmentLoading = ref(false)
+const approveAllLoading = ref(false)
+const notificationLoading = ref(false)
 const otherSentinel = ref(null)
 const otherItems = ref([])
 const scheduleDays = ref([])
 const approvalRows = ref([])
+const arrivalRows = ref([])
+const attachmentRows = ref([])
+const notificationRows = ref([])
+const arrivalOpenCount = ref(0)
+const attachmentPendingCount = ref(0)
+const unreadCount = ref(0)
+const mentionUnreadCount = ref(0)
+const replyUnreadCount = ref(0)
 const activeFilter = ref('all')
 const activeStage = ref('')
 const otherPagination = reactive({
@@ -448,6 +613,14 @@ const otherPagination = reactive({
 let otherRequestId = 0
 let otherObserver = null
 const isApprovalsFilter = computed(() => activeFilter.value === 'approvals_todo')
+const isArrivalsFilter = computed(() => activeFilter.value === 'arrivals_open')
+const isAttachmentsFilter = computed(() => activeFilter.value === 'attachments_pending')
+const isNotificationsFilter = computed(() => activeFilter.value === 'notifications_unread')
+const isMentionsFilter = computed(() => activeFilter.value === 'notifications_mention')
+const isSpecialListFilter = computed(() => SPECIAL_FILTERS.has(activeFilter.value))
+const mentionReplyCount = computed(
+  () => (mentionUnreadCount.value || 0) + (replyUnreadCount.value || 0),
+)
 
 const hasMoreOther = computed(() => otherItems.value.length < otherPagination.count)
 const payload = reactive({
@@ -456,6 +629,23 @@ const payload = reactive({
   stage_backlog: [],
   delivery: [],
   milestone: [],
+})
+
+const todoSectionTitle = computed(() => {
+  if (isApprovalsFilter.value) return t('dashboard.approvalsTodoSection')
+  if (isArrivalsFilter.value) return t('dashboard.arrivalsOpenSection')
+  if (isAttachmentsFilter.value) return t('dashboard.attachmentsPendingSection')
+  if (isMentionsFilter.value) return t('dashboard.mentionsSection')
+  if (isNotificationsFilter.value) return t('dashboard.unreadSection')
+  return t('dashboard.todoSection')
+})
+
+const todoSectionCount = computed(() => {
+  if (isApprovalsFilter.value) return approvalRows.value.length
+  if (isArrivalsFilter.value) return arrivalRows.value.length
+  if (isAttachmentsFilter.value) return attachmentRows.value.length
+  if (isNotificationsFilter.value || isMentionsFilter.value) return notificationRows.value.length
+  return filteredTodos.value.length
 })
 
 const mergedTodos = computed(() => {
@@ -485,10 +675,16 @@ const filteredTodos = computed(() => {
   let rows = mergedTodos.value
   const filter = activeFilter.value
   if (filter === 'must_see') {
-    rows = rows.filter((row) => {
-      if (row.source === 'delivery') return row.level === 'overdue' || row.level === 'today'
-      return row.level === 'overdue'
-    })
+    if (mustSeeMode.value === 'window') {
+      rows = rows.filter((row) =>
+        row.level === 'overdue' || row.level === 'today' || row.level === 'soon',
+      )
+    } else {
+      rows = rows.filter((row) => {
+        if (row.source === 'delivery') return row.level === 'overdue' || row.level === 'today'
+        return row.level === 'overdue'
+      })
+    }
   } else if (filter === 'delivery_overdue') {
     rows = rows.filter((row) => row.source === 'delivery' && row.level === 'overdue')
   } else if (filter === 'delivery_today') {
@@ -508,8 +704,11 @@ const filteredTodos = computed(() => {
 
 const metricCards = computed(() => {
   const s = payload.summary || {}
-  const mustSee =
+  const urgentMustSee =
     (s.delivery_overdue || 0) + (s.delivery_today || 0) + (s.milestone_overdue || 0)
+  const windowMustSee =
+    urgentMustSee + (s.delivery_soon || 0) + (s.milestone_soon || 0)
+  const mustSee = mustSeeMode.value === 'window' ? windowMustSee : urgentMustSee
   const cards = [
     {
       key: 'must_see',
@@ -526,6 +725,34 @@ const metricCards = computed(() => {
       tone: 'tone-approval',
     })
   }
+  if (!auth.isCustomer) {
+    cards.push({
+      key: 'arrivals_open',
+      value: arrivalOpenCount.value || 0,
+      label: t('dashboard.metricArrivalsOpen'),
+      tone: 'tone-warn',
+    })
+  }
+  if (auth.canReviewAttachment) {
+    cards.push({
+      key: 'attachments_pending',
+      value: attachmentPendingCount.value || 0,
+      label: t('dashboard.metricAttachmentsPending'),
+      tone: 'tone-approval',
+    })
+  }
+  cards.push({
+    key: 'notifications_mention',
+    value: mentionReplyCount.value || 0,
+    label: t('dashboard.metricMentions'),
+    tone: 'tone-must',
+  })
+  cards.push({
+    key: 'notifications_unread',
+    value: unreadCount.value || 0,
+    label: t('dashboard.metricUnread'),
+    tone: 'tone-info',
+  })
   cards.push(
     {
       key: 'delivery_overdue',
@@ -542,7 +769,7 @@ const metricCards = computed(() => {
     {
       key: 'delivery_soon',
       value: s.delivery_soon || 0,
-      label: t('dashboard.metricDeliverySoon', { days: ATTENTION_AHEAD_DAYS }),
+      label: t('dashboard.metricDeliverySoon', { days: aheadDays.value }),
       tone: 'tone-info',
     },
     {
@@ -563,16 +790,22 @@ const metricCards = computed(() => {
 
 function setFilter(key) {
   if (!auth.isAdmin && key === 'approvals_todo') return
+  if (auth.isCustomer && key === 'arrivals_open') return
+  if (!auth.canReviewAttachment && key === 'attachments_pending') return
   const next = activeFilter.value === key ? 'all' : key
   activeFilter.value = next
-  if (next === 'approvals_todo') {
+  if (SPECIAL_FILTERS.has(next)) {
     activeStage.value = ''
-    loadApprovalsTodo()
   }
+  if (next === 'approvals_todo') loadApprovalsTodo()
+  if (next === 'arrivals_open') loadArrivalsOpen({ withList: true })
+  if (next === 'attachments_pending') loadAttachmentsPending({ withList: true })
+  if (next === 'notifications_unread') loadNotificationsUnread({ withList: true })
+  if (next === 'notifications_mention') loadNotificationsMention({ withList: true })
 }
 
 function toggleStage(stage) {
-  if (activeFilter.value === 'approvals_todo') {
+  if (SPECIAL_FILTERS.has(activeFilter.value)) {
     activeFilter.value = 'all'
   }
   activeStage.value = activeStage.value === stage ? '' : stage
@@ -618,12 +851,182 @@ function openApproval(row) {
   router.push({ name: 'approval-detail', params: { id: row.id } })
 }
 
+async function loadArrivalsOpen({ withList = false } = {}) {
+  if (auth.isCustomer) return
+  arrivalLoading.value = true
+  try {
+    const res = await arrivalOrdersApi({
+      bucket: 'open',
+      page: 1,
+      page_size: withList || activeFilter.value === 'arrivals_open' ? 20 : 1,
+    })
+    const data = res.data || {}
+    arrivalOpenCount.value = data.pagination?.count || 0
+    if (withList || activeFilter.value === 'arrivals_open') {
+      arrivalRows.value = data.items || []
+    }
+  } catch (e) {
+    arrivalOpenCount.value = 0
+    if (withList || activeFilter.value === 'arrivals_open') arrivalRows.value = []
+    ElMessage.error(e?.message || t('common.loadFailed'))
+  } finally {
+    arrivalLoading.value = false
+  }
+}
+
+async function loadAttachmentsPending({ withList = false } = {}) {
+  if (!auth.canReviewAttachment) return
+  attachmentLoading.value = true
+  try {
+    const res = await attachmentPendingReviewApi({ limit: 50 })
+    const data = res.data || {}
+    attachmentPendingCount.value = data.count || 0
+    if (withList || activeFilter.value === 'attachments_pending') {
+      attachmentRows.value = data.items || []
+    }
+  } catch (e) {
+    attachmentPendingCount.value = 0
+    if (withList || activeFilter.value === 'attachments_pending') attachmentRows.value = []
+    ElMessage.error(e?.message || t('common.loadFailed'))
+  } finally {
+    attachmentLoading.value = false
+  }
+}
+
+async function loadUnreadCount() {
+  try {
+    const res = await notificationUnreadApi()
+    const data = res.data || {}
+    unreadCount.value = data.unread || 0
+    mentionUnreadCount.value = data.mention_unread || 0
+    replyUnreadCount.value = data.reply_unread || 0
+  } catch {
+    unreadCount.value = 0
+    mentionUnreadCount.value = 0
+    replyUnreadCount.value = 0
+  }
+}
+
+async function loadNotificationRows(params) {
+  notificationLoading.value = true
+  try {
+    await loadUnreadCount()
+    const res = await notificationListApi({
+      unread_only: 1,
+      page: 1,
+      page_size: 20,
+      ...params,
+    })
+    notificationRows.value = res.data?.items || []
+  } catch (e) {
+    notificationRows.value = []
+    ElMessage.error(e?.message || t('common.loadFailed'))
+  } finally {
+    notificationLoading.value = false
+  }
+}
+
+async function loadNotificationsUnread({ withList = false } = {}) {
+  if (!withList && activeFilter.value !== 'notifications_unread') {
+    await loadUnreadCount()
+    return
+  }
+  await loadNotificationRows({})
+}
+
+async function loadNotificationsMention({ withList = false } = {}) {
+  if (!withList && activeFilter.value !== 'notifications_mention') {
+    await loadUnreadCount()
+    return
+  }
+  await loadNotificationRows({ event_types: 'mention,reply' })
+}
+
+async function approveAllPending() {
+  if (!auth.canReviewAttachment || approveAllLoading.value) return
+  try {
+    await ElMessageBox.confirm(
+      t('dashboard.approveAllPendingConfirm'),
+      t('dashboard.approveAllPending'),
+      { type: 'warning', confirmButtonText: t('common.confirm'), cancelButtonText: t('common.cancel') },
+    )
+  } catch {
+    return
+  }
+  approveAllLoading.value = true
+  try {
+    const res = await attachmentApproveAllPendingApi()
+    const count = res.data?.approved_count || 0
+    ElMessage.success(t('dashboard.approveAllPendingDone', { count }))
+    await loadAttachmentsPending({ withList: true })
+  } catch (e) {
+    ElMessage.error(e?.message || t('common.error'))
+  } finally {
+    approveAllLoading.value = false
+  }
+}
+
+function openArrivalRow(row) {
+  if (row?.order_id) {
+    router.push({ name: 'orders', query: { order: String(row.order_id) } })
+    return
+  }
+  router.push({ name: 'arrivals' })
+}
+
+function openAttachmentRow(row) {
+  if (!row?.order_id) return
+  router.push({
+    name: 'orders',
+    query: {
+      order: String(row.order_id),
+      stage: row.stage || undefined,
+      focusStage: '1',
+    },
+  })
+}
+
+function notificationEventLabel(type) {
+  if (type === 'comment') return t('notification.comment')
+  if (type === 'advance') return t('notification.advance')
+  if (type === 'rollback') return t('notification.rollback')
+  if (type === 'mention') return t('notification.mention')
+  if (type === 'reply') return t('notification.reply')
+  if (type === 'delivery_due') return t('notification.deliveryDue')
+  if (type === 'milestone_due') return t('notification.milestoneDue')
+  if (type === 'upload') return t('notification.upload')
+  return type || '—'
+}
+
+async function openNotificationRow(row) {
+  if (!row?.id) return
+  try {
+    await notificationReadApi(row.id)
+  } catch {
+    /* still navigate */
+  }
+  router.push({
+    name: 'orders',
+    query: {
+      order: String(row.order),
+      stage: row.stage || 'order',
+      focusStage: '1',
+    },
+  })
+  unreadCount.value = Math.max(0, (unreadCount.value || 0) - 1)
+  if (row.event_type === 'mention') {
+    mentionUnreadCount.value = Math.max(0, (mentionUnreadCount.value || 0) - 1)
+  }
+  if (row.event_type === 'reply') {
+    replyUnreadCount.value = Math.max(0, (replyUnreadCount.value || 0) - 1)
+  }
+  notificationRows.value = notificationRows.value.filter((item) => item.id !== row.id)
+}
+
 async function load() {
   loading.value = true
   try {
     const res = await orderAttentionApi({
-      ahead: ATTENTION_AHEAD_DAYS,
-      overdue: 30,
       limit: 50,
     })
     const data = res.data || {}
@@ -632,6 +1035,7 @@ async function load() {
     payload.stage_backlog = data.stage_backlog || []
     payload.delivery = data.delivery || []
     payload.milestone = data.milestone || []
+    if (data.ahead_days != null) aheadDays.value = Number(data.ahead_days) || ATTENTION_AHEAD_DAYS
   } catch (e) {
     ElMessage.error(e?.message || t('common.loadFailed'))
   } finally {
@@ -698,7 +1102,7 @@ async function loadOtherDelivery({ append = false } = {}) {
   else otherLoading.value = true
   try {
     const res = await orderOtherDeliveryApi({
-      ahead: ATTENTION_AHEAD_DAYS,
+      ahead: aheadDays.value,
       page,
       page_size: otherPagination.page_size,
     })
@@ -752,10 +1156,26 @@ function setupOtherObserver() {
 }
 
 function refreshAll() {
-  const tasks = [load(), loadOtherDelivery(), loadSchedule()]
+  const tasks = [
+    load().then(() => loadOtherDelivery()),
+    loadSchedule(),
+    loadUnreadCount(),
+  ]
+  if (!auth.isCustomer) {
+    tasks.push(loadArrivalsOpen({ withList: activeFilter.value === 'arrivals_open' }))
+  }
+  if (auth.canReviewAttachment) {
+    tasks.push(loadAttachmentsPending({ withList: activeFilter.value === 'attachments_pending' }))
+  }
   if (auth.isAdmin) {
     tasks.push(refreshApprovalTodo())
     if (activeFilter.value === 'approvals_todo') tasks.push(loadApprovalsTodo())
+  }
+  if (activeFilter.value === 'notifications_unread') {
+    tasks.push(loadNotificationsUnread({ withList: true }))
+  }
+  if (activeFilter.value === 'notifications_mention') {
+    tasks.push(loadNotificationsMention({ withList: true }))
   }
   return Promise.all(tasks)
 }
@@ -790,9 +1210,25 @@ onBeforeUnmount(() => {
   gap: 8px;
   flex-wrap: wrap;
 }
-.as-of {
+.as-of-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
   margin: 0 0 12px;
+}
+.as-of {
+  margin: 0;
   font-size: 13px;
+}
+.must-see-toggle {
+  flex-shrink: 0;
+}
+.notif-hint {
+  margin-left: 6px;
+  font-size: 12px;
+  color: var(--erp-accent, #0f766e);
 }
 .ops-layout {
   display: grid;

@@ -240,6 +240,14 @@ export function stageReviewApi(orderId, stage, attachmentId, payload) {
   return http.post(`/orders/${orderId}/stages/${stage}/attachments/${attachmentId}/review/`, payload)
 }
 
+export function attachmentPendingReviewApi(params) {
+  return http.get('/orders/attachments/pending-review/', { params })
+}
+
+export function attachmentApproveAllPendingApi() {
+  return http.post('/orders/attachments/pending-review/approve-all/')
+}
+
 export function stageAttachmentDeleteApi(orderId, stage, attachmentId) {
   return http.delete(`/orders/${orderId}/stages/${stage}/attachments/${attachmentId}/`)
 }

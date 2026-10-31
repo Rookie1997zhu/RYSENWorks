@@ -36,6 +36,7 @@ export function isGroupItem(row, isGroupRow) {
 
 /**
  * 这一格是否禁止用户改。计算列、图片列、分组行里未放开的列都锁住。
+ * 图片列禁止打字，不等于禁止上传/清除；上传走 imageActionAllowed。
  */
 export function columnLocked(column, row, canWrite, isGroupRow) {
   if (!canWrite) return true
@@ -43,6 +44,14 @@ export function columnLocked(column, row, canWrite, isGroupRow) {
   if (column.type === 'computed' || column.type === 'image') return true
   if (row && isGroupItem(row, isGroupRow) && !column.groupEditable) return true
   return column.type !== 'text' && column.type !== 'number'
+}
+
+/** 图片列是否允许上传或清除。有写权限、非分组行即可。 */
+export function imageActionAllowed(column, row, canWrite, isGroupRow) {
+  if (!canWrite) return false
+  if (!column || column.type !== 'image') return false
+  if (row && isGroupItem(row, isGroupRow)) return false
+  return true
 }
 
 export function createToken(item = {}) {

@@ -2,6 +2,7 @@ import {
   cleanNumber,
   columnLocked,
   createToken,
+  imageActionAllowed,
   readSheetItems,
   stripCopiedIdentity,
 } from '../src/composables/useUniverItems.js'
@@ -60,6 +61,9 @@ assert('group quantity locked', columnLocked(columns[3], group, true, (row) => r
 assert('group name writable', columnLocked(columns[1], group, true, (row) => row.row_type === 'group') === false)
 assert('computed locked', columnLocked(columns[5], blankItem(), true, () => false))
 assert('image locked', columnLocked(columns[2], blankItem(), true, () => false))
+assert('image upload allowed when writable', imageActionAllowed(columns[2], blankItem(), true, () => false))
+assert('image upload blocked when readonly', imageActionAllowed(columns[2], blankItem(), false, () => false) === false)
+assert('image upload blocked on group', imageActionAllowed(columns[2], group, true, (row) => row.row_type === 'group') === false)
 assert('readonly locks text', columnLocked(columns[1], blankItem(), false, () => false))
 
 const token = createToken({ id: 17, row_type: 'item' })

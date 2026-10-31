@@ -19,6 +19,7 @@ import {
   createToken,
   displayText,
   ensureToken,
+  imageActionAllowed,
   imageBytesOk,
   imageFieldKey,
   isGroupItem,
@@ -362,7 +363,7 @@ async function uploadFileAt(rowIndex, columnIndex, file) {
     item = currentItems[currentItems.length - 1]
     rowIndex = currentItems.length
   }
-  if (!item || columnLocked(column, item, props.canWrite, props.isGroupRow)) return
+  if (!item || !imageActionAllowed(column, item, props.canWrite, props.isGroupRow)) return
   if (typeof props.uploadImage !== 'function') return
   const token = item._sheetToken
   await props.uploadImage(item, file, column)
@@ -386,7 +387,7 @@ async function clearImageAt(rowIndex, columnIndex) {
   const column = columnAt(columnIndex)
   const item = rowAt(rowIndex)
   if (!column || column.type !== 'image' || !item) return
-  if (columnLocked(column, item, props.canWrite, props.isGroupRow)) return
+  if (!imageActionAllowed(column, item, props.canWrite, props.isGroupRow)) return
   if (typeof props.clearImage === 'function') props.clearImage(item, column)
   else {
     const key = imageFieldKey(column)
@@ -425,9 +426,13 @@ function onPaste(event) {
   if (!files.length) return
   const cell = selectedCell()
   const column = cell ? columnAt(cell.column) : null
+  // 有图片文件时拦截默认粘贴，避免 Univer 把 base64 写进格子
   event.preventDefault()
   event.stopPropagation()
-  if (!cell || !column || column.type !== 'image') return
+  if (!cell || !column || column.type !== 'image') {
+    ElMessage.warning(t('sheet.pasteImageOnColumn'))
+    return
+  }
   uploadFileAt(cell.row, cell.column, files[0]).catch((error) => {
     ElMessage.error(error?.message || t('sheet.imageType'))
   })

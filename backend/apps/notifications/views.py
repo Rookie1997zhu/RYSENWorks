@@ -85,6 +85,29 @@ class NotificationListView(APIView):
             .select_related("order", "actor")
             .annotate(is_read=Exists(read_exists))
         )
+        unread_only = str(request.query_params.get("unread_only") or "").strip().lower()
+        if unread_only in ("1", "true", "yes"):
+            qs = qs.filter(is_read=False)
+        raw_types = str(request.query_params.get("event_types") or "").strip()
+        if raw_types:
+            allowed = {choice.value for choice in Notification.EventType}
+            selected = []
+            for part in raw_types.split(","):
+                value = part.strip()
+                if not value:
+                    continue
+                if value not in allowed:
+                    return fail(
+                        "VALIDATION_ERROR",
+                        "查询参数不正确",
+                        errors={"event_types": f"无效类型: {value}"},
+                        request=request,
+                        status=400,
+                    )
+                if value not in selected:
+                    selected.append(value)
+            if selected:
+                qs = qs.filter(event_type__in=selected)
         paginator = StandardPagination()
         page = paginator.paginate_queryset(qs, request)
         serializer = NotificationSerializer(page, many=True, context={"request": request})
@@ -102,8 +125,19 @@ class NotificationUnreadCountView(APIView):
         )
         base = notificationsForUser(user)
         total = base.count()
-        unread = base.annotate(_is_read=Exists(read_exists)).filter(_is_read=False).count()
-        return ok({"unread": unread, "total": total}, request=request)
+        unread_qs = base.annotate(_is_read=Exists(read_exists)).filter(_is_read=False)
+        unread = unread_qs.count()
+        mention_unread = unread_qs.filter(event_type=Notification.EventType.MENTION).count()
+        reply_unread = unread_qs.filter(event_type=Notification.EventType.REPLY).count()
+        return ok(
+            {
+                "unread": unread,
+                "total": total,
+                "mention_unread": mention_unread,
+                "reply_unread": reply_unread,
+            },
+            request=request,
+        )
 
 
 class NotificationMarkReadView(APIView):

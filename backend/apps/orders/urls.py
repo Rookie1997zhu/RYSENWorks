@@ -14,6 +14,8 @@ from apps.orders.views import (
     ProductionDefectReportTemplateView,
     StageAttachmentDetailView,
     StageAttachmentListCreateView,
+    StageAttachmentApproveAllPendingView,
+    StageAttachmentPendingReviewView,
     StageAttachmentReviewView,
     StageCommentListCreateView,
     StageFolderDetailView,
@@ -33,6 +35,16 @@ urlpatterns = [
         "orders/production-defect-report-template/",
         ProductionDefectReportTemplateView.as_view(),
         name="production_defect_report_template",
+    ),
+    path(
+        "orders/attachments/pending-review/",
+        StageAttachmentPendingReviewView.as_view(),
+        name="stage_attachment_pending_review",
+    ),
+    path(
+        "orders/attachments/pending-review/approve-all/",
+        StageAttachmentApproveAllPendingView.as_view(),
+        name="stage_attachment_approve_all_pending",
     ),
     path("", include(router.urls)),
     path(

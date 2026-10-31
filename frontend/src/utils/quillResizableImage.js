@@ -18,7 +18,8 @@ function applyWidthStyle(node, width) {
   const w = normalizeWidth(width) || DEFAULT_WIDTH
   node.style.width = w
   node.style.height = 'auto'
-  node.style.maxWidth = '100%'
+  // 不写行内 max-width，交给页面 CSS（如留言区可限制为 50%）
+  node.style.removeProperty('max-width')
 }
 
 /**

@@ -180,6 +180,7 @@
           :image-label="t('order.attachImage')"
           :file-label="t('order.attachFile')"
           :drop-hint="t('order.composerDropHint')"
+          :default-image-percent="50"
           enable-mention
           :fetch-mention-users="fetchMentionUsers"
           :mention-loading-label="t('order.mentionLoading')"
@@ -490,7 +491,8 @@ watch(
   word-break: break-word;
 }
 .rich-readonly :deep(img) {
-  max-width: 100%;
+  /* 覆盖历史留言行内 max-width:100%，统一按原先一半展示 */
+  max-width: 50% !important;
   height: auto;
   border-radius: 8px;
   margin: 8px 0;

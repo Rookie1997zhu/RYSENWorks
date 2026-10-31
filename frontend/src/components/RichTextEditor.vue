@@ -105,6 +105,8 @@ const props = defineProps({
   fetchMentionUsers: { type: Function, default: null },
   mentionLoadingLabel: { type: String, default: '' },
   mentionEmptyLabel: { type: String, default: '' },
+  /** 新插入图片的默认宽度百分比（相对编辑器内容区） */
+  defaultImagePercent: { type: Number, default: 100 },
 })
 
 const emit = defineEmits(['update:modelValue'])
@@ -566,7 +568,8 @@ async function insertFile(file) {
           }
         }
         if (target) {
-          setImageWidthPercent(target, 100)
+          const pct = Number.isFinite(props.defaultImagePercent) ? props.defaultImagePercent : 100
+          setImageWidthPercent(target, pct)
           commitHtmlFromDom()
           selectImage(target)
         }
