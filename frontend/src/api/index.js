@@ -808,3 +808,47 @@ export function releaseDetailApi(id) {
 export function releaseCancelApi(id) {
   return http.post(`/console/releases/${id}/cancel/`)
 }
+
+export function archiveHistoricalOrderListApi(params) {
+  return http.get('/archive/historical-orders/', { params })
+}
+
+export function archiveHistoricalOrderDetailApi(id) {
+  return http.get(`/archive/historical-orders/${id}/`)
+}
+
+export function archiveFileListApi(params) {
+  return http.get('/archive/files/', { params })
+}
+
+export function archiveFilePreviewApi(id) {
+  return http.post(`/archive/files/${id}/preview/`)
+}
+
+export function archiveFileExtractApi(id) {
+  return http.post(`/archive/files/${id}/extract/`)
+}
+
+export function archiveHistoricalOrderExtractApi(payload) {
+  return http.post('/archive/historical-orders/extract/', payload)
+}
+
+export function archiveHistoricalQuoteListApi(params) {
+  return http.get('/archive/historical-quotes/', { params })
+}
+
+export function archiveHistoricalQuoteDetailApi(id) {
+  return http.get(`/archive/historical-quotes/${id}/`)
+}
+
+export function archiveHistoricalQuoteUpdateApi(id, payload) {
+  return http.patch(`/archive/historical-quotes/${id}/`, payload)
+}
+
+export function archiveHistoricalQuoteApproveApi(id, payload = {}) {
+  return http.post(`/archive/historical-quotes/${id}/approve/`, payload)
+}
+
+export function archiveHistoricalQuoteRejectApi(id, payload = {}) {
+  return http.post(`/archive/historical-quotes/${id}/reject/`, payload)
+}

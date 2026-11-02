@@ -24,6 +24,7 @@ urlpatterns = [
     path("api/", include("apps.approvals.urls")),
     path("api/", include("apps.material_arrivals.urls")),
     path("api/", include("apps.hs_codes.urls")),
+    path("api/", include("apps.archive.urls")),
 ]
 
 if settings.DEBUG:

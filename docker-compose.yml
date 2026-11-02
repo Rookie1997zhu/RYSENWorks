@@ -90,7 +90,7 @@ services:
     logging: *defaultLogging
     env_file:
       - .env
-    entrypoint: ["python", "manage.py", "rqworker", "pdf", "notify", "hs"]
+    entrypoint: ["python", "manage.py", "rqworker", "pdf", "notify", "hs", "archive"]
     environment:
       HS_VECTOR_DB_HOST: hs-vector
       HS_VECTOR_DB_NAME: ${HS_VECTOR_DB_NAME:-hs_vector}

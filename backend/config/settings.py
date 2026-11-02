@@ -42,6 +42,7 @@ INSTALLED_APPS = [
     "apps.material_arrivals",
     "apps.hs_codes",
     "apps.hs_vectors",
+    "apps.archive",
 ]
 
 MIDDLEWARE = [
@@ -150,7 +151,17 @@ RQ_QUEUES = {
         "PASSWORD": REDIS_PASSWORD,
         "DEFAULT_TIMEOUT": 3600,
     },
+    "archive": {
+        "HOST": REDIS_HOST or "localhost",
+        "PORT": REDIS_PORT,
+        "DB": 2,
+        "PASSWORD": REDIS_PASSWORD,
+        "DEFAULT_TIMEOUT": 600,
+    },
 }
+
+# Optional local fallback for archive quote extraction (dev/pilot).
+ARCHIVE_ORDERS_ROOT = os.getenv("ARCHIVE_ORDERS_ROOT", "")
 
 GOTENBERG_URL = os.getenv("GOTENBERG_URL", "")
 GOTENBERG_CONVERT_MAX_BYTES = int(os.getenv("GOTENBERG_CONVERT_MAX_BYTES", str(20 * 1024 * 1024)))

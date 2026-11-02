@@ -191,7 +191,16 @@ const router = createRouter({
           name: 'console-hs-import',
           component: () => import('@/views/console/ConsoleHsImportView.vue'),
         },
+        {
+          path: 'archive',
+          name: 'console-archive',
+          component: () => import('@/views/console/ConsoleArchiveView.vue'),
+        },
       ],
+    },
+    {
+      path: '/archive',
+      redirect: { name: 'console-archive' },
     },
   ],
 })
