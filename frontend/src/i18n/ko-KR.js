@@ -19,6 +19,7 @@ export default {
     customerWorkspace: '고객 워크스페이스',
     users: '인원 권한',
     console: '관리 콘솔',
+    adminChatbot: '스마트 견적대',
     logout: '로그아웃',
     language: '언어',
     menu: '메뉴',

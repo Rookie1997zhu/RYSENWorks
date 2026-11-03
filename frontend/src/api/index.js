@@ -852,3 +852,83 @@ export function archiveHistoricalQuoteApproveApi(id, payload = {}) {
 export function archiveHistoricalQuoteRejectApi(id, payload = {}) {
   return http.post(`/archive/historical-quotes/${id}/reject/`, payload)
 }
+
+export function archiveHistoricalQuoteBulkApproveApi(payload) {
+  return http.post('/archive/historical-quotes/bulk-approve/', payload)
+}
+
+export function archiveHistoricalQuoteBulkRejectApi(payload) {
+  return http.post('/archive/historical-quotes/bulk-reject/', payload)
+}
+
+export function pricingRuleListApi(params) {
+  return http.get('/pricing/rules/', { params })
+}
+
+export function pricingRuleDetailApi(id) {
+  return http.get(`/pricing/rules/${id}/`)
+}
+
+export function pricingRuleCreateApi(payload) {
+  return http.post('/pricing/rules/', payload)
+}
+
+export function pricingRuleUpdateApi(id, payload) {
+  return http.patch(`/pricing/rules/${id}/`, payload)
+}
+
+export function pricingRulePublishApi(id, payload = {}) {
+  return http.post(`/pricing/rules/${id}/publish/`, payload)
+}
+
+export function pricingRuleEffectiveApi(params) {
+  return http.get('/pricing/rules/effective/', { params })
+}
+
+export function pricingExchangeRateListApi(params) {
+  return http.get('/pricing/exchange-rates/', { params })
+}
+
+export function pricingExchangeRateCreateApi(payload) {
+  return http.post('/pricing/exchange-rates/', payload)
+}
+
+export function pricingExchangeRateDeactivateApi(id) {
+  return http.post(`/pricing/exchange-rates/${id}/deactivate/`)
+}
+
+export function pricingQuoteDraftListApi(params) {
+  return http.get('/pricing/quote-drafts/', { params })
+}
+
+export function pricingQuoteDraftDetailApi(id) {
+  return http.get(`/pricing/quote-drafts/${id}/`)
+}
+
+export function pricingQuoteDraftCreateApi(payload) {
+  return http.post('/pricing/quote-drafts/', payload)
+}
+
+export function pricingQuoteDraftUpdateApi(id, payload) {
+  return http.patch(`/pricing/quote-drafts/${id}/`, payload)
+}
+
+export function pricingQuoteDraftCalculateApi(payload) {
+  return http.post('/pricing/quote-drafts/calculate/', payload)
+}
+
+export function pricingQuoteDraftSuggestApi(payload) {
+  return http.post('/pricing/quote-drafts/suggest/', payload)
+}
+
+export function pricingQuoteDraftSubmitApi(id, payload = {}) {
+  return http.post(`/pricing/quote-drafts/${id}/submit/`, payload)
+}
+
+export function pricingQuoteDraftApproveApi(id, payload = {}) {
+  return http.post(`/pricing/quote-drafts/${id}/approve/`, payload)
+}
+
+export function pricingQuoteDraftRejectApi(id, payload = {}) {
+  return http.post(`/pricing/quote-drafts/${id}/reject/`, payload)
+}

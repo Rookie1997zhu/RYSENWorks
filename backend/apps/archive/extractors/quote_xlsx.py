@@ -18,7 +18,7 @@ MAX_FILE_BYTES = 25 * 1024 * 1024
 EXTRACT_METHOD = "rules_v1"
 
 HEADER_ALIASES: dict[str, str] = {
-    # product
+    # product — no bare "item" (would steal "Item No.")
     "品名": "product_name",
     "产品名称": "product_name",
     "产品名": "product_name",
@@ -28,9 +28,9 @@ HEADER_ALIASES: dict[str, str] = {
     "품명": "product_name",
     "product": "product_name",
     "product name": "product_name",
-    "item": "product_name",
     "item name": "product_name",
     "description": "product_name",
+    "description of goods": "product_name",
     "description (品名)": "product_name",
     # spec
     "规格": "spec_summary",
@@ -56,7 +56,7 @@ HEADER_ALIASES: dict[str, str] = {
     "q,ty": "qty",
     "q.ty": "qty",
     "q ty": "qty",
-    # unit price
+    # unit price — Real Price / SALE / Real / Profit intentionally omitted
     "单价": "unit_price",
     "报价单价": "unit_price",
     "unit price": "unit_price",
@@ -68,6 +68,15 @@ HEADER_ALIASES: dict[str, str] = {
     "unit price (usd)": "unit_price",
     "unit price (cny)": "unit_price",
     "unit price (krw)": "unit_price",
+    "price (cny)": "unit_price",
+    "price (krw)": "unit_price",
+    "price (usd)": "unit_price",
+    "real price total": "amount_total",
+    "total (cny)": "amount_total",
+    "total (krw)": "amount_total",
+    "total (usd)": "amount_total",
+    "total price": "amount_total",
+    "total amount": "amount_total",
     # currency
     "币种": "currency",
     "货币": "currency",
@@ -82,9 +91,29 @@ HEADER_ALIASES: dict[str, str] = {
     "견적일": "quote_date",
 }
 
+# Serial / internal columns that must never map to business fields.
+_HEADER_REJECT_RE = re.compile(
+    r"^(item\s*no\.?|item\s*#|item\s*number|no\.?|s/?n|sale|real|profit|"
+    r"total\s*profit|profit\s*rate|real\s*total|benefit|percentage|"
+    r"remarks?|note|备注|비고)$",
+    re.I,
+)
+_HEADER_REJECT_CONTAINS = (
+    "item no",
+    "real price",
+    "profit rate",
+    "total profit",
+    "real total",
+)
+
+_DIGIT_NAME_RE = re.compile(r"^\d+(\.\d+)?$")
+_TOTAL_NAME_RE = re.compile(r"^\s*(total|合计|合計|소계|합계)\b", re.I)
+
 CURRENCY_HINTS = {
     "CNY": ("cny", "rmb", "￥", "¥", "元", "人民币", "cny/rmb"),
     "KRW": ("krw", "₩", "원", "韩元", "韓元", "won"),
+    # Detected for diagnostics; model may still store as UNKNOWN until USD is added.
+    "USD": ("usd", "u.s.d", "us$"),
 }
 
 
@@ -109,22 +138,61 @@ class QuoteRowDraft:
 
 
 def normalizeHeader(value) -> str:
-    text = str(value or "").replace("\r", "\n").split("\n", 1)[0]
+    """Merge multiline headers (e.g. Unit price\\n(CNY) → unit price (cny))."""
+    text = str(value or "").replace("\r", "\n")
     text = re.sub(r"\s+", " ", text).strip().lower()
     text = text.replace("（", "(").replace("）", ")")
     return text
 
 
+def _isRejectedHeader(key: str) -> bool:
+    if not key:
+        return True
+    if _HEADER_REJECT_RE.match(key):
+        return True
+    return any(token in key for token in _HEADER_REJECT_CONTAINS)
+
+
+def isValidExtractedProductName(name: str | None) -> bool:
+    """Align with pricing.recall.isValidProductName (digit / total rows)."""
+    text = (name or "").strip()
+    if not text:
+        return False
+    if _DIGIT_NAME_RE.match(text):
+        return False
+    if _TOTAL_NAME_RE.match(text):
+        return False
+    return True
+
+
 def mapHeader(value) -> str | None:
     key = normalizeHeader(value)
-    if not key:
+    if not key or _isRejectedHeader(key):
         return None
     if key in HEADER_ALIASES:
         return HEADER_ALIASES[key]
-    for alias, field_name in HEADER_ALIASES.items():
+    # Prefer longer aliases first so "product name" wins over "product".
+    for alias, field_name in sorted(HEADER_ALIASES.items(), key=lambda x: -len(x[0])):
         if alias in key or key in alias:
             return field_name
     return None
+
+
+def _rankProductNameHeader(header_text: str) -> int:
+    """Higher is better. Prefer Description / 品名 over vague product."""
+    h = normalizeHeader(header_text)
+    score = 0
+    if "description" in h or "品名" in h or "품명" in h or "상품명" in h:
+        score += 30
+    if "product name" in h or "产品名称" in h or "物料名称" in h:
+        score += 25
+    if "item name" in h:
+        score += 20
+    if h in {"product", "名称", "产品名"} or h.startswith("product "):
+        score += 10
+    if "model" in h or "型号" in h:
+        score -= 20
+    return score
 
 
 def parseDecimal(value) -> Decimal | None:
@@ -172,10 +240,19 @@ def detectCurrency(*texts: str, default: str = "UNKNOWN") -> str:
     blob = " ".join(str(t or "") for t in texts).lower()
     if not blob:
         return default
-    for code, hints in CURRENCY_HINTS.items():
+    # Prefer CNY/KRW over USD when multiple hints appear (common on dual-currency PI).
+    for code in ("CNY", "KRW", "USD"):
+        hints = CURRENCY_HINTS.get(code) or ()
         if any(h in blob for h in hints):
             return code
     return default
+
+
+def _normalizeStoredCurrency(code: str) -> str:
+    """HistoricalQuote.currency only allows CNY/KRW/UNKNOWN today."""
+    if code in {"CNY", "KRW"}:
+        return code
+    return "UNKNOWN"
 
 
 def scoreConfidence(row: QuoteRowDraft) -> str:
@@ -193,23 +270,77 @@ def scoreConfidence(row: QuoteRowDraft) -> str:
     return "low"
 
 
-def _headerMapsFromRows(rows: list[tuple]) -> list[tuple[int, dict[str, int], int]]:
-    """rows: list of (row_idx, values_tuple)."""
+def _rankUnitPriceHeader(header_text: str) -> int:
+    """Higher is better. Prefer Unit price (CNY/KRW); Real Price never qualifies."""
+    h = normalizeHeader(header_text)
+    if "real price" in h or h in {"real", "sale"} or h.startswith("profit"):
+        return -100
+    score = 0
+    cur = detectCurrency(header_text)
+    if cur in {"CNY", "KRW"}:
+        score += 20
+    elif cur == "USD":
+        score += 8
+    if "unit price" in h or "单价" in h or "단가" in h:
+        score += 10
+    elif h == "price" or h.startswith("price ("):
+        score += 8
+    if "total" in h or "合计" in h or "amount" in h:
+        score -= 15
+    return score
+
+
+def _headerMapsFromRows(
+    rows: list[tuple],
+) -> list[tuple[int, dict[str, int], dict[str, str], int]]:
+    """rows: list of (row_idx, values_tuple). Returns mapping + header labels."""
     found = []
     for row_idx, values in rows:
         mapping: dict[str, int] = {}
+        labels: dict[str, str] = {}
+        unit_price_candidates: list[tuple[int, str, int]] = []
+        product_name_candidates: list[tuple[int, str, int]] = []
         for col_idx, value in enumerate(values, start=1):
             field_name = mapHeader(value)
-            if field_name and field_name not in mapping:
+            if not field_name:
+                continue
+            header_text = str(value or "").strip()
+            if field_name == "unit_price":
+                rank = _rankUnitPriceHeader(header_text)
+                if rank > 0:
+                    unit_price_candidates.append((col_idx, header_text, rank))
+                continue
+            if field_name == "amount_total":
+                # Not used as line unit price; skip mapping into required fields.
+                continue
+            if field_name == "product_name":
+                product_name_candidates.append(
+                    (col_idx, header_text, _rankProductNameHeader(header_text))
+                )
+                continue
+            if field_name not in mapping:
                 mapping[field_name] = col_idx
+                labels[field_name] = header_text
+        if product_name_candidates:
+            product_name_candidates.sort(key=lambda item: -item[2])
+            col_idx, header_text, _ = product_name_candidates[0]
+            mapping["product_name"] = col_idx
+            labels["product_name"] = header_text
+        if unit_price_candidates:
+            unit_price_candidates.sort(key=lambda item: -item[2])
+            col_idx, header_text, _ = unit_price_candidates[0]
+            mapping["unit_price"] = col_idx
+            labels["unit_price"] = header_text
         hit = len(mapping)
         if hit >= 2:
-            found.append((row_idx, mapping, hit))
-    found.sort(key=lambda item: item[2], reverse=True)
+            found.append((row_idx, mapping, labels, hit))
+    found.sort(key=lambda item: item[3], reverse=True)
     return found
 
 
-def _scanSheetCandidate(ws, sheet_name: str) -> tuple[str, int, dict[str, int], int] | None:
+def _scanSheetCandidate(
+    ws, sheet_name: str
+) -> tuple[str, int, dict[str, int], dict[str, str], int] | None:
     """Single-pass header scan via iter_rows (safe for read_only sheets)."""
     preview: list[tuple] = []
     for row_idx, row in enumerate(
@@ -220,11 +351,11 @@ def _scanSheetCandidate(ws, sheet_name: str) -> tuple[str, int, dict[str, int], 
     maps = _headerMapsFromRows(preview)
     if not maps:
         return None
-    header_row, mapping, hit = maps[0]
-    return sheet_name, header_row, mapping, hit
+    header_row, mapping, labels, hit = maps[0]
+    return sheet_name, header_row, mapping, labels, hit
 
 
-def _bestSheet(path: Path) -> tuple[str, int, dict[str, int]]:
+def _bestSheet(path: Path) -> tuple[str, int, dict[str, int], dict[str, str]]:
     """Open workbook once to pick the sheet with the most mapped header columns."""
     try:
         wb = load_workbook(path, read_only=True, data_only=True)
@@ -233,18 +364,18 @@ def _bestSheet(path: Path) -> tuple[str, int, dict[str, int]]:
     except Exception as exc:
         raise ExtractError("XLSX_OPEN_FAILED", f"打开 xlsx 失败: {exc}") from exc
 
-    best = ("", 0, {}, -1)
+    best: tuple[str, int, dict[str, int], dict[str, str], int] = ("", 0, {}, {}, -1)
     try:
         for name in wb.sheetnames:
             candidate = _scanSheetCandidate(wb[name], name)
-            if candidate and candidate[3] > best[3]:
+            if candidate and candidate[4] > best[4]:
                 best = candidate
     finally:
         wb.close()
 
-    if best[3] < 0:
+    if best[4] < 0:
         raise ExtractError("QUOTE_HEADER_NOT_FOUND", "未识别到可用报价表头")
-    return best[0], best[1], best[2]
+    return best[0], best[1], best[2], best[3]
 
 
 def _extractRowsFromSheet(
@@ -253,6 +384,7 @@ def _extractRowsFromSheet(
     sheet_name: str,
     header_row: int,
     mapping: dict[str, int],
+    header_labels: dict[str, str],
     source_hint: str,
 ) -> list[QuoteRowDraft]:
     """Re-open workbook and stream only the chosen sheet (read_only iter once)."""
@@ -273,7 +405,10 @@ def _extractRowsFromSheet(
     except Exception as exc:
         raise ExtractError("XLSX_OPEN_FAILED", f"打开 xlsx 失败: {exc}") from exc
 
+    price_header = header_labels.get("unit_price") or ""
+    header_currency = detectCurrency(price_header, *header_labels.values())
     filename_currency = detectCurrency(source_hint, path.name)
+    sheet_default = header_currency if header_currency != "UNKNOWN" else filename_currency
     rows: list[QuoteRowDraft] = []
     max_col = min(max(mapping.values()), MAX_SCAN_COLS)
     try:
@@ -283,22 +418,33 @@ def _extractRowsFromSheet(
             ws.iter_rows(min_row=header_row + 1, max_row=end_row, max_col=max_col, values_only=True),
             start=header_row + 1,
         ):
-            values = {field_name: row[col_idx - 1] if col_idx - 1 < len(row) else None for field_name, col_idx in mapping.items()}
+            values = {
+                field_name: row[col_idx - 1] if col_idx - 1 < len(row) else None
+                for field_name, col_idx in mapping.items()
+            }
             product_name = str(values.get("product_name") or "").strip()
             spec_summary = str(values.get("spec_summary") or "").strip()
+            # Model/spec fallback when Description empty or stolen serial digits.
+            if not isValidExtractedProductName(product_name) and isValidExtractedProductName(
+                spec_summary
+            ):
+                product_name = spec_summary
             qty = parseDecimal(values.get("qty"))
-            unit_price = parseDecimal(values.get("unit_price"))
+            unit_price_raw = values.get("unit_price")
+            unit_price = parseDecimal(unit_price_raw)
             quote_date = parseDate(values.get("quote_date"))
             currency_raw = values.get("currency")
-            currency = detectCurrency(
+            detected = detectCurrency(
                 str(currency_raw or ""),
+                str(unit_price_raw or ""),
+                price_header,
                 product_name,
                 spec_summary,
                 source_hint,
-                default=filename_currency if filename_currency != "UNKNOWN" else "UNKNOWN",
+                path.name,
+                default=sheet_default if sheet_default != "UNKNOWN" else "UNKNOWN",
             )
-            if currency_raw and isinstance(currency_raw, str):
-                currency = detectCurrency(currency_raw, default=currency)
+            currency = _normalizeStoredCurrency(detected)
 
             if not product_name and not spec_summary and qty is None and unit_price is None:
                 continue
@@ -315,13 +461,21 @@ def _extractRowsFromSheet(
                     "header_row": header_row,
                     "row": row_idx,
                     "mapping": mapping,
+                    "header_labels": header_labels,
+                    "price_header": price_header,
+                    "detected_currency": detected,
                     "cells": {k: (str(v)[:200] if v is not None else None) for k, v in values.items()},
                     "method": EXTRACT_METHOD,
                 },
             )
             draft.extract_confidence = scoreConfidence(draft)
-            has_name = bool(draft.product_name or draft.spec_summary)
+            has_name = isValidExtractedProductName(draft.product_name) or bool(
+                (draft.spec_summary or "").strip()
+            )
             if not (has_name and draft.qty is not None and draft.unit_price is not None):
+                continue
+            # Drop digit-only / total rows that would fail recall quality gate.
+            if not isValidExtractedProductName(draft.product_name):
                 continue
             rows.append(draft)
     finally:
@@ -352,11 +506,12 @@ def extractQuoteRowsFromXlsx(path: str | Path, *, source_hint: str = "") -> list
             details={"size": size},
         )
 
-    sheet_name, header_row, mapping = _bestSheet(path)
+    sheet_name, header_row, mapping, header_labels = _bestSheet(path)
     return _extractRowsFromSheet(
         path,
         sheet_name=sheet_name,
         header_row=header_row,
         mapping=mapping,
+        header_labels=header_labels,
         source_hint=source_hint,
     )

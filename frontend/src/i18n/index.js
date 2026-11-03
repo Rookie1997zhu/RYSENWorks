@@ -3,9 +3,11 @@ import zhBase from './zh-CN'
 import koBase from './ko-KR'
 import zhConsole from './console.zh-CN'
 import koConsole from './console.ko-KR'
+import zhAdminChatbot from './adminChatbot.zh-CN'
+import koAdminChatbot from './adminChatbot.ko-KR'
 
-const zh = { ...zhBase, console: zhConsole }
-const ko = { ...koBase, console: koConsole }
+const zh = { ...zhBase, console: zhConsole, adminChatbot: zhAdminChatbot }
+const ko = { ...koBase, console: koConsole, adminChatbot: koAdminChatbot }
 
 const saved = localStorage.getItem('erp_locale')
 const locale = saved === 'ko-KR' || saved === 'zh-CN' ? saved : 'zh-CN'

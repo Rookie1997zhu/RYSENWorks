@@ -10,6 +10,7 @@
           {{ t(item.label) }}
         </router-link>
       </nav>
+      <router-link to="/admin-chatbot" class="switch-link">{{ t('console.switchToQuoteDesk') }}</router-link>
       <router-link to="/dashboard" class="back-link">{{ t('console.backToWorkspace') }}</router-link>
     </aside>
 
@@ -18,6 +19,7 @@
         <el-button class="menu-btn" text @click="drawerOpen = true">{{ t('nav.menu') }}</el-button>
         <span class="bar-title">{{ currentTitle }}</span>
         <div class="bar-user">
+          <el-button text type="primary" @click="router.push('/admin-chatbot')">{{ t('console.switchToQuoteDesk') }}</el-button>
           <el-select v-model="lang" size="small" style="width: 110px" @change="onLangChange">
             <el-option label="中文" value="zh-CN" />
             <el-option label="한국어" value="ko-KR" />
@@ -76,6 +78,7 @@ const menuItems = [
   { name: 'console-ai-reports', label: 'console.menu.aiReports' },
   { name: 'console-hs-import', label: 'console.menu.hsImport' },
   { name: 'console-archive', label: 'console.menu.archive' },
+  { name: 'console-archive-quotes', label: 'console.menu.archiveQuotes' },
 ]
 
 const currentTitle = computed(() => {
@@ -154,6 +157,19 @@ onMounted(async () => {
   color: #fff;
   font-weight: 600;
 }
+.switch-link {
+  padding: 8px 10px;
+  border: 1px solid rgba(94, 184, 255, 0.45);
+  border-radius: var(--erp-radius-md);
+  font-size: 13px;
+  text-align: center;
+  color: #dbeafe;
+  background: rgba(59, 130, 246, 0.18);
+}
+.switch-link:hover {
+  color: #fff;
+  background: rgba(59, 130, 246, 0.28);
+}
 .back-link {
   padding: 8px 10px;
   border: 1px solid rgba(255, 255, 255, 0.16);
@@ -164,8 +180,11 @@ onMounted(async () => {
 .back-link:hover {
   color: #fff;
 }
-.body {
-  flex: 1;
+.drawer-nav .switch-link {
+  margin-top: 12px;
+  color: var(--erp-ink);
+  border-color: var(--erp-border);
+  background: transparent;
   min-width: 0;
   display: flex;
   flex-direction: column;

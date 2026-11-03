@@ -19,6 +19,7 @@ export default {
     customerWorkspace: '客户工作台',
     users: '人员权限',
     console: '管理后台',
+    adminChatbot: '智能报价台',
     logout: '退出登录',
     language: '语言',
     menu: '菜单',

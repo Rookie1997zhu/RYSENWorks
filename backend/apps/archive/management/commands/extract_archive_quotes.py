@@ -29,6 +29,11 @@ class Command(BaseCommand):
             action="store_true",
             help="Skip files already extracted or failed (resume full runs)",
         )
+        parser.add_argument(
+            "--replace-all",
+            action="store_true",
+            help="Delete all HistoricalQuote rows for each file before insert (including approved)",
+        )
 
     def handle(self, *args, **options):
         role = (options["role"] or "primary_quote").strip()
@@ -99,6 +104,7 @@ class Command(BaseCommand):
                     archive_file,
                     orders_root=orders_root,
                     dry_run=dry_run,
+                    replace_all=bool(options.get("replace_all")),
                 )
                 stats["ok"] += 1
                 conf = result.get("confidences") or {}

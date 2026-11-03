@@ -71,6 +71,12 @@ docker compose exec backend python manage.py import_archive_index \
 
 范围：仅 `ArchiveFile.role=primary_quote` 且扩展名 `.xlsx`；`openpyxl` 表头别名规则 `rules_v1`；写入待审核 `HistoricalQuote`。不含成本表、PDF、旧 `.xls`、LLM、正式生产订单。
 
+### PI / Quotation 抽取字段口径（2026-11-03 修正）
+
+- **入库**：`Description`/`品名` → `product_name`；`Model`/`规格` → `spec_summary`（品名为空或纯数字时用规格回填品名）；`Q'ty` → `qty`；`Unit price (CNY/KRW)` / `price (CNY)` → `unit_price` + 币种。
+- **排除**：`Item No.` 不再误当品名；`Remarks` / `Note` / `SALE` / `Real` / `Profit*` 不入库；`Real Price` 永不作为召回单价（仅有成本列无客户单价 → `QUOTE_COLUMNS_INCOMPLETE`）。
+- **重抽**：修表头映射后需 `--replace-all` 覆盖旧行（旧数据大量数字品名），再 `reject_junk_historical_quotes` 清噪声。
+
 ```text
 # 试点（Batch-1 + confidence=high，limit 50）
 docker compose run --rm --no-deps \
@@ -106,3 +112,27 @@ docker compose run --rm --no-deps \
 - 说明：大量 primary 实际为 Order Sheet（无单价列）→ 明确失败而非静默成功；大表已改为 `read_only`+`iter_rows`，避免卡死
 - 日志：`docs/archive-cleaning/a2_full_extract_log.txt`
 - 审核入口：`/console/archive`（仅管理员）
+
+## Stage C：Admin Chatbot 加成 / 汇率 / 公式草稿（2026-11-03）
+
+- 入口：管理后台内切换进入「智能报价台 / 스마트 견적대」（路由 `/admin-chatbot`，仅管理员）
+- 后端：`apps.pricing`（`PricingRule` 版本发布、`ExchangeRateSnapshot` 手填、`QuoteDraft` 公式校验与审批）
+- 公式：`formula_krw = cost_cny × (1 + markup_rate) × fx_rate_cny_krw`
+- 种子：`python manage.py seed_pricing_rules --publish`（BOM 38% / PVC 35% / PCB 50%）
+- 不含：Kakao、汇率 API、运费税模具包装、正式生产订单
+
+## Stage D：AI 综合历史 KRW 建议（2026-11-03）
+
+- 召回：关键词匹配 `HistoricalQuote`（A+B 后叠加 medium/high + 质量门）；跨客户脱敏
+- API：`POST /api/pricing/quote-drafts/suggest/`；创建/更新草稿可选 `with_ai=true`
+- UI：智能报价台草稿页公式价 + AI 建议价 / 风险 / 脱敏候选
+- Gemini 不可用 → `ai_status=unavailable` 降级（中位 KRW / 公式参考）；无候选 → `blocked`
+- 不含：报价向量库、Kakao、自动正式订单
+
+## 审核 + 召回增强 A+B（2026-11-03）
+
+- **单据语义**：Proforma Invoice = 有价报价源；Order Sheet = 内部无价看单，不当报价检索。
+- **召回准入**：`approved|pending` + `medium|high` + 质量门（单价>0、CNY|KRW、品名有效）。`approved+low` 不进。无命中时 `ai_payload.diagnostics` 含原因。
+- **审核入口**：Console「报价审核」`/console/archive-quotes`（筛选 / 批量通过驳回≤200 / 编辑置信度）
+- **噪声清理**：`python manage.py reject_junk_historical_quotes --dry-run`（正式执行去掉 `--dry-run`）
+- **不做**：向量库、Kakao、重跑主报价点选 / 全量重抽

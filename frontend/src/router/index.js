@@ -196,11 +196,47 @@ const router = createRouter({
           name: 'console-archive',
           component: () => import('@/views/console/ConsoleArchiveView.vue'),
         },
+        {
+          path: 'archive-quotes',
+          name: 'console-archive-quotes',
+          component: () => import('@/views/console/ConsoleArchiveQuotesView.vue'),
+        },
       ],
     },
     {
       path: '/archive',
       redirect: { name: 'console-archive' },
+    },
+    {
+      path: '/admin-chatbot',
+      component: () => import('@/views/admin-chatbot/AdminChatbotLayout.vue'),
+      meta: { admin: true },
+      children: [
+        {
+          path: '',
+          redirect: { name: 'admin-chatbot-overview' },
+        },
+        {
+          path: 'overview',
+          name: 'admin-chatbot-overview',
+          component: () => import('@/views/admin-chatbot/AdminChatbotOverviewView.vue'),
+        },
+        {
+          path: 'rules',
+          name: 'admin-chatbot-rules',
+          component: () => import('@/views/admin-chatbot/AdminChatbotRulesView.vue'),
+        },
+        {
+          path: 'rates',
+          name: 'admin-chatbot-rates',
+          component: () => import('@/views/admin-chatbot/AdminChatbotRatesView.vue'),
+        },
+        {
+          path: 'drafts',
+          name: 'admin-chatbot-drafts',
+          component: () => import('@/views/admin-chatbot/AdminChatbotDraftsView.vue'),
+        },
+      ],
     },
   ],
 })

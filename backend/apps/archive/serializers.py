@@ -75,8 +75,18 @@ class HistoricalQuoteUpdateSerializer(serializers.ModelSerializer):
             "currency",
             "unit_price",
             "quote_date",
+            "extract_confidence",
             "review_notes",
         ]
+
+
+class HistoricalQuoteBulkSerializer(serializers.Serializer):
+    ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1),
+        allow_empty=False,
+        max_length=200,
+    )
+    review_notes = serializers.CharField(required=False, allow_blank=True, default="")
 
 
 class HistoricalOrderListSerializer(serializers.ModelSerializer):

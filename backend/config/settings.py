@@ -43,6 +43,7 @@ INSTALLED_APPS = [
     "apps.hs_codes",
     "apps.hs_vectors",
     "apps.archive",
+    "apps.pricing",
 ]
 
 MIDDLEWARE = [

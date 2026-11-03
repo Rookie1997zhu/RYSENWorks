@@ -15,6 +15,7 @@ from apps.archive.serializers import (
     HistoricalOrderDetailSerializer,
     HistoricalOrderListSerializer,
     HistoricalQuoteBriefSerializer,
+    HistoricalQuoteBulkSerializer,
     HistoricalQuoteDetailSerializer,
     HistoricalQuoteUpdateSerializer,
 )
@@ -288,6 +289,23 @@ class HistoricalQuoteViewSet(viewsets.ModelViewSet):
         if confidence:
             qs = qs.filter(extract_confidence=confidence)
 
+        currency = (params.get("currency") or "").strip().upper()
+        if currency:
+            qs = qs.filter(currency=currency)
+
+        customer = (params.get("customer") or "").strip()
+        if customer.isdigit():
+            qs = qs.filter(historical_order__customer_id=int(customer))
+
+        quality = (params.get("quality") or "").strip().lower()
+        if quality in {"junk", "ok"}:
+            from apps.pricing.recall import qualityFilterQ
+
+            if quality == "ok":
+                qs = qs.filter(qualityFilterQ())
+            else:
+                qs = qs.exclude(qualityFilterQ())
+
         q = (params.get("q") or "").strip()
         if q:
             qs = qs.filter(Q(product_name__icontains=q) | Q(spec_summary__icontains=q))
@@ -297,6 +315,8 @@ class HistoricalQuoteViewSet(viewsets.ModelViewSet):
     def get_serializer_class(self):
         if self.action in {"partial_update", "update"}:
             return HistoricalQuoteUpdateSerializer
+        if self.action in {"bulk_approve", "bulk_reject"}:
+            return HistoricalQuoteBulkSerializer
         if self.action == "retrieve":
             return HistoricalQuoteDetailSerializer
         return HistoricalQuoteBriefSerializer
@@ -317,8 +337,50 @@ class HistoricalQuoteViewSet(viewsets.ModelViewSet):
         serializer = HistoricalQuoteUpdateSerializer(instance, data=request.data, partial=True)
         if not serializer.is_valid():
             return fail("VALIDATION_ERROR", "校验失败", errors=serializer.errors, request=request)
+        old_confidence = instance.extract_confidence
         serializer.save()
+        instance.refresh_from_db()
+        if (
+            "extract_confidence" in serializer.validated_data
+            and instance.extract_confidence != old_confidence
+        ):
+            note = (serializer.validated_data.get("review_notes") or instance.review_notes or "").strip()
+            stamp = f"[confidence {old_confidence}->{instance.extract_confidence}]"
+            if stamp not in note:
+                instance.review_notes = f"{note} {stamp}".strip()
+                instance.save(update_fields=["review_notes", "updated_at"])
         return ok(HistoricalQuoteDetailSerializer(instance).data, message="已更新", request=request)
+
+    def _bulkSetStatus(self, request, *, status_value: str, default_note: str):
+        serializer = HistoricalQuoteBulkSerializer(data=request.data)
+        if not serializer.is_valid():
+            return fail("VALIDATION_ERROR", "校验失败", errors=serializer.errors, request=request)
+        ids = serializer.validated_data["ids"]
+        notes = (serializer.validated_data.get("review_notes") or "").strip() or default_note
+        now = timezone.now()
+        updated = HistoricalQuote.objects.filter(id__in=ids).update(
+            review_status=status_value,
+            reviewed_by=request.user,
+            reviewed_at=now,
+            review_notes=notes,
+        )
+        return ok({"updated": updated, "ids": ids, "review_status": status_value}, request=request)
+
+    @action(detail=False, methods=["post"], url_path="bulk-approve")
+    def bulk_approve(self, request):
+        return self._bulkSetStatus(
+            request,
+            status_value=HistoricalQuote.ReviewStatus.APPROVED,
+            default_note="bulk approve",
+        )
+
+    @action(detail=False, methods=["post"], url_path="bulk-reject")
+    def bulk_reject(self, request):
+        return self._bulkSetStatus(
+            request,
+            status_value=HistoricalQuote.ReviewStatus.REJECTED,
+            default_note="bulk reject",
+        )
 
     @action(detail=True, methods=["post"], url_path="approve")
     def approve(self, request, pk=None):

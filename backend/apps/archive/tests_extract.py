@@ -55,6 +55,158 @@ class QuoteXlsxExtractorTests(SimpleTestCase):
                 extractQuoteRowsFromXlsx(path)
         self.assertEqual(ctx.exception.code, "UNSUPPORTED_FORMAT")
 
+    def test_currency_from_unit_price_cny_header(self):
+        """Dual-currency PI: prefer Unit price (CNY) over Real Price and set currency=CNY."""
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "pi_dual.xlsx"
+            wb = Workbook()
+            ws = wb.active
+            ws.append(
+                [
+                    "Description",
+                    "Q'ty",
+                    "Unit price (CNY)",
+                    "Total (CNY)",
+                    "Remarks/HS CODE",
+                    "Real Price",
+                    "Real Price Total",
+                ]
+            )
+            ws.append(["Filter Box", 1000, 12.5, 12500, "HS", 2500, 2500000])
+            wb.save(path)
+            rows = extractQuoteRowsFromXlsx(path)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0].currency, "CNY")
+        self.assertEqual(rows[0].unit_price, Decimal("12.5"))
+        self.assertEqual(rows[0].extract_confidence, "medium")
+        self.assertIn("CNY", rows[0].raw_payload.get("price_header") or "")
+
+    def test_currency_from_krw_symbol_in_price_cell(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "pi_krw.xlsx"
+            wb = Workbook()
+            ws = wb.active
+            ws.append(["품명", "수량", "단가"])
+            ws.append(["샘플", 10, "₩300"])
+            wb.save(path)
+            rows = extractQuoteRowsFromXlsx(path)
+        self.assertEqual(rows[0].currency, "KRW")
+        self.assertEqual(rows[0].unit_price, Decimal("300"))
+
+    def test_classic_pi_item_no_does_not_steal_product_name(self):
+        """Item No. must not map to product_name; Description wins."""
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "classic_pi.xlsx"
+            wb = Workbook()
+            ws = wb.active
+            ws.append(
+                [
+                    "Item No.",
+                    "Description",
+                    "Q'ty\n(PCS)",
+                    "Unit price\n(CNY)",
+                    "Total\n(CNY)",
+                    "Remarks",
+                ]
+            )
+            ws.append([1, "POWER DISTRIBUTION RACK", 100, 25.5, 2550, "note"])
+            ws.append([2, "Filter Box", 50, 12, 600, ""])
+            wb.save(path)
+            rows = extractQuoteRowsFromXlsx(path)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0].product_name, "POWER DISTRIBUTION RACK")
+        self.assertEqual(rows[0].unit_price, Decimal("25.5"))
+        self.assertEqual(rows[0].currency, "CNY")
+        self.assertNotEqual(rows[0].product_name, "1")
+        self.assertEqual(rows[1].product_name, "Filter Box")
+
+    def test_screenshot_columns_ignore_sale_real_profit(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "pi_margin.xlsx"
+            wb = Workbook()
+            ws = wb.active
+            ws.append(
+                [
+                    "Item No.",
+                    "Description",
+                    "Model",
+                    "Note",
+                    "Q'ty",
+                    "Unit price (CNY)",
+                    "Total (CNY)",
+                    "Remarks",
+                    "SALE",
+                    "Real",
+                    "Real Total",
+                    "Profit",
+                    "Total Profit",
+                    "Profit Rate",
+                ]
+            )
+            ws.append(
+                [
+                    1,
+                    "",
+                    "POWER DISTRIBUTION RACK",
+                    "internal",
+                    10,
+                    100,
+                    1000,
+                    "",
+                    120,
+                    80,
+                    800,
+                    20,
+                    200,
+                    "20%",
+                ]
+            )
+            wb.save(path)
+            rows = extractQuoteRowsFromXlsx(path)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0].product_name, "POWER DISTRIBUTION RACK")
+        self.assertEqual(rows[0].unit_price, Decimal("100"))
+        self.assertEqual(rows[0].currency, "CNY")
+        self.assertEqual(rows[0].raw_payload.get("header_labels", {}).get("unit_price"), "Unit price (CNY)")
+
+    def test_only_real_price_incomplete(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "cost_only.xlsx"
+            wb = Workbook()
+            ws = wb.active
+            ws.append(["Item No.", "Description", "Qty", "Real Price", "Remarks"])
+            ws.append([1, "Filter Box", 100, 2500, ""])
+            wb.save(path)
+            with self.assertRaises(ExtractError) as ctx:
+                extractQuoteRowsFromXlsx(path)
+        self.assertEqual(ctx.exception.code, "QUOTE_COLUMNS_INCOMPLETE")
+
+    def test_price_cny_preferred_over_real_price(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "price_cny.xlsx"
+            wb = Workbook()
+            ws = wb.active
+            ws.append(
+                [
+                    "Item No.",
+                    "Description",
+                    "Qty",
+                    "price\n(CNY)",
+                    "Total Price",
+                    "Remarks",
+                    "Real Price",
+                    "Benefit",
+                    "Percentage",
+                ]
+            )
+            ws.append([1, "Heater Module", 20, 88.5, 1770, "", 50, 38.5, "77%"])
+            wb.save(path)
+            rows = extractQuoteRowsFromXlsx(path)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0].product_name, "Heater Module")
+        self.assertEqual(rows[0].unit_price, Decimal("88.5"))
+        self.assertEqual(rows[0].currency, "CNY")
+
 
 class PersistQuoteDraftsTests(TestCase):
     def test_replace_pending_keep_approved(self):

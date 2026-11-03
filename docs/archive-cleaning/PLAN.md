@@ -161,8 +161,10 @@ python docs/archive-cleaning/auto_clean_batches.py batch4
 
 1. 抽检空主报价（含 Batch-2 两行 `oss_ready=N`）是否需补文件或标「仅归档」  
 2. Stage A2（已完成 1A+2A）：`primary_quote` `.xlsx` → `HistoricalQuote`（rules_v1，Console 审核）；成本表 / PDF / `.xls` / LLM 另立项  
-3. Stage C：加成规则 / 汇率快照 / 报价草稿（含 Admin Chatbot）  
-4. BASKET / OPTIC 仍按原拍板不处理（除非业务改口）  
+3. Stage C（已完成）：智能报价台 + PricingRule/汇率快照/公式 QuoteDraft  
+4. Stage D（已完成 1A+2B）：关键词召回 + Gemini/降级 AI 建议价  
+5. A+B（开发环境已落地）：报价审核台 + 召回质量门（Proforma 有价入选；Order Sheet 噪声 reject）；向量 / 主报价点选拆分 / Kakao 另立项  
+6. BASKET / OPTIC 仍按原拍板不处理（除非业务改口）  
 
 ---
 

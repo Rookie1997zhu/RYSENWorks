@@ -118,8 +118,16 @@ def refreshOrderParseStatus(order: HistoricalOrder | None) -> None:
 
 
 @transaction.atomic
-def persistQuoteDrafts(archive_file: ArchiveFile, drafts, *, replace_pending: bool = True) -> list[HistoricalQuote]:
-    if replace_pending:
+def persistQuoteDrafts(
+    archive_file: ArchiveFile,
+    drafts,
+    *,
+    replace_pending: bool = True,
+    replace_all: bool = False,
+) -> list[HistoricalQuote]:
+    if replace_all:
+        HistoricalQuote.objects.filter(source_file=archive_file).delete()
+    elif replace_pending:
         HistoricalQuote.objects.filter(
             source_file=archive_file,
             review_status=HistoricalQuote.ReviewStatus.PENDING,
@@ -167,6 +175,7 @@ def extractPrimaryQuoteFile(
     *,
     orders_root: Path | None = None,
     dry_run: bool = False,
+    replace_all: bool = False,
 ) -> dict:
     if archive_file.role != ArchiveFile.Role.PRIMARY_QUOTE:
         raise ExtractError("ARCHIVE_ROLE_INVALID", "仅支持 primary_quote 文件")
@@ -203,7 +212,7 @@ def extractPrimaryQuoteFile(
                 ],
             }
 
-        created = persistQuoteDrafts(archive_file, drafts)
+        created = persistQuoteDrafts(archive_file, drafts, replace_all=replace_all)
         return {
             "file_id": archive_file.id,
             "dry_run": False,
