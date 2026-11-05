@@ -16,6 +16,12 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--batch", default="", help="Filter HistoricalOrder.batch_id, e.g. batch1")
         parser.add_argument("--confidence", default="", help="Filter order confidence, e.g. high")
+        parser.add_argument(
+            "--year",
+            action="append",
+            default=[],
+            help="Filter HistoricalOrder.year; repeatable, e.g. --year 2025 --year 2026",
+        )
         parser.add_argument("--role", default="primary_quote")
         parser.add_argument("--ext", default="xlsx")
         parser.add_argument("--limit", type=int, default=0)
@@ -58,6 +64,9 @@ class Command(BaseCommand):
             confidence = (options["confidence"] or "").strip()
             if confidence:
                 qs = qs.filter(historical_order__confidence=confidence)
+            years = [int(y) for y in (options.get("year") or []) if str(y).strip().isdigit()]
+            if years:
+                qs = qs.filter(historical_order__year__in=years)
             if options.get("skip_done"):
                 qs = qs.exclude(
                     parse_status__in=[

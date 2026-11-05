@@ -81,6 +81,7 @@ import {
   setImageWidthPercent,
 } from '@/utils/quillResizableImage'
 import { extractMentionUserIds, registerMentionBlot } from '@/utils/quillMention'
+import { downloadFile } from '@/utils/fileDownload'
 
 // 在编辑器创建前注册；与 onReady 二次注册互为兜底（版本对齐后应为同一 Quill）
 registerResizableImage(Quill)
@@ -324,6 +325,25 @@ function onReady(quill) {
     if (img && boundRoot.contains(img)) {
       selectImage(img)
       return
+    }
+    const anchor = event.target?.closest?.('a')
+    if (anchor && boundRoot.contains(anchor)) {
+      const href = anchor.getAttribute('href') || ''
+      let decoded = href
+      try {
+        decoded = decodeURIComponent(href)
+      } catch {
+        /* keep raw */
+      }
+      const isRichFile = /rich_files\//i.test(decoded)
+      const isImageLink = /\.(png|jpe?g|gif|webp|bmp|svg)(\?|#|$)/i.test(href)
+      if (isRichFile && !isImageLink && !anchor.querySelector('img')) {
+        event.preventDefault()
+        event.stopPropagation()
+        const filename = (anchor.textContent || '').trim() || 'download'
+        downloadFile(anchor.href, filename)
+        return
+      }
     }
     clearSelection()
   }

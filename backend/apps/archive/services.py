@@ -3,15 +3,23 @@ from __future__ import annotations
 import logging
 import os
 import tempfile
+import uuid
 from pathlib import Path
 
 from django.conf import settings
+from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.db import transaction
 from django.utils import timezone
 
 from apps.archive.extractors import ExtractError, extractQuoteRowsFromXlsx
-from apps.archive.extractors.quote_xlsx import EXTRACT_METHOD
+from apps.archive.extractors.quote_xlsx import (
+    EXTRACT_METHOD,
+    IMAGE_MAX_BYTES,
+    applyQuoteSemantics,
+    cleanQuoteContextName,
+    deriveOrderProductName,
+)
 from apps.archive.models import ArchiveFile, HistoricalOrder, HistoricalQuote
 from apps.common.oss_storage import AliyunOSSStorage, isOssStorage, ossConfigured
 
@@ -117,6 +125,72 @@ def refreshOrderParseStatus(order: HistoricalOrder | None) -> None:
     order.save(update_fields=["parse_status", "updated_at"])
 
 
+def resolveFeeContextName(archive_file: ArchiveFile) -> tuple[str, str]:
+    order = archive_file.historical_order
+    if order and (order.order_folder or "").strip():
+        return cleanQuoteContextName(order.order_folder), "order_folder"
+    path_hint = archive_file.original_path or archive_file.oss_key or ""
+    stem = cleanQuoteContextName(Path(str(path_hint).replace("\\", "/")).name)
+    if stem:
+        return stem, "filename"
+    if order and (order.order_code or "").strip():
+        return cleanQuoteContextName(order.order_code), "order_code"
+    return "", "none"
+
+
+def ensureOrderProductName(order: HistoricalOrder | None, *, save: bool = True) -> str:
+    """Fill HistoricalOrder.product_name from folder when empty; never overwrite non-empty."""
+    if order is None:
+        return ""
+    existing = (order.product_name or "").strip()
+    if existing:
+        return existing
+    derived = deriveOrderProductName(order.order_folder or "", order.order_code or "")
+    if not derived:
+        return ""
+    order.product_name = derived
+    if save and order.pk:
+        order.save(update_fields=["product_name", "updated_at"])
+    return derived
+
+
+def _deleteQuoteImageBestEffort(image_oss_key: str) -> None:
+    key = (image_oss_key or "").strip()
+    if not key:
+        return
+    try:
+        default_storage.delete(key)
+    except Exception:
+        logger.warning("archive quote image delete failed key=%s", key, exc_info=True)
+
+
+def _uploadDraftImage(archive_file: ArchiveFile, draft) -> str:
+    data = getattr(draft, "image_bytes", None)
+    if not data:
+        return ""
+    payload = dict(getattr(draft, "raw_payload", None) or {})
+    if len(data) > IMAGE_MAX_BYTES:
+        payload["image_skip"] = "oversize"
+        draft.raw_payload = payload
+        return ""
+    ext = (getattr(draft, "image_ext", None) or "png").lstrip(".")
+    if ext == "jpeg":
+        ext = "jpg"
+    key = f"archive/quote-images/{archive_file.id}/{uuid.uuid4().hex}.{ext}"
+    try:
+        default_storage.save(key, ContentFile(data))
+        return key
+    except Exception:
+        logger.warning(
+            "archive quote image upload failed file_id=%s",
+            archive_file.id,
+            exc_info=True,
+        )
+        payload["image_skip"] = "upload_failed"
+        draft.raw_payload = payload
+        return ""
+
+
 @transaction.atomic
 def persistQuoteDrafts(
     archive_file: ArchiveFile,
@@ -126,8 +200,17 @@ def persistQuoteDrafts(
     replace_all: bool = False,
 ) -> list[HistoricalQuote]:
     if replace_all:
+        old_qs = HistoricalQuote.objects.filter(source_file=archive_file).only("id", "image_oss_key")
+        for old in old_qs:
+            _deleteQuoteImageBestEffort(old.image_oss_key)
         HistoricalQuote.objects.filter(source_file=archive_file).delete()
     elif replace_pending:
+        old_qs = HistoricalQuote.objects.filter(
+            source_file=archive_file,
+            review_status=HistoricalQuote.ReviewStatus.PENDING,
+        ).only("id", "image_oss_key")
+        for old in old_qs:
+            _deleteQuoteImageBestEffort(old.image_oss_key)
         HistoricalQuote.objects.filter(
             source_file=archive_file,
             review_status=HistoricalQuote.ReviewStatus.PENDING,
@@ -135,16 +218,20 @@ def persistQuoteDrafts(
 
     created = []
     for draft in drafts:
+        image_oss_key = _uploadDraftImage(archive_file, draft)
         created.append(
             HistoricalQuote.objects.create(
                 historical_order=archive_file.historical_order,
                 source_file=archive_file,
                 product_name=draft.product_name,
+                fee_label=getattr(draft, "fee_label", "") or "",
+                line_type=getattr(draft, "line_type", "") or "",
                 spec_summary=draft.spec_summary,
                 qty=draft.qty,
                 currency=draft.currency,
                 unit_price=draft.unit_price,
                 quote_date=draft.quote_date,
+                image_oss_key=image_oss_key,
                 extract_confidence=draft.extract_confidence,
                 extract_method=EXTRACT_METHOD,
                 raw_payload=draft.raw_payload,
@@ -188,11 +275,25 @@ def extractPrimaryQuoteFile(
             local_path,
             source_hint=f"{archive_file.original_path} {archive_file.oss_key}",
         )
+        context_name, context_source = resolveFeeContextName(archive_file)
+        order = archive_file.historical_order
+        order_product_name = ensureOrderProductName(order)
+        applyQuoteSemantics(
+            drafts,
+            order_product_name=order_product_name,
+            context_name=context_name,
+        )
+        for draft in drafts:
+            if (draft.raw_payload or {}).get("fee_line"):
+                payload = dict(draft.raw_payload or {})
+                payload["context_source"] = context_source if context_name else "none"
+                draft.raw_payload = payload
         if dry_run:
             return {
                 "file_id": archive_file.id,
                 "dry_run": True,
                 "row_count": len(drafts),
+                "order_product_name": order_product_name,
                 "confidences": {
                     "high": sum(1 for d in drafts if d.extract_confidence == "high"),
                     "medium": sum(1 for d in drafts if d.extract_confidence == "medium"),
@@ -201,12 +302,16 @@ def extractPrimaryQuoteFile(
                 "sample": [
                     {
                         "product_name": d.product_name,
+                        "fee_label": d.fee_label,
+                        "line_type": d.line_type,
                         "spec_summary": d.spec_summary,
                         "qty": str(d.qty) if d.qty is not None else None,
                         "currency": d.currency,
                         "unit_price": str(d.unit_price) if d.unit_price is not None else None,
                         "quote_date": d.quote_date.isoformat() if d.quote_date else None,
                         "extract_confidence": d.extract_confidence,
+                        "fee_line": bool((d.raw_payload or {}).get("fee_line")),
+                        "has_image": bool(d.image_bytes),
                     }
                     for d in drafts[:5]
                 ],
@@ -225,6 +330,13 @@ def extractPrimaryQuoteFile(
             },
         }
     except ExtractError as exc:
+        # replace-all + empty (e.g. all unit_price<=0 skipped) still clears stale junk rows
+        if (
+            not dry_run
+            and replace_all
+            and exc.code == "QUOTE_ROWS_EMPTY"
+        ):
+            persistQuoteDrafts(archive_file, [], replace_all=True)
         if not dry_run:
             markExtractFailed(archive_file, exc.code, exc.message)
         raise

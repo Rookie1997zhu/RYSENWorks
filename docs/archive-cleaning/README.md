@@ -69,13 +69,41 @@ docker compose exec backend python manage.py import_archive_index \
 
 ## Stage A2：主报价 xlsx 结构化抽取
 
+**规则与方法论全文：** [quote-extract-methodology.md](quote-extract-methodology.md)（选表、表头映射、币种推断、零单价过滤、费用行、质量门、重抽验收）。
+
 范围：仅 `ArchiveFile.role=primary_quote` 且扩展名 `.xlsx`；`openpyxl` 表头别名规则 `rules_v1`；写入待审核 `HistoricalQuote`。不含成本表、PDF、旧 `.xls`、LLM、正式生产订单。
 
-### PI / Quotation 抽取字段口径（2026-11-03 修正）
+### 多 sheet 选表（2026-11-05）
 
-- **入库**：`Description`/`品名` → `product_name`；`Model`/`规格` → `spec_summary`（品名为空或纯数字时用规格回填品名）；`Q'ty` → `qty`；`Unit price (CNY/KRW)` / `price (CNY)` → `unit_price` + 币种。
-- **排除**：`Item No.` 不再误当品名；`Remarks` / `Note` / `SALE` / `Real` / `Profit*` 不入库；`Real Price` 永不作为召回单价（仅有成本列无客户单价 → `QUOTE_COLUMNS_INCOMPLETE`）。
-- **重抽**：修表头映射后需 `--replace-all` 覆盖旧行（旧数据大量数字品名），再 `reject_junk_historical_quotes` 清噪声。
+同一 xlsx 内常并存 **PI（Purchase Order）** 与 **PCB/BOM 零件表**。抽取不再只比「映射列数最多」，而是：
+
+- **加分**：sheet 名含 Purchase Order / Proforma / PI / Quotation；单价列表头带 CNY/KRW；Description+Qty（及 Picture/币种表头）的 PI 布局
+- **减分**：sheet 名含 PCB / BOM / Part List / 零件 / 物料；裸「单价」+ SPECIFICATION 类规格列（BOM 特征）
+
+若全部候选业务分都很低，才回退为按列命中数选表（保证仅有 BOM 的文件仍可抽）。
+
+**本地清洗建议**：`primary_quote` 尽量指向客户 PI 文件；BOM/零件成本表拆出主报价文件，或不要与 PI 同簿抢选。点选时优先 `(FINAL)` 等正式 PI，避免误把内嵌 PCB 页当成报价源。错抽后典型症状：审核台币种 `UNKNOWN`、品名为电阻电容等零件 → 质量门判噪声。
+
+### 币种推断与零单价过滤（2026-11-05）
+
+- **多单价列主列优先级**：**CNY > KRW > USD > 裸 Unit Price**（Real/SALE/Profit 永不入主列）。同表双列只入库一条主币种单价；次优列写入 `raw_payload.alt_price_header` / `alt_detected_currency` / `alt_unit_price` 备查，不拆两行、不进质量门。
+- **显式表头**：`Unit price (CNY/KRW)` / 单元格含 `¥`/`₩` 等 → 直接入库对应币种。
+- **裸 `Unit Price` / `单价` / `단가`**：无币种字样时，扫描信头区 + 文件名/`source_hint`；含东莞 / 瑞蕴 / Dongguan / RYSEN / `¥`/`CNY` → 默认 **CNY**；含 `₩`/`KRW` → **KRW**；否则仍 `UNKNOWN`。
+- **零/负单价**：`unit_price is None` 或 `<= 0` 的数据行**不落库**（样品 0 价等本就不进召回，减少审核噪声）；单价 >0 的样品/模具费仍保留。
+- **USD 已知边界**：可检出 `Unit price (USD)` 并写入 `raw_payload.detected_currency=USD`，但 `HistoricalQuote.currency` 暂无 USD 枚举，存储仍为 `UNKNOWN`，质量门判 junk。仅 USD、无 CNY/KRW 列时保持 junk；若需美元价召回，另立项加 `Currency.USD`。
+- **不因 sheet 名含 `Total` 降权**：Misterlee 类文件常以 `Purchase Order(...)Total` 为唯一有效 PI sheet。
+
+### PI / Quotation 抽取字段口径（2026-11-03 修正；2026-11-04 费用行+图片；订单品名+行类型）
+
+- **入库**：`Description`/`品名` → 行 `product_name`（真实品名行）或费用原文（见下）；`Model`/`规格` → `spec_summary`；**`Remarks`/`비고` 优先写入 `spec_summary`**；`Q'ty` → `qty`；`Unit price (CNY/KRW)` / `price (CNY)` → `unit_price` + 币种；裸单价见上节信头推断。
+- **排除**：`Item No.` 不再误当品名；`SALE` / `Real` / `Profit*` 不入库；`Real Price` 永不作为召回单价（仅有成本列无客户单价 → `QUOTE_COLUMNS_INCOMPLETE`）；单价 ≤0 行不入库。
+- **订单级品名**：`HistoricalOrder.product_name` 由 `order_folder` 推导（去订单号与尾部 `MOLD`/`SAMPLE`/`ADD`/`비용` 等修饰）；空才自动填，不覆盖已有值。
+- **行费用类型**：`HistoricalQuote.line_type` = `product|production|mold|sample|jig|rework|other_fee`；`fee_label` 保留格内费用/角色原文。分类优先级：**分区标题**（`금형비용`/`양산비용`/`샘플비용`）> 强关键词（`JIG`/修模）> Description 关键词 > qty≥100 启发式。
+- **费用/角色行品名口径**：`금형`/`양산`/`JIG`/`금형비용` 等 → `product_name` = 订单目录品名，`fee_label` = 原文，`raw_payload.fee_line=true`。**不再**拼接 `夹名 / 费用词`。不因 Remarks 含费用词改写真实产品行；不做裸 `nRe` 子串匹配。
+- **费用变体识别**：仍覆盖 `샘플비`/`샘플구매`/`N차 샘플 수정`/`금형비용 A`/`양산 금형비용`/`게토바시` 族（排除 `게토바시생산`）等；含 `합계`/`合计`/`total` 的合计行不补全。
+- **存量回填（无需全量重抽）**：`python manage.py classify_historical_quotes`（先 `--dry-run`）批填订单品名并分类已有报价行。旧命令 `enrich_fee_historical_quotes` 仍可用，但语义已切到新口径。
+- **嵌入图**：第二遍非 read_only 扫描目标 sheet；仅 png/jpeg；锚点行 0-based+1 对齐数据行；同行多图优先 Picture 列；&lt;2KB 或 &gt;5MB 跳过；上传 OSS 写 `HistoricalQuote.image_oss_key`，审核列表返回签名 `image_url`。emf/wdp/PDF/xls 不抽图；无图不导致文件 FAILED。
+- **重抽**：抽取规则大变更时可用 `--replace-all`；本轮订单品名/行类型优先走 `classify_historical_quotes` 库内回填。
 
 ```text
 # 试点（Batch-1 + confidence=high，limit 50）

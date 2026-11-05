@@ -73,7 +73,7 @@
         />
       </div>
       <div v-if="threadedComments.length === 0" class="muted">{{ t('order.noMessages') }}</div>
-      <div v-else class="comment-list">
+      <div v-else class="comment-list" @click="onCommentLinkClick">
         <div
           v-for="thread in threadedComments"
           :key="thread.root.id"
@@ -180,7 +180,7 @@
           :image-label="t('order.attachImage')"
           :file-label="t('order.attachFile')"
           :drop-hint="t('order.composerDropHint')"
-          :default-image-percent="50"
+          :default-image-percent="30"
           enable-mention
           :fetch-mention-users="fetchMentionUsers"
           :mention-loading-label="t('order.mentionLoading')"
@@ -216,6 +216,7 @@ import ProformaInvoicePanel from '@/components/ProformaInvoicePanel.vue'
 import ProductionReportPanel from '@/components/ProductionReportPanel.vue'
 import QualityInspectionPanel from '@/components/QualityInspectionPanel.vue'
 import { useAuthStore } from '@/stores/auth'
+import { downloadFile } from '@/utils/fileDownload'
 import { formatDateTime } from '@/utils/formatDateTime'
 
 const RichTextEditor = defineAsyncComponent(() => import('@/components/RichTextEditor.vue'))
@@ -355,6 +356,35 @@ function formatTime(v) {
   return formatDateTime(v, locale.value)
 }
 
+function isCommentAttachmentHref(href) {
+  if (!href) return false
+  let decoded = href
+  try {
+    decoded = decodeURIComponent(href)
+  } catch {
+    /* keep raw */
+  }
+  return /rich_files\//i.test(decoded)
+}
+
+function isImageHref(href) {
+  return /\.(png|jpe?g|gif|webp|bmp|svg)(\?|#|$)/i.test(href || '')
+}
+
+function onCommentLinkClick(event) {
+  const anchor = event.target?.closest?.('a')
+  if (!anchor) return
+  const href = anchor.getAttribute('href') || ''
+  if (!href || href.startsWith('#') || href.startsWith('mailto:') || href.startsWith('tel:')) return
+  if (anchor.querySelector('img') || event.target?.closest?.('img')) return
+  if (!isCommentAttachmentHref(href) || isImageHref(href)) return
+
+  event.preventDefault()
+  event.stopPropagation()
+  const filename = (anchor.textContent || '').trim() || 'download'
+  downloadFile(anchor.href, filename)
+}
+
 async function uploadRichImage(file) {
   return orderRichMediaApi(props.orderId, file)
 }
@@ -491,8 +521,8 @@ watch(
   word-break: break-word;
 }
 .rich-readonly :deep(img) {
-  /* 覆盖历史留言行内 max-width:100%，统一按原先一半展示 */
-  max-width: 50% !important;
+  /* 覆盖历史留言行内 max-width:100%，统一约三成宽度展示 */
+  max-width: 30% !important;
   height: auto;
   border-radius: 8px;
   margin: 8px 0;

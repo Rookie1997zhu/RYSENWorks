@@ -25,6 +25,7 @@ class HistoricalOrder(models.Model):
     year = models.PositiveIntegerField(null=True, blank=True, db_index=True)
     order_folder = models.CharField(max_length=500)
     order_code = models.CharField(max_length=120, db_index=True)
+    product_name = models.CharField(max_length=300, blank=True, default="")
     sibling_group = models.CharField(max_length=120, blank=True, default="")
     flags = models.CharField(max_length=200, blank=True, default="")
     category = models.CharField(max_length=64, blank=True, default="", db_index=True)
@@ -167,6 +168,15 @@ class HistoricalQuote(models.Model):
         APPROVED = "approved", "Approved"
         REJECTED = "rejected", "Rejected"
 
+    class LineType(models.TextChoices):
+        PRODUCT = "product", "Product"
+        PRODUCTION = "production", "Production"
+        MOLD = "mold", "Mold"
+        SAMPLE = "sample", "Sample"
+        JIG = "jig", "Jig"
+        REWORK = "rework", "Rework"
+        OTHER_FEE = "other_fee", "Other fee"
+
     historical_order = models.ForeignKey(
         HistoricalOrder,
         null=True,
@@ -182,6 +192,14 @@ class HistoricalQuote(models.Model):
         related_name="quotes",
     )
     product_name = models.CharField(max_length=300, blank=True, default="")
+    fee_label = models.CharField(max_length=200, blank=True, default="")
+    line_type = models.CharField(
+        max_length=16,
+        choices=LineType.choices,
+        blank=True,
+        default="",
+        db_index=True,
+    )
     spec_summary = models.CharField(max_length=500, blank=True, default="")
     qty = models.DecimalField(max_digits=18, decimal_places=4, null=True, blank=True)
     currency = models.CharField(
@@ -192,6 +210,7 @@ class HistoricalQuote(models.Model):
     )
     unit_price = models.DecimalField(max_digits=18, decimal_places=4, null=True, blank=True)
     quote_date = models.DateField(null=True, blank=True)
+    image_oss_key = models.CharField(max_length=500, blank=True, default="")
     extract_confidence = models.CharField(
         max_length=16,
         choices=ExtractConfidence.choices,

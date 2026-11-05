@@ -1,0 +1,1478 @@
+{
+  "meta": {
+    "generated_at": "2026-11-05",
+    "order_source": "D:/clean data/index batch1-4.csv",
+    "material_source": "ERP HistoricalQuote extracted rows (re-extracted 2017-2024 + prior 2025-2026)",
+    "product_norm": "deriveOrderProductName + upper + strip weak trail tokens",
+    "recent_years": [
+      2024,
+      2025,
+      2026
+    ],
+    "csv_orders": 1431,
+    "recent_orders": 712,
+    "material_coverage": "HistoricalQuote 已补抽历史 primary_quote；2017–2018 多数旧表格式失败；通用费用标签已从材料跨单与 Q5 材料级剔除。",
+    "generic_fee_labels_excluded": [
+      "JIG COST",
+      "JIG FEE",
+      "MISC FEE",
+      "MOLD CHARGE",
+      "MOLD COST",
+      "MOLD FEE",
+      "MOULD COST",
+      "MOULD FEE",
+      "OTHER FEE",
+      "REWORK COST",
+      "REWORK FEE",
+      "SAMPLE CHARGE",
+      "SAMPLE COST",
+      "SAMPLE FEE",
+      "SAMPLES FEE",
+      "금형비용",
+      "기타비용",
+      "샘플비용",
+      "수정비용",
+      "치구비용"
+    ],
+    "quote_year_hist": {
+      "2019": 46,
+      "2020": 95,
+      "2021": 112,
+      "2022": 81,
+      "2023": 455,
+      "2024": 313,
+      "2025": 661,
+      "2026": 560
+    }
+  },
+  "full": {
+    "label": "full",
+    "order_count": 1431,
+    "year_min": 2017,
+    "year_max": 2026,
+    "customers": 7,
+    "top_customers": [
+      [
+        "001 HELLOMISTERLEE",
+        1108
+      ],
+      [
+        "002 SI LIGHTING",
+        207
+      ],
+      [
+        "004 DAONSYS",
+        72
+      ],
+      [
+        "003 UNION(최실용)",
+        28
+      ],
+      [
+        "005 DAONSYS(중국 소주)",
+        8
+      ],
+      [
+        "006 DDREAM",
+        6
+      ],
+      [
+        "000 CONNECTED",
+        2
+      ]
+    ],
+    "unique_products": 1310,
+    "products_2plus_orders": 97,
+    "pct_products_repeat": 7.4,
+    "orders_in_repeat_products": 218,
+    "interval_pairs": 121,
+    "gap_hist": {
+      "0": 86,
+      "1": 29,
+      "2": 6
+    },
+    "gap0": 86,
+    "gap1": 29,
+    "gap2plus": 6,
+    "interval_mean": 0.34,
+    "interval_median": 0,
+    "cust_prod_pairs": 1312,
+    "cust_prod_repeat_pairs": 93,
+    "cust_prod_count_dist": {
+      "2": 73,
+      "3": 19,
+      "7": 1
+    },
+    "max_same_cust_prod_orders": 7,
+    "products_cross_customer": 2,
+    "cross_cust_dist": {
+      "2": 2
+    },
+    "max_customers_same_product": 2,
+    "top_repeat_products": [
+      {
+        "product": "MODEN POINT LED LAMP MODULE 3,000PCS",
+        "orders": 7,
+        "customers": 1,
+        "years": [
+          2025,
+          2026
+        ]
+      },
+      {
+        "product": "HM VOICE RECORD AND PLAY",
+        "orders": 3,
+        "customers": 1,
+        "years": [
+          2025
+        ]
+      },
+      {
+        "product": "HM TINCASE 20,000PCS",
+        "orders": 3,
+        "customers": 1,
+        "years": [
+          2025
+        ]
+      },
+      {
+        "product": "SHOWER HEAD 20,000PCS",
+        "orders": 3,
+        "customers": 1,
+        "years": [
+          2024,
+          2025
+        ]
+      },
+      {
+        "product": "HM BLANK TOOTH CASE 9,000PCS",
+        "orders": 3,
+        "customers": 1,
+        "years": [
+          2025
+        ]
+      },
+      {
+        "product": "TOOTHCASE ACRYLIC DECO 1000PCS",
+        "orders": 3,
+        "customers": 1,
+        "years": [
+          2023,
+          2025
+        ]
+      },
+      {
+        "product": "HM LED LIGHT STICK 2,000PCS",
+        "orders": 3,
+        "customers": 1,
+        "years": [
+          2024,
+          2025
+        ]
+      },
+      {
+        "product": "HM BLANK TOOTH CASE 6,000PCS",
+        "orders": 3,
+        "customers": 1,
+        "years": [
+          2025,
+          2026
+        ]
+      },
+      {
+        "product": "FISH LIGHTING 1000PCS",
+        "orders": 3,
+        "customers": 1,
+        "years": [
+          2017,
+          2018
+        ]
+      },
+      {
+        "product": "PLAY LIGHTING BOX 500SET",
+        "orders": 3,
+        "customers": 1,
+        "years": [
+          2019,
+          2020
+        ]
+      },
+      {
+        "product": "LED FAUCET LIGHTING 10,000PCS+SPANNER 10,000PCS",
+        "orders": 3,
+        "customers": 1,
+        "years": [
+          2020,
+          2021
+        ]
+      },
+      {
+        "product": "LED FAUCET LIGHTING 5,000PCS+SPANNER 5,000PCS",
+        "orders": 3,
+        "customers": 1,
+        "years": [
+          2020,
+          2021
+        ]
+      },
+      {
+        "product": "SILICON COVER 5,000PCS",
+        "orders": 3,
+        "customers": 1,
+        "years": [
+          2021
+        ]
+      },
+      {
+        "product": "MOOD LIGHTING 1,000SET",
+        "orders": 3,
+        "customers": 1,
+        "years": [
+          2022,
+          2023
+        ]
+      },
+      {
+        "product": "POINT LED LAMP MODULE 3,000PCS",
+        "orders": 3,
+        "customers": 1,
+        "years": [
+          2023,
+          2024
+        ]
+      },
+      {
+        "product": "POINT LED LAMP MODULE 2,000PCS (EX-PAYED)",
+        "orders": 3,
+        "customers": 1,
+        "years": [
+          2023
+        ]
+      },
+      {
+        "product": "BLANK SHOWER HEAD 5,000PCS",
+        "orders": 3,
+        "customers": 1,
+        "years": [
+          2026
+        ]
+      },
+      {
+        "product": "KKUMI ACCESSORY BOX 3,000PCS",
+        "orders": 3,
+        "customers": 1,
+        "years": [
+          2021,
+          2022
+        ]
+      },
+      {
+        "product": "LIGHT FOR CAR",
+        "orders": 3,
+        "customers": 1,
+        "years": [
+          2026
+        ]
+      },
+      {
+        "product": "DRY GRINDER ACCESSORY 1,000SET",
+        "orders": 3,
+        "customers": 1,
+        "years": [
+          2022,
+          2023
+        ]
+      }
+    ],
+    "top_cust_prod": [
+      {
+        "customer": "001 HELLOMISTERLEE",
+        "product": "MODEN POINT LED LAMP MODULE 3,000PCS",
+        "orders": 7,
+        "years": [
+          2025,
+          2026
+        ]
+      },
+      {
+        "customer": "001 HELLOMISTERLEE",
+        "product": "HM VOICE RECORD AND PLAY",
+        "orders": 3,
+        "years": [
+          2025
+        ]
+      },
+      {
+        "customer": "001 HELLOMISTERLEE",
+        "product": "HM TINCASE 20,000PCS",
+        "orders": 3,
+        "years": [
+          2025
+        ]
+      },
+      {
+        "customer": "001 HELLOMISTERLEE",
+        "product": "SHOWER HEAD 20,000PCS",
+        "orders": 3,
+        "years": [
+          2024,
+          2025
+        ]
+      },
+      {
+        "customer": "001 HELLOMISTERLEE",
+        "product": "HM BLANK TOOTH CASE 9,000PCS",
+        "orders": 3,
+        "years": [
+          2025
+        ]
+      },
+      {
+        "customer": "001 HELLOMISTERLEE",
+        "product": "TOOTHCASE ACRYLIC DECO 1000PCS",
+        "orders": 3,
+        "years": [
+          2023,
+          2025
+        ]
+      },
+      {
+        "customer": "001 HELLOMISTERLEE",
+        "product": "HM LED LIGHT STICK 2,000PCS",
+        "orders": 3,
+        "years": [
+          2024,
+          2025
+        ]
+      },
+      {
+        "customer": "001 HELLOMISTERLEE",
+        "product": "HM BLANK TOOTH CASE 6,000PCS",
+        "orders": 3,
+        "years": [
+          2025,
+          2026
+        ]
+      },
+      {
+        "customer": "001 HELLOMISTERLEE",
+        "product": "FISH LIGHTING 1000PCS",
+        "orders": 3,
+        "years": [
+          2017,
+          2018
+        ]
+      },
+      {
+        "customer": "001 HELLOMISTERLEE",
+        "product": "PLAY LIGHTING BOX 500SET",
+        "orders": 3,
+        "years": [
+          2019,
+          2020
+        ]
+      },
+      {
+        "customer": "001 HELLOMISTERLEE",
+        "product": "LED FAUCET LIGHTING 10,000PCS+SPANNER 10,000P",
+        "orders": 3,
+        "years": [
+          2020,
+          2021
+        ]
+      },
+      {
+        "customer": "001 HELLOMISTERLEE",
+        "product": "LED FAUCET LIGHTING 5,000PCS+SPANNER 5,000PCS",
+        "orders": 3,
+        "years": [
+          2020,
+          2021
+        ]
+      },
+      {
+        "customer": "001 HELLOMISTERLEE",
+        "product": "SILICON COVER 5,000PCS",
+        "orders": 3,
+        "years": [
+          2021
+        ]
+      },
+      {
+        "customer": "001 HELLOMISTERLEE",
+        "product": "MOOD LIGHTING 1,000SET",
+        "orders": 3,
+        "years": [
+          2022,
+          2023
+        ]
+      },
+      {
+        "customer": "001 HELLOMISTERLEE",
+        "product": "POINT LED LAMP MODULE 3,000PCS",
+        "orders": 3,
+        "years": [
+          2023,
+          2024
+        ]
+      },
+      {
+        "customer": "001 HELLOMISTERLEE",
+        "product": "POINT LED LAMP MODULE 2,000PCS (EX-PAYED)",
+        "orders": 3,
+        "years": [
+          2023
+        ]
+      },
+      {
+        "customer": "001 HELLOMISTERLEE",
+        "product": "BLANK SHOWER HEAD 5,000PCS",
+        "orders": 3,
+        "years": [
+          2026
+        ]
+      },
+      {
+        "customer": "002 SI LIGHTING",
+        "product": "KKUMI ACCESSORY BOX 3,000PCS",
+        "orders": 3,
+        "years": [
+          2021,
+          2022
+        ]
+      },
+      {
+        "customer": "003 UNION(최실용)",
+        "product": "LIGHT FOR CAR",
+        "orders": 3,
+        "years": [
+          2026
+        ]
+      },
+      {
+        "customer": "004 DAONSYS",
+        "product": "DRY GRINDER ACCESSORY 1,000SET",
+        "orders": 3,
+        "years": [
+          2022,
+          2023
+        ]
+      }
+    ],
+    "top_cross_products": [
+      {
+        "product": "BATTERY PACK",
+        "customers": 2,
+        "customer_list": [
+          "001 HELLOMISTERLEE",
+          "006 DDREAM"
+        ]
+      },
+      {
+        "product": "DAONSYS FILTER(GOQUAL)+(HUROM)+ACCESSORY",
+        "customers": 2,
+        "customer_list": [
+          "004 DAONSYS",
+          "005 DAONSYS(중국 소주)"
+        ]
+      }
+    ],
+    "materials": {
+      "quote_rows": 2323,
+      "excluded_generic_fee_rows": 80,
+      "note": "已剔除通用费用标签（如 샘플비용/금형비용/SAMPLE FEE 等）",
+      "quote_year_hist_all_db": {
+        "2019": 46,
+        "2020": 95,
+        "2021": 112,
+        "2022": 81,
+        "2023": 455,
+        "2024": 313,
+        "2025": 661,
+        "2026": 560
+      },
+      "materials_unique": 1031,
+      "materials_shared": 324,
+      "pct_materials_shared": 31.4,
+      "shared_mat_order_dist": {
+        "2": 175,
+        "3": 68,
+        "4": 33,
+        "5": 8,
+        "6": 9,
+        "7": 4,
+        "8": 12,
+        "9": 4,
+        "11": 5,
+        "14": 1,
+        "17": 2,
+        "18": 2,
+        "19": 1
+      },
+      "top_shared_materials": [
+        {
+          "material": "DC CABLE",
+          "orders": 19,
+          "customers": 2,
+          "line_types": [
+            "product"
+          ],
+          "samples": [
+            "DC CABLE",
+            "DC Cable"
+          ]
+        },
+        {
+          "material": "PAPER BOX",
+          "orders": 18,
+          "customers": 2,
+          "line_types": [
+            "product"
+          ],
+          "samples": [
+            "PAPER BOX",
+            "PAPER BOX"
+          ]
+        },
+        {
+          "material": "BATTERY PACK (LIGHT STICK PART)",
+          "orders": 18,
+          "customers": 1,
+          "line_types": [
+            "product"
+          ],
+          "samples": [
+            "Battery Pack\n(Light Stick Part)",
+            "Battery Pack\n(Light Stick Part)"
+          ]
+        },
+        {
+          "material": "SILICON PART ACCESSORY",
+          "orders": 17,
+          "customers": 1,
+          "line_types": [
+            "product"
+          ],
+          "samples": [
+            "Silicon part Accessory",
+            "Silicon part Accessory"
+          ]
+        },
+        {
+          "material": "LED MODULE",
+          "orders": 17,
+          "customers": 1,
+          "line_types": [
+            "product"
+          ],
+          "samples": [
+            "LED MODULE",
+            "LED MODULE"
+          ]
+        },
+        {
+          "material": "KEYRING",
+          "orders": 14,
+          "customers": 1,
+          "line_types": [
+            "product"
+          ],
+          "samples": [
+            "KEYRING",
+            "KEYRING"
+          ]
+        },
+        {
+          "material": "POWER DISTRIBUTION RACK PARTS (500V 4A RO24 D",
+          "orders": 11,
+          "customers": 1,
+          "line_types": [
+            "product"
+          ],
+          "samples": [
+            "Power Distribution Rack Parts\n(500V ",
+            "Power Distribution Rack Parts\n(500V "
+          ]
+        },
+        {
+          "material": "PLASTIC PART ACCESSORY (ACRYLIC DECO)",
+          "orders": 11,
+          "customers": 1,
+          "line_types": [
+            "product"
+          ],
+          "samples": [
+            "Plastic Part Accessory\n(Acrylic Deco",
+            "Plastic Part Accessory\n(Acrylic Deco"
+          ]
+        },
+        {
+          "material": "게토바시 금형",
+          "orders": 11,
+          "customers": 1,
+          "line_types": [
+            "mold"
+          ],
+          "samples": [
+            "게토바시 금형",
+            "게토바시 금형"
+          ]
+        },
+        {
+          "material": "PCB",
+          "orders": 11,
+          "customers": 1,
+          "line_types": [
+            "product"
+          ],
+          "samples": [
+            "PCB",
+            "PCB"
+          ]
+        },
+        {
+          "material": "LIGHT STICK PART",
+          "orders": 11,
+          "customers": 1,
+          "line_types": [
+            "product"
+          ],
+          "samples": [
+            "LIGHT STICK PART",
+            "LIGHT STICK PART"
+          ]
+        },
+        {
+          "material": "PVC PACKING BAG",
+          "orders": 9,
+          "customers": 1,
+          "line_types": [
+            "product"
+          ],
+          "samples": [
+            "PVC \nPACKING BAG",
+            "PVC \nPACKING BAG"
+          ]
+        },
+        {
+          "material": "KEYRING (BANGWOOL)",
+          "orders": 9,
+          "customers": 1,
+          "line_types": [
+            "product"
+          ],
+          "samples": [
+            "KEYRING\n(BANGWOOL)",
+            "KEYRING\n(BANGWOOL)"
+          ]
+        },
+        {
+          "material": "LED PART ACCESSORY (NEW UL 10W MODULE)",
+          "orders": 9,
+          "customers": 1,
+          "line_types": [
+            "product"
+          ],
+          "samples": [
+            "LED Part Accessory (NEW UL 10W Modul",
+            "LED Part Accessory (NEW UL 10W Modul"
+          ]
+        },
+        {
+          "material": "TEST（测试）",
+          "orders": 9,
+          "customers": 1,
+          "line_types": [
+            "product"
+          ],
+          "samples": [
+            "Test（测试）",
+            "Test（测试）"
+          ]
+        },
+        {
+          "material": "LED PCB MODULE",
+          "orders": 8,
+          "customers": 1,
+          "line_types": [
+            "product"
+          ],
+          "samples": [
+            "LED PCB MODULE",
+            "LED PCB MODULE"
+          ]
+        },
+        {
+          "material": "TOOTH STERILIZATION CASE (TB-00 MINT)",
+          "orders": 8,
+          "customers": 1,
+          "line_types": [
+            "product"
+          ],
+          "samples": [
+            "Tooth Sterilization Case\n(TB-00 MINT",
+            "Tooth Sterilization Case\n(TB-00 MINT"
+          ]
+        },
+        {
+          "material": "TOOTH STERILIZATION CASE (TB-01 YELLOW)",
+          "orders": 8,
+          "customers": 1,
+          "line_types": [
+            "product"
+          ],
+          "samples": [
+            "Tooth Sterilization Case\n(TB-01 YELL",
+            "Tooth Sterilization Case\n(TB-01 YELL"
+          ]
+        },
+        {
+          "material": "TOOTH STERILIZATION CASE (TB-00 YELLOW)",
+          "orders": 8,
+          "customers": 1,
+          "line_types": [
+            "product"
+          ],
+          "samples": [
+            "Tooth Sterilization Case\n(TB-00 YELL",
+            "Tooth Sterilization Case (TB-00 YELL"
+          ]
+        },
+        {
+          "material": "RESISTOR (贴片电阻）",
+          "orders": 8,
+          "customers": 1,
+          "line_types": [
+            "product"
+          ],
+          "samples": [
+            "Resistor (贴片电阻）",
+            "Resistor (贴片电阻）"
+          ]
+        }
+      ]
+    }
+  },
+  "recent_3y": {
+    "label": "recent_3y",
+    "order_count": 712,
+    "year_min": 2024,
+    "year_max": 2026,
+    "customers": 7,
+    "top_customers": [
+      [
+        "001 HELLOMISTERLEE",
+        611
+      ],
+      [
+        "002 SI LIGHTING",
+        41
+      ],
+      [
+        "003 UNION(최실용)",
+        28
+      ],
+      [
+        "004 DAONSYS",
+        16
+      ],
+      [
+        "005 DAONSYS(중국 소주)",
+        8
+      ],
+      [
+        "006 DDREAM",
+        6
+      ],
+      [
+        "000 CONNECTED",
+        2
+      ]
+    ],
+    "unique_products": 651,
+    "products_2plus_orders": 48,
+    "pct_products_repeat": 7.4,
+    "orders_in_repeat_products": 109,
+    "interval_pairs": 61,
+    "gap_hist": {
+      "0": 50,
+      "1": 10,
+      "2": 1
+    },
+    "gap0": 50,
+    "gap1": 10,
+    "gap2plus": 1,
+    "interval_mean": 0.2,
+    "interval_median": 0,
+    "cust_prod_pairs": 652,
+    "cust_prod_repeat_pairs": 46,
+    "cust_prod_count_dist": {
+      "2": 37,
+      "3": 8,
+      "7": 1
+    },
+    "max_same_cust_prod_orders": 7,
+    "products_cross_customer": 1,
+    "cross_cust_dist": {
+      "2": 1
+    },
+    "max_customers_same_product": 2,
+    "top_repeat_products": [
+      {
+        "product": "MODEN POINT LED LAMP MODULE 3,000PCS",
+        "orders": 7,
+        "customers": 1,
+        "years": [
+          2025,
+          2026
+        ]
+      },
+      {
+        "product": "HM VOICE RECORD AND PLAY",
+        "orders": 3,
+        "customers": 1,
+        "years": [
+          2025
+        ]
+      },
+      {
+        "product": "HM TINCASE 20,000PCS",
+        "orders": 3,
+        "customers": 1,
+        "years": [
+          2025
+        ]
+      },
+      {
+        "product": "SHOWER HEAD 20,000PCS",
+        "orders": 3,
+        "customers": 1,
+        "years": [
+          2024,
+          2025
+        ]
+      },
+      {
+        "product": "HM BLANK TOOTH CASE 9,000PCS",
+        "orders": 3,
+        "customers": 1,
+        "years": [
+          2025
+        ]
+      },
+      {
+        "product": "HM LED LIGHT STICK 2,000PCS",
+        "orders": 3,
+        "customers": 1,
+        "years": [
+          2024,
+          2025
+        ]
+      },
+      {
+        "product": "HM BLANK TOOTH CASE 6,000PCS",
+        "orders": 3,
+        "customers": 1,
+        "years": [
+          2025,
+          2026
+        ]
+      },
+      {
+        "product": "BLANK SHOWER HEAD 5,000PCS",
+        "orders": 3,
+        "customers": 1,
+        "years": [
+          2026
+        ]
+      },
+      {
+        "product": "LIGHT FOR CAR",
+        "orders": 3,
+        "customers": 1,
+        "years": [
+          2026
+        ]
+      },
+      {
+        "product": "DAEJEON CITY GIFT KIT 350SET",
+        "orders": 2,
+        "customers": 1,
+        "years": [
+          2025
+        ]
+      },
+      {
+        "product": "CY UL LAMP 10W 3K",
+        "orders": 2,
+        "customers": 1,
+        "years": [
+          2025
+        ]
+      },
+      {
+        "product": "KNTECH LED FAUCET LIGHTING 5,000PCS",
+        "orders": 2,
+        "customers": 1,
+        "years": [
+          2024,
+          2025
+        ]
+      },
+      {
+        "product": "HM BANGWOOL KEYRING 1,010PCS",
+        "orders": 2,
+        "customers": 1,
+        "years": [
+          2025
+        ]
+      },
+      {
+        "product": "TOOTHCASE ACRYLIC DECO 1000PCS",
+        "orders": 2,
+        "customers": 1,
+        "years": [
+          2025
+        ]
+      },
+      {
+        "product": "BANGWOOL ACRYLIC BALL POINT DECO 1K",
+        "orders": 2,
+        "customers": 1,
+        "years": [
+          2025
+        ]
+      },
+      {
+        "product": "CY MICROSWITCH LONG 5,000PCS",
+        "orders": 2,
+        "customers": 1,
+        "years": [
+          2025,
+          2026
+        ]
+      },
+      {
+        "product": "HM KKUMDOLL GOLF GIFT SET 1,010SET",
+        "orders": 2,
+        "customers": 1,
+        "years": [
+          2025
+        ]
+      },
+      {
+        "product": "SANRIO SHOWER COVER",
+        "orders": 2,
+        "customers": 1,
+        "years": [
+          2025
+        ]
+      },
+      {
+        "product": "SHOWER HEAD 10,000PCS",
+        "orders": 2,
+        "customers": 1,
+        "years": [
+          2025
+        ]
+      },
+      {
+        "product": "DEFY TUBERINGER 2030PCS",
+        "orders": 2,
+        "customers": 1,
+        "years": [
+          2025,
+          2026
+        ]
+      }
+    ],
+    "top_cust_prod": [
+      {
+        "customer": "001 HELLOMISTERLEE",
+        "product": "MODEN POINT LED LAMP MODULE 3,000PCS",
+        "orders": 7,
+        "years": [
+          2025,
+          2026
+        ]
+      },
+      {
+        "customer": "001 HELLOMISTERLEE",
+        "product": "HM VOICE RECORD AND PLAY",
+        "orders": 3,
+        "years": [
+          2025
+        ]
+      },
+      {
+        "customer": "001 HELLOMISTERLEE",
+        "product": "HM TINCASE 20,000PCS",
+        "orders": 3,
+        "years": [
+          2025
+        ]
+      },
+      {
+        "customer": "001 HELLOMISTERLEE",
+        "product": "SHOWER HEAD 20,000PCS",
+        "orders": 3,
+        "years": [
+          2024,
+          2025
+        ]
+      },
+      {
+        "customer": "001 HELLOMISTERLEE",
+        "product": "HM BLANK TOOTH CASE 9,000PCS",
+        "orders": 3,
+        "years": [
+          2025
+        ]
+      },
+      {
+        "customer": "001 HELLOMISTERLEE",
+        "product": "HM LED LIGHT STICK 2,000PCS",
+        "orders": 3,
+        "years": [
+          2024,
+          2025
+        ]
+      },
+      {
+        "customer": "001 HELLOMISTERLEE",
+        "product": "HM BLANK TOOTH CASE 6,000PCS",
+        "orders": 3,
+        "years": [
+          2025,
+          2026
+        ]
+      },
+      {
+        "customer": "001 HELLOMISTERLEE",
+        "product": "BLANK SHOWER HEAD 5,000PCS",
+        "orders": 3,
+        "years": [
+          2026
+        ]
+      },
+      {
+        "customer": "003 UNION(최실용)",
+        "product": "LIGHT FOR CAR",
+        "orders": 3,
+        "years": [
+          2026
+        ]
+      },
+      {
+        "customer": "001 HELLOMISTERLEE",
+        "product": "DAEJEON CITY GIFT KIT 350SET",
+        "orders": 2,
+        "years": [
+          2025
+        ]
+      },
+      {
+        "customer": "001 HELLOMISTERLEE",
+        "product": "CY UL LAMP 10W 3K",
+        "orders": 2,
+        "years": [
+          2025
+        ]
+      },
+      {
+        "customer": "001 HELLOMISTERLEE",
+        "product": "KNTECH LED FAUCET LIGHTING 5,000PCS",
+        "orders": 2,
+        "years": [
+          2024,
+          2025
+        ]
+      },
+      {
+        "customer": "001 HELLOMISTERLEE",
+        "product": "HM BANGWOOL KEYRING 1,010PCS",
+        "orders": 2,
+        "years": [
+          2025
+        ]
+      },
+      {
+        "customer": "001 HELLOMISTERLEE",
+        "product": "TOOTHCASE ACRYLIC DECO 1000PCS",
+        "orders": 2,
+        "years": [
+          2025
+        ]
+      },
+      {
+        "customer": "001 HELLOMISTERLEE",
+        "product": "BANGWOOL ACRYLIC BALL POINT DECO 1K",
+        "orders": 2,
+        "years": [
+          2025
+        ]
+      },
+      {
+        "customer": "001 HELLOMISTERLEE",
+        "product": "CY MICROSWITCH LONG 5,000PCS",
+        "orders": 2,
+        "years": [
+          2025,
+          2026
+        ]
+      },
+      {
+        "customer": "001 HELLOMISTERLEE",
+        "product": "HM KKUMDOLL GOLF GIFT SET 1,010SET",
+        "orders": 2,
+        "years": [
+          2025
+        ]
+      },
+      {
+        "customer": "001 HELLOMISTERLEE",
+        "product": "SANRIO SHOWER COVER",
+        "orders": 2,
+        "years": [
+          2025
+        ]
+      },
+      {
+        "customer": "001 HELLOMISTERLEE",
+        "product": "SHOWER HEAD 10,000PCS",
+        "orders": 2,
+        "years": [
+          2025
+        ]
+      },
+      {
+        "customer": "001 HELLOMISTERLEE",
+        "product": "DEFY TUBERINGER 2030PCS",
+        "orders": 2,
+        "years": [
+          2025,
+          2026
+        ]
+      }
+    ],
+    "top_cross_products": [
+      {
+        "product": "DAONSYS FILTER(GOQUAL)+(HUROM)+ACCESSORY",
+        "customers": 2,
+        "customer_list": [
+          "004 DAONSYS",
+          "005 DAONSYS(중국 소주)"
+        ]
+      }
+    ],
+    "materials": {
+      "quote_rows": 1534,
+      "excluded_generic_fee_rows": 73,
+      "note": "已剔除通用费用标签（如 샘플비용/금형비용/SAMPLE FEE 等）",
+      "quote_year_hist_all_db": {
+        "2019": 46,
+        "2020": 95,
+        "2021": 112,
+        "2022": 81,
+        "2023": 455,
+        "2024": 313,
+        "2025": 661,
+        "2026": 560
+      },
+      "materials_unique": 619,
+      "materials_shared": 222,
+      "pct_materials_shared": 35.9,
+      "shared_mat_order_dist": {
+        "2": 130,
+        "3": 52,
+        "4": 14,
+        "5": 4,
+        "6": 5,
+        "7": 4,
+        "8": 4,
+        "9": 2,
+        "11": 3,
+        "13": 1,
+        "14": 1,
+        "17": 1,
+        "18": 1
+      },
+      "top_shared_materials": [
+        {
+          "material": "PAPER BOX",
+          "orders": 18,
+          "customers": 2,
+          "line_types": [
+            "product"
+          ],
+          "samples": [
+            "PAPER BOX",
+            "PAPER BOX"
+          ]
+        },
+        {
+          "material": "SILICON PART ACCESSORY",
+          "orders": 17,
+          "customers": 1,
+          "line_types": [
+            "product"
+          ],
+          "samples": [
+            "Silicon part Accessory",
+            "Silicon part Accessory"
+          ]
+        },
+        {
+          "material": "KEYRING",
+          "orders": 14,
+          "customers": 1,
+          "line_types": [
+            "product"
+          ],
+          "samples": [
+            "KEYRING",
+            "KEYRING"
+          ]
+        },
+        {
+          "material": "DC CABLE",
+          "orders": 13,
+          "customers": 2,
+          "line_types": [
+            "product"
+          ],
+          "samples": [
+            "DC CABLE",
+            "DC Cable"
+          ]
+        },
+        {
+          "material": "BATTERY PACK (LIGHT STICK PART)",
+          "orders": 11,
+          "customers": 1,
+          "line_types": [
+            "product"
+          ],
+          "samples": [
+            "Battery Pack\n(Light Stick Part)",
+            "Battery Pack\n(Light Stick Part)"
+          ]
+        },
+        {
+          "material": "LED MODULE",
+          "orders": 11,
+          "customers": 1,
+          "line_types": [
+            "product"
+          ],
+          "samples": [
+            "LED MODULE",
+            "LED MODULE"
+          ]
+        },
+        {
+          "material": "LIGHT STICK PART",
+          "orders": 11,
+          "customers": 1,
+          "line_types": [
+            "product"
+          ],
+          "samples": [
+            "LIGHT STICK PART",
+            "LIGHT STICK PART"
+          ]
+        },
+        {
+          "material": "POWER DISTRIBUTION RACK PARTS (500V 4A RO24 D",
+          "orders": 9,
+          "customers": 1,
+          "line_types": [
+            "product"
+          ],
+          "samples": [
+            "Power Distribution Rack Parts\n(500V ",
+            "Power Distribution Rack Parts\n(500V "
+          ]
+        },
+        {
+          "material": "KEYRING (BANGWOOL)",
+          "orders": 9,
+          "customers": 1,
+          "line_types": [
+            "product"
+          ],
+          "samples": [
+            "KEYRING\n(BANGWOOL)",
+            "KEYRING\n(BANGWOOL)"
+          ]
+        },
+        {
+          "material": "PLASTIC PART ACCESSORY (ACRYLIC DECO)",
+          "orders": 8,
+          "customers": 1,
+          "line_types": [
+            "product"
+          ],
+          "samples": [
+            "Plastic Part Accessory\n(Acrylic Deco",
+            "Plastic Part Accessory\n(Acrylic Deco"
+          ]
+        },
+        {
+          "material": "TOOTH STERILIZATION CASE (TB-00 MINT)",
+          "orders": 8,
+          "customers": 1,
+          "line_types": [
+            "product"
+          ],
+          "samples": [
+            "Tooth Sterilization Case\n(TB-00 MINT",
+            "Tooth Sterilization Case\n(TB-00 MINT"
+          ]
+        },
+        {
+          "material": "TOOTH STERILIZATION CASE (TB-01 YELLOW)",
+          "orders": 8,
+          "customers": 1,
+          "line_types": [
+            "product"
+          ],
+          "samples": [
+            "Tooth Sterilization Case\n(TB-01 YELL",
+            "Tooth Sterilization Case\n(TB-01 YELL"
+          ]
+        },
+        {
+          "material": "게토바시 금형",
+          "orders": 8,
+          "customers": 1,
+          "line_types": [
+            "mold"
+          ],
+          "samples": [
+            "게토바시 금형",
+            "게토바시 금형"
+          ]
+        },
+        {
+          "material": "PVC PACKING BAG",
+          "orders": 7,
+          "customers": 1,
+          "line_types": [
+            "product"
+          ],
+          "samples": [
+            "PVC \nPACKING BAG",
+            "PVC \nPACKING BAG"
+          ]
+        },
+        {
+          "material": "LED PCB MODULE",
+          "orders": 7,
+          "customers": 1,
+          "line_types": [
+            "product"
+          ],
+          "samples": [
+            "LED PCB MODULE",
+            "LED PCB MODULE"
+          ]
+        },
+        {
+          "material": "KEYRING(BABERY)",
+          "orders": 7,
+          "customers": 1,
+          "line_types": [
+            "product"
+          ],
+          "samples": [
+            "KEYRING(BABERY)",
+            "KEYRING(BABERY)"
+          ]
+        },
+        {
+          "material": "TOOTH STERILIZATION CASE (TB-00 YELLOW)",
+          "orders": 7,
+          "customers": 1,
+          "line_types": [
+            "product"
+          ],
+          "samples": [
+            "Tooth Sterilization Case\n(TB-00 YELL",
+            "Tooth Sterilization Case\n(TB-00 YELL"
+          ]
+        },
+        {
+          "material": "USB CABLE",
+          "orders": 6,
+          "customers": 1,
+          "line_types": [
+            "product"
+          ],
+          "samples": [
+            "USB Cable",
+            "USB Cable"
+          ]
+        },
+        {
+          "material": "GRIPTOK (BANGWOOL)",
+          "orders": 6,
+          "customers": 1,
+          "line_types": [
+            "product"
+          ],
+          "samples": [
+            "GRIPTOK\n(BANGWOOL)",
+            "GRIPTOK\n(BANGWOOL)"
+          ]
+        },
+        {
+          "material": "금형비",
+          "orders": 6,
+          "customers": 1,
+          "line_types": [
+            "mold"
+          ],
+          "samples": [
+            "금형비",
+            "금형비"
+          ]
+        }
+      ]
+    }
+  },
+  "feasibility": {
+    "scope_years": [
+      2024,
+      2025,
+      2026
+    ],
+    "note": "历史可召回覆盖/强度代理；材料级已剔除通用费用标签",
+    "excluded_generic_fee_quality_rows": 80,
+    "order_level": {
+      "strong": 15,
+      "weak": 53,
+      "none": 644,
+      "n": 712,
+      "cover_pct": 9.6,
+      "strong_pct": 2.1,
+      "weak_pct": 7.4,
+      "none_pct": 90.4
+    },
+    "material_level": {
+      "strong": 542,
+      "weak": 206,
+      "none": 692,
+      "n": 1440,
+      "cover_pct": 51.9,
+      "strong_pct": 37.6,
+      "weak_pct": 14.3,
+      "none_pct": 48.1
+    },
+    "judgment": {
+      "order": "低",
+      "material": "中高",
+      "overall": "中"
+    }
+  }
+}

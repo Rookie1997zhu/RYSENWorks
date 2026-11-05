@@ -1,6 +1,31 @@
+from decimal import Decimal
+
+from django.core.files.storage import default_storage
 from rest_framework import serializers
 
 from apps.archive.models import ArchiveFile, HistoricalOrder, HistoricalQuote
+from apps.common.oss_storage import isOssStorage
+
+
+def quoteLineAmount(quote) -> str | None:
+    qty = getattr(quote, "qty", None)
+    unit_price = getattr(quote, "unit_price", None)
+    if qty is None or unit_price is None:
+        return None
+    return str(qty * unit_price)
+
+
+def quoteOrderTotals(quotes) -> list[dict]:
+    """Sum qty*unit_price per currency; skip rows missing qty or unit_price."""
+    buckets: dict[str, Decimal] = {}
+    for quote in quotes:
+        qty = getattr(quote, "qty", None)
+        unit_price = getattr(quote, "unit_price", None)
+        if qty is None or unit_price is None:
+            continue
+        currency = (getattr(quote, "currency", None) or "UNKNOWN").strip() or "UNKNOWN"
+        buckets[currency] = buckets.get(currency, Decimal("0")) + (qty * unit_price)
+    return [{"currency": code, "amount": str(amount)} for code, amount in sorted(buckets.items())]
 
 
 class ArchiveFileBriefSerializer(serializers.ModelSerializer):
@@ -23,18 +48,30 @@ class ArchiveFileBriefSerializer(serializers.ModelSerializer):
 
 
 class HistoricalQuoteBriefSerializer(serializers.ModelSerializer):
+    image_url = serializers.SerializerMethodField()
+    order_code = serializers.SerializerMethodField()
+    order_product_name = serializers.SerializerMethodField()
+    line_amount = serializers.SerializerMethodField()
+
     class Meta:
         model = HistoricalQuote
         fields = [
             "id",
             "historical_order_id",
             "source_file_id",
+            "order_code",
+            "order_product_name",
             "product_name",
+            "fee_label",
+            "line_type",
             "spec_summary",
             "qty",
             "currency",
             "unit_price",
+            "line_amount",
             "quote_date",
+            "image_oss_key",
+            "image_url",
             "extract_confidence",
             "extract_method",
             "review_status",
@@ -47,11 +84,47 @@ class HistoricalQuoteBriefSerializer(serializers.ModelSerializer):
             "id",
             "historical_order_id",
             "source_file_id",
+            "order_code",
+            "order_product_name",
+            "line_amount",
+            "image_oss_key",
+            "image_url",
             "extract_method",
             "reviewed_at",
             "parse_error",
             "updated_at",
         ]
+
+    def get_image_url(self, obj) -> str:
+        key = (getattr(obj, "image_oss_key", None) or "").strip()
+        if not key:
+            return ""
+        try:
+            if isOssStorage() and hasattr(default_storage, "generateSignedUrl"):
+                return default_storage.generateSignedUrl(key) or ""
+        except Exception:
+            return ""
+        return ""
+
+    def get_order_code(self, obj) -> str:
+        order = getattr(obj, "historical_order", None)
+        return (getattr(order, "order_code", None) or "") if order else ""
+
+    def get_order_product_name(self, obj) -> str:
+        order = getattr(obj, "historical_order", None)
+        return (getattr(order, "product_name", None) or "") if order else ""
+
+    def get_line_amount(self, obj) -> str | None:
+        return quoteLineAmount(obj)
+
+
+class HistoricalQuoteOrderGroupSerializer(serializers.Serializer):
+    historical_order_id = serializers.IntegerField()
+    order_code = serializers.CharField(allow_blank=True)
+    order_product_name = serializers.CharField(allow_blank=True)
+    quote_count = serializers.IntegerField()
+    totals = serializers.ListField(child=serializers.DictField(), allow_empty=True)
+    quotes = HistoricalQuoteBriefSerializer(many=True)
 
 
 class HistoricalQuoteDetailSerializer(HistoricalQuoteBriefSerializer):
@@ -70,6 +143,8 @@ class HistoricalQuoteUpdateSerializer(serializers.ModelSerializer):
         model = HistoricalQuote
         fields = [
             "product_name",
+            "fee_label",
+            "line_type",
             "spec_summary",
             "qty",
             "currency",
@@ -106,6 +181,7 @@ class HistoricalOrderListSerializer(serializers.ModelSerializer):
             "year",
             "order_folder",
             "order_code",
+            "product_name",
             "sibling_group",
             "flags",
             "category",

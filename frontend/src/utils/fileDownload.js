@@ -48,19 +48,10 @@ function canUseNativeSavePicker() {
   return typeof window !== 'undefined' && typeof window.showSaveFilePicker === 'function'
 }
 
-async function saveStreamWithNativePicker(response, filename) {
+async function saveBlobWithNativePicker(blob, filename) {
   const handle = await window.showSaveFilePicker(buildSavePickerOptions(filename))
   const writable = await handle.createWritable()
-  if (response.body) {
-    const reader = response.body.getReader()
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      await writable.write(value)
-    }
-  } else {
-    await writable.write(await response.blob())
-  }
+  await writable.write(blob)
   await writable.close()
 }
 
@@ -79,25 +70,33 @@ export async function downloadFile(url, filename) {
   if (!url) return
   try {
     const sameOrigin = url.startsWith(window.location.origin) || url.startsWith('/')
-    if (sameOrigin && !canUseNativeSavePicker()) {
+    // Same-origin + download attribute keeps the original filename without re-fetch.
+    if (sameOrigin && filename && !canUseNativeSavePicker()) {
       triggerNativeDownload(url, filename)
       return
     }
 
     const res = await fetch(url, { credentials: 'include' })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const blob = await res.blob()
 
     if (canUseNativeSavePicker()) {
       try {
-        await saveStreamWithNativePicker(res, filename)
+        await saveBlobWithNativePicker(blob, filename)
         return
       } catch (e) {
         if (e?.name === 'AbortError') return
-        console.warn('native save picker failed, falling back to direct download', e)
+        console.warn('native save picker failed, falling back to blob download', e)
       }
     }
 
-    triggerNativeDownload(url, filename)
+    // Cross-origin URLs ignore <a download="...">; use a blob URL so the given name sticks.
+    const objectUrl = URL.createObjectURL(blob)
+    try {
+      triggerNativeDownload(objectUrl, filename)
+    } finally {
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000)
+    }
   } catch (e) {
     if (e?.name === 'AbortError') return
     ElMessage.error(e?.message || i18n.global.t('common.downloadFailed'))

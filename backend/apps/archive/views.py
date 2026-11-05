@@ -2,7 +2,9 @@ import logging
 import os
 
 from django.core.files.storage import default_storage
-from django.db.models import Count, OuterRef, Prefetch, Q, Subquery
+from collections import OrderedDict
+
+from django.db.models import Count, Max, OuterRef, Prefetch, Q, Subquery
 from django.utils import timezone
 from rest_framework import viewsets
 from rest_framework.decorators import action
@@ -17,7 +19,9 @@ from apps.archive.serializers import (
     HistoricalQuoteBriefSerializer,
     HistoricalQuoteBulkSerializer,
     HistoricalQuoteDetailSerializer,
+    HistoricalQuoteOrderGroupSerializer,
     HistoricalQuoteUpdateSerializer,
+    quoteOrderTotals,
 )
 from apps.archive.services import enqueuePrimaryQuoteExtract
 from apps.common.oss_storage import isOssStorage, ossConfigured
@@ -293,6 +297,10 @@ class HistoricalQuoteViewSet(viewsets.ModelViewSet):
         if currency:
             qs = qs.filter(currency=currency)
 
+        line_type = (params.get("line_type") or "").strip()
+        if line_type:
+            qs = qs.filter(line_type=line_type)
+
         customer = (params.get("customer") or "").strip()
         if customer.isdigit():
             qs = qs.filter(historical_order__customer_id=int(customer))
@@ -308,7 +316,12 @@ class HistoricalQuoteViewSet(viewsets.ModelViewSet):
 
         q = (params.get("q") or "").strip()
         if q:
-            qs = qs.filter(Q(product_name__icontains=q) | Q(spec_summary__icontains=q))
+            qs = qs.filter(
+                Q(product_name__icontains=q)
+                | Q(spec_summary__icontains=q)
+                | Q(fee_label__icontains=q)
+                | Q(historical_order__order_code__icontains=q)
+            )
 
         return qs
 
@@ -323,11 +336,61 @@ class HistoricalQuoteViewSet(viewsets.ModelViewSet):
 
     def list(self, request, *args, **kwargs):
         queryset = self.filter_queryset(self.get_queryset())
+        view_mode = (request.query_params.get("view") or "flat").strip().lower()
+        if view_mode == "by_order":
+            return self._listByOrder(request, queryset)
+
         page = self.paginate_queryset(queryset)
-        serializer = HistoricalQuoteBriefSerializer(page if page is not None else queryset, many=True)
+        serializer = HistoricalQuoteBriefSerializer(
+            page if page is not None else queryset, many=True
+        )
         if page is not None:
             return self.get_paginated_response(serializer.data)
         return ok(serializer.data, request=request)
+
+    def _listByOrder(self, request, queryset):
+        """Paginate by historical_order; each group contains all matching quote rows."""
+        order_rows = list(
+            queryset.values("historical_order_id")
+            .annotate(latest_quote_id=Max("id"))
+            .order_by("-latest_quote_id")
+        )
+        page = self.paginate_queryset(order_rows)
+        page_rows = page if page is not None else order_rows
+        order_ids = [
+            row["historical_order_id"]
+            for row in page_rows
+            if row.get("historical_order_id") is not None
+        ]
+        quotes = list(
+            queryset.filter(historical_order_id__in=order_ids)
+            .select_related("historical_order", "source_file", "reviewed_by")
+            .order_by("id")
+        )
+        grouped: OrderedDict[int, list] = OrderedDict((oid, []) for oid in order_ids)
+        for quote in quotes:
+            oid = quote.historical_order_id
+            if oid in grouped:
+                grouped[oid].append(quote)
+
+        results = []
+        for oid, rows in grouped.items():
+            order = rows[0].historical_order if rows else None
+            payload = {
+                "historical_order_id": oid,
+                "order_code": (getattr(order, "order_code", None) or "") if order else "",
+                "order_product_name": (
+                    (getattr(order, "product_name", None) or "") if order else ""
+                ),
+                "quote_count": len(rows),
+                "totals": quoteOrderTotals(rows),
+                "quotes": rows,
+            }
+            results.append(HistoricalQuoteOrderGroupSerializer(payload).data)
+
+        if page is not None:
+            return self.get_paginated_response(results)
+        return ok(results, request=request)
 
     def retrieve(self, request, *args, **kwargs):
         return ok(HistoricalQuoteDetailSerializer(self.get_object()).data, request=request)
