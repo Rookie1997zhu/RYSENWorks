@@ -28,6 +28,7 @@ from apps.common.oss_storage import scheduleStorageDeletesAfterCommit
 from apps.common.permissions import (
     IsNotCustomerRole,
     IsProductionOrAdmin,
+    IsPurchaseOrAdmin,
     RequirePermission,
     canDeleteAttachment,
     canRollback,
@@ -74,11 +75,13 @@ from apps.orders.models import (
     OrderProductionReport,
     OrderQualityInspection,
     OrderStageTransition,
+    PurchasePoExtract,
+    PurchaseSamplePriceSheet,
     StageAttachment,
     StageComment,
     StageFolder,
 )
-from apps.orders.services import recordStageTransition
+from apps.orders.services import recordStageTransition, syncOrderStageFromUpload
 from apps.orders.rich_media_urls import (
     extractFirstImageSrc,
     markOssObjectExists,
@@ -104,11 +107,17 @@ from apps.orders.serializers import (
     OrderScheduleSerializer,
     OrderSerializer,
     OrderUpdateSerializer,
+    PurchasePoExtractSerializer,
+    PurchaseSamplePriceSheetSerializer,
     StageAttachmentMoveSerializer,
     StageAttachmentSerializer,
     StageCommentSerializer,
     StageFolderSerializer,
     StageFolderWriteSerializer,
+)
+from apps.orders.purchase_po_extract import (
+    backfillPurchasePoExtractsForOrder,
+    schedulePurchasePoExtract,
 )
 from apps.orders.tasks import enqueue_attachment_pdf_conversion, enqueue_pdf_preview_copy
 
@@ -206,7 +215,7 @@ class OrderViewSet(viewsets.ModelViewSet):
         if self.action == "destroy":
             self.permission_code = "order.delete"
             return [IsAuthenticated(), RequirePermission()]
-        if self.action == "create":
+        if self.action in ("create", "duplicate"):
             self.permission_code = "order.create"
             return [IsAuthenticated(), RequirePermission()]
         if self.action in ("image_content", "rich_media", "rich_file"):
@@ -221,12 +230,21 @@ class OrderViewSet(viewsets.ModelViewSet):
         if self.action not in self.LIGHT_CUSTOMER_ACTIONS:
             qs = qs.prefetch_related("customer__end_customers")
         user = self.request.user
+        scope_user = user
+        try:
+            from apps.bots.services import effectiveOwner, isBotUser
+
+            if isBotUser(user):
+                scope_user = effectiveOwner(user)
+        except Exception:
+            scope_user = user
         if user.is_authenticated:
+            unread_user = scope_user if scope_user is not None else user
             unread_base = (
                 Notification.objects.filter(order_id=OuterRef("pk"))
-                .filter(Q(recipient__isnull=True) | Q(recipient_id=user.id))
-                .exclude(actor_id=user.id)
-                .exclude(reads__user=user)
+                .filter(Q(recipient__isnull=True) | Q(recipient_id=unread_user.id))
+                .exclude(actor_id=unread_user.id)
+                .exclude(reads__user=unread_user)
             )
             unread_subquery = (
                 unread_base.order_by()
@@ -236,11 +254,11 @@ class OrderViewSet(viewsets.ModelViewSet):
             )
             mention_exists = unread_base.filter(
                 event_type=Notification.EventType.MENTION,
-                recipient_id=user.id,
+                recipient_id=unread_user.id,
             )
             reply_exists = unread_base.filter(
                 event_type=Notification.EventType.REPLY,
-                recipient_id=user.id,
+                recipient_id=unread_user.id,
             )
             qs = qs.annotate(
                 _unread_count=Coalesce(
@@ -270,8 +288,12 @@ class OrderViewSet(viewsets.ModelViewSet):
         elif stage in Order.Stage.values:
             qs = qs.filter(current_stage=stage)
 
-        if isCustomerRole(user):
-            qs = qs.filter(customer_id=user.customer_id) if user.customer_id else qs.none()
+        if isCustomerRole(scope_user):
+            qs = (
+                qs.filter(customer_id=scope_user.customer_id)
+                if scope_user.customer_id
+                else qs.none()
+            )
 
         ordering = (self.request.query_params.get("ordering") or "").strip()
         if ordering and self.action == "list":
@@ -318,6 +340,34 @@ class OrderViewSet(viewsets.ModelViewSet):
         return ok(
             OrderSerializer(order, context=self.get_serializer_context()).data,
             message="创建成功",
+            request=request,
+            status=201,
+        )
+
+    @action(detail=True, methods=["post"], url_path="duplicate")
+    def duplicate(self, request, pk=None):
+        """返单复制：手填新建同款字段，复制源单各阶段文件夹与附件。"""
+        source = self.get_object()
+        serializer = OrderCreateSerializer(data=request.data, context=self.get_serializer_context())
+        if not serializer.is_valid():
+            return fail(
+                "VALIDATION_ERROR",
+                "校验失败",
+                errors=serializer.errors,
+                request=request,
+                status=400,
+            )
+        from apps.orders.duplicate import duplicateOrder
+
+        order = duplicateOrder(
+            source=source,
+            user=request.user,
+            validated=serializer.validated_data,
+        )
+        order = self.get_queryset().get(pk=order.pk)
+        return ok(
+            OrderSerializer(order, context=self.get_serializer_context()).data,
+            message="返单复制成功",
             request=request,
             status=201,
         )
@@ -572,6 +622,13 @@ class OrderViewSet(viewsets.ModelViewSet):
         order = self.get_object()
         if order.current_stage == Order.Stage.DONE:
             return fail("ORDER_ALREADY_DONE", "订单已完成", request=request, status=400)
+        if order.current_stage != Order.Stage.SHIPPING:
+            return fail(
+                "ORDER_ADVANCE_ONLY_FROM_SHIPPING",
+                "仅出货阶段可完成订单；中间阶段由上传文件自动更新",
+                request=request,
+                status=400,
+            )
         if not canUploadOrAdvance(request.user, order.current_stage):
             return fail("AUTH_FORBIDDEN", "无权推进当前阶段", request=request, status=403)
         prev_stage = order.current_stage
@@ -593,12 +650,12 @@ class OrderViewSet(viewsets.ModelViewSet):
             stage=prev_stage,
             event_type=Notification.EventType.ADVANCE,
             actor=request.user,
-            summary=f"{request.user.username} 完成了{stage_labels.get(prev_stage, prev_stage)}阶段",
+            summary=f"{request.user.username} 完成了订单",
         )
         order = self.get_queryset().get(pk=order.pk)
         return ok(
             OrderSerializer(order, context=self.get_serializer_context()).data,
-            message="已推进阶段",
+            message="订单已完成",
             request=request,
         )
 
@@ -860,6 +917,8 @@ class StageAttachmentListCreateView(APIView):
                 summary=upload.name,
                 attachment=attachment,
             )
+            locked = Order.objects.select_for_update().get(pk=order.pk)
+            syncOrderStageFromUpload(order=locked, stage=stage, actor=request.user)
             attachment_id = attachment.pk
 
             if needs_conversion:
@@ -894,6 +953,17 @@ class StageAttachmentListCreateView(APIView):
                         )
 
                 transaction.on_commit(_enqueue_preview)
+
+            def _enqueue_purchase_po():
+                try:
+                    schedulePurchasePoExtract(attachment_id)
+                except Exception:
+                    logger.exception(
+                        "Failed to schedule purchase PO extract attachment=%s",
+                        attachment_id,
+                    )
+
+            transaction.on_commit(_enqueue_purchase_po)
 
         attachment = StageAttachment.objects.select_related("uploaded_by", "reviewed_by").get(
             pk=attachment.pk
@@ -1584,3 +1654,98 @@ class ProductionDefectReportTemplateView(APIView):
             content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         )
         return response
+
+
+class PurchasePoExtractListView(APIView):
+    """Read-only purchase PO extract table for purchase role or admin."""
+
+    permission_classes = [IsAuthenticated, IsPurchaseOrAdmin]
+
+    def get(self, request, order_id):
+        order = getOrderForUser(request.user, order_id)
+        qs = (
+            PurchasePoExtract.objects.filter(order=order)
+            .select_related("attachment")
+            .prefetch_related("lines")
+            .order_by("-id")
+        )
+        data = PurchasePoExtractSerializer(qs, many=True).data
+        return ok(data, request=request)
+
+
+class PurchasePoExtractBackfillView(APIView):
+    """Queue extract for existing purchase-stage panel/bom xlsx attachments."""
+
+    permission_classes = [IsAuthenticated, IsPurchaseOrAdmin]
+
+    def post(self, request, order_id):
+        order = getOrderForUser(request.user, order_id)
+        result = backfillPurchasePoExtractsForOrder(order.id)
+        return ok(result, message="已处理补抽请求", request=request)
+
+
+class PurchasePoExtractDeleteView(APIView):
+    """Delete a failed purchase PO extract record (not the source attachment)."""
+
+    permission_classes = [IsAuthenticated, IsPurchaseOrAdmin]
+
+    def delete(self, request, order_id, extract_id):
+        order = getOrderForUser(request.user, order_id)
+        extract = PurchasePoExtract.objects.filter(order=order, pk=extract_id).first()
+        if extract is None:
+            return fail("NOT_FOUND", "提取记录不存在", request=request, status=404)
+        if extract.status != PurchasePoExtract.Status.FAILED:
+            return fail(
+                "PURCHASE_PO_EXTRACT_NOT_DELETABLE",
+                "仅失败的提取记录可删除",
+                request=request,
+                status=400,
+            )
+        extract.delete()
+        return ok({"id": extract_id}, message="已删除失败提取记录", request=request)
+
+
+class PurchaseSamplePriceSheetView(APIView):
+    """Sample-price image HTML for an order (purchase/admin only)."""
+
+    permission_classes = [IsAuthenticated, IsPurchaseOrAdmin]
+
+    def get(self, request, order_id):
+        order = getOrderForUser(request.user, order_id)
+        sheet = PurchaseSamplePriceSheet.objects.filter(order=order).first()
+        if sheet is None:
+            data = {"id": None, "image_html": "", "updated_at": None}
+            return ok(data, request=request)
+        return ok(
+            PurchaseSamplePriceSheetSerializer(
+                sheet, context={"request": request}
+            ).data,
+            request=request,
+        )
+
+    def put(self, request, order_id):
+        order = getOrderForUser(request.user, order_id)
+        sheet = PurchaseSamplePriceSheet.objects.filter(order=order).first()
+        serializer = PurchaseSamplePriceSheetSerializer(
+            instance=sheet,
+            data=request.data,
+            context={"request": request},
+        )
+        if not serializer.is_valid():
+            return fail(
+                "VALIDATION_ERROR",
+                "校验失败",
+                errors=serializer.errors,
+                request=request,
+            )
+        if sheet is None:
+            sheet = serializer.save(order=order)
+        else:
+            sheet = serializer.save()
+        return ok(
+            PurchaseSamplePriceSheetSerializer(
+                sheet, context={"request": request}
+            ).data,
+            message="样品价格已保存",
+            request=request,
+        )

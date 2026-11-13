@@ -1,9 +1,9 @@
 import { defineStore } from 'pinia'
-import { loginApi, meApi } from '@/api'
+import { loginApi, meApi, refreshAccessApi } from '@/api'
 
-const ACCESS_KEY = 'erp_access'
-const REFRESH_KEY = 'erp_refresh'
-const USER_KEY = 'erp_user'
+export const ACCESS_KEY = 'erp_access'
+export const REFRESH_KEY = 'erp_refresh'
+export const USER_KEY = 'erp_user'
 
 const ROLE_STAGES = {
   purchase: ['purchase'],
@@ -20,11 +20,19 @@ function userCan(user, code) {
   return (user.permissions || []).includes(code)
 }
 
+function readStoredUser() {
+  try {
+    return JSON.parse(localStorage.getItem(USER_KEY) || 'null')
+  } catch {
+    return null
+  }
+}
+
 export const useAuthStore = defineStore('auth', {
   state: () => ({
     accessToken: localStorage.getItem(ACCESS_KEY) || '',
     refreshToken: localStorage.getItem(REFRESH_KEY) || '',
-    user: JSON.parse(localStorage.getItem(USER_KEY) || 'null'),
+    user: readStoredUser(),
   }),
   getters: {
     isLoggedIn: (s) => Boolean(s.accessToken),
@@ -66,6 +74,23 @@ export const useAuthStore = defineStore('auth', {
       localStorage.setItem(REFRESH_KEY, this.refreshToken)
       localStorage.setItem(USER_KEY, JSON.stringify(this.user))
     },
+    async refreshSession() {
+      if (!this.refreshToken) {
+        throw new Error('NO_REFRESH_TOKEN')
+      }
+      const res = await refreshAccessApi(this.refreshToken)
+      const access = res.data?.access
+      if (!access) {
+        throw new Error('REFRESH_NO_ACCESS')
+      }
+      this.accessToken = access
+      localStorage.setItem(ACCESS_KEY, this.accessToken)
+      if (res.data.refresh) {
+        this.refreshToken = res.data.refresh
+        localStorage.setItem(REFRESH_KEY, this.refreshToken)
+      }
+      return this.accessToken
+    },
     async fetchMe() {
       const res = await meApi()
       this.user = res.data
@@ -74,6 +99,11 @@ export const useAuthStore = defineStore('auth', {
     setUser(user) {
       this.user = user
       localStorage.setItem(USER_KEY, JSON.stringify(this.user))
+    },
+    hydrateFromStorage() {
+      this.accessToken = localStorage.getItem(ACCESS_KEY) || ''
+      this.refreshToken = localStorage.getItem(REFRESH_KEY) || ''
+      this.user = readStoredUser()
     },
     canViewStageFiles(stage) {
       if (!this.user) return false

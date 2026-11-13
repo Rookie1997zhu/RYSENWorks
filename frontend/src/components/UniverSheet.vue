@@ -1,18 +1,23 @@
 <template>
-  <div
-    ref="hostRef"
-    class="univer-sheet-host"
-    :style="{ height: heightCss }"
-    @paste.capture="onPaste"
-    @dragover.capture="onDragOver"
-    @drop.capture="onDrop"
-  />
+  <div class="univer-sheet-wrap" :style="{ height: heightCss }">
+    <div
+      ref="hostRef"
+      class="univer-sheet-host"
+      @paste.capture="onPaste"
+      @dragover.capture="onDragOver"
+      @drop.capture="onDrop"
+    />
+    <div v-if="!ready" class="univer-sheet-loading" aria-live="polite">
+      {{ t('sheet.loading') }}
+    </div>
+  </div>
 </template>
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
+import { loadUniverModules } from '@/composables/prefetchUniver'
 import {
   columnLocked,
   columnWidth,
@@ -49,6 +54,7 @@ const heightCss = computed(() => (typeof props.height === 'number' ? `${props.he
 
 const UPLOAD_COMMAND = 'erp.command.upload-image'
 const CLEAR_COMMAND = 'erp.command.clear-image'
+const PAINT_CONCURRENCY = 4
 const ROW_MENU_IDS = [
   'sheet.command.insert-row-before',
   'sheet.command.insert-row-after',
@@ -75,6 +81,7 @@ let currentItems = []
 let activeColumns = []
 let paintedImages = new Map()
 let disposed = false
+let paintGeneration = 0
 const ready = shallowRef(false)
 
 const bridge = {
@@ -209,34 +216,67 @@ function clearCell(sheet, row, column) {
   })
 }
 
-async function paintImages(items, columns) {
+async function runPool(tasks, limit) {
+  if (!tasks.length) return
+  let cursor = 0
+  const workerCount = Math.min(limit, tasks.length)
+  await Promise.all(Array.from({ length: workerCount }, async () => {
+    while (cursor < tasks.length) {
+      const index = cursor
+      cursor += 1
+      await tasks[index]()
+    }
+  }))
+}
+
+async function paintImages(items, columns, generation) {
   const sheet = activeWorksheet()
   if (!sheet) return
+  beginApply()
   const nextPainted = new Map()
-  for (let index = 0; index < items.length; index += 1) {
-    const item = items[index]
-    for (let columnIndex = 0; columnIndex < columns.length; columnIndex += 1) {
-      const column = columns[columnIndex]
-      if (column.type !== 'image') continue
-      const key = imageFieldKey(column)
-      const url = item?.[`${key}_url`] || ''
-      const paintKey = `${item._sheetToken}:${column.key}`
-      if (!url) {
-        if (paintedImages.get(paintKey)) clearCell(sheet, index + 1, columnIndex + 1)
-        continue
-      }
-      nextPainted.set(paintKey, url)
-      if (paintedImages.get(paintKey) === url) continue
-      const range = sheet.getRange(index + 1, columnIndex + 1)
-      range.activate?.()
-      try {
-        await range.insertCellImageAsync(url)
-      } catch (error) {
-        console.error('[univer] cell image failed', error)
+  const tasks = []
+  try {
+    for (let index = 0; index < items.length; index += 1) {
+      if (disposed || generation !== paintGeneration) return
+      const item = items[index]
+      for (let columnIndex = 0; columnIndex < columns.length; columnIndex += 1) {
+        const column = columns[columnIndex]
+        if (column.type !== 'image') continue
+        const key = imageFieldKey(column)
+        const url = item?.[`${key}_url`] || ''
+        const paintKey = `${item._sheetToken}:${column.key}`
+        if (!url) {
+          if (paintedImages.get(paintKey)) clearCell(sheet, index + 1, columnIndex + 1)
+          continue
+        }
+        nextPainted.set(paintKey, url)
+        if (paintedImages.get(paintKey) === url) continue
+        const row = index + 1
+        const col = columnIndex + 1
+        tasks.push(async () => {
+          if (disposed || generation !== paintGeneration) return
+          try {
+            await sheet.getRange(row, col).insertCellImageAsync(url)
+          } catch (error) {
+            console.error('[univer] cell image failed', error)
+          }
+        })
       }
     }
+    await runPool(tasks, PAINT_CONCURRENCY)
+    if (disposed || generation !== paintGeneration) return
+    paintedImages = nextPainted
+  } finally {
+    if (generation === paintGeneration) endApply()
   }
-  paintedImages = nextPainted
+}
+
+function schedulePaint(items, columns) {
+  paintGeneration += 1
+  const generation = paintGeneration
+  return paintImages(items, columns, generation).catch((error) => {
+    console.error('[univer] paintImages failed', error)
+  })
 }
 
 function publish(items) {
@@ -291,6 +331,8 @@ async function mountWorkbook(items) {
   activeColumns = columns.slice()
   const prepared = cloneItems(items)
   prepared.forEach((item) => props.recalcRow(item))
+  paintGeneration += 1
+  const generation = paintGeneration
   if (workbook) {
     univerAPI.disposeUnit(workbook.getId())
     workbook = null
@@ -300,11 +342,11 @@ async function mountWorkbook(items) {
   worksheet = workbook.getActiveSheet()
   worksheet.hideColumns?.(0, 1)
   currentItems = prepared
-  try {
-    await paintImages(prepared, columns)
-  } finally {
-    endApply()
-  }
+  endApply()
+  // 网格先可交互；插图后台进行，旧 generation 任务自动作废
+  paintImages(prepared, columns, generation).catch((error) => {
+    console.error('[univer] paintImages failed', error)
+  })
 }
 
 function flush() {
@@ -374,12 +416,7 @@ async function uploadFileAt(rowIndex, columnIndex, file) {
     live[`${key}_url`] = item[`${key}_url`]
   }
   paintedImages.delete(`${token}:${column.key}`)
-  beginApply()
-  try {
-    await paintImages(currentItems, sheetColumns())
-  } finally {
-    endApply()
-  }
+  await schedulePaint(currentItems, sheetColumns())
   publish(currentItems)
 }
 
@@ -567,28 +604,31 @@ function bindEvents() {
 async function boot() {
   const host = hostRef.value
   if (!host) return
-  const [
-    { createUniver, LocaleType, mergeLocales, CommandType: commandType, ICommandService: commandToken, CanceledError: canceled },
-    { UniverSheetsCorePreset, IMenuManagerService: menuToken, MenuItemType: menuType, ContextMenuGroup: menuGroup, ContextMenuPosition: menuPosition },
-    { UniverSheetsDrawingPreset },
-    coreZh,
-    coreKo,
-    drawingZh,
-    drawingKo,
-  ] = await Promise.all([
-    import('@univerjs/presets'),
-    import('@univerjs/preset-sheets-core'),
-    import('@univerjs/preset-sheets-drawing'),
-    import('@univerjs/preset-sheets-core/locales/zh-CN'),
-    import('@univerjs/preset-sheets-core/locales/ko-KR'),
-    import('@univerjs/preset-sheets-drawing/locales/zh-CN'),
-    import('@univerjs/preset-sheets-drawing/locales/ko-KR'),
-  ])
-  await Promise.all([
-    import('@univerjs/preset-sheets-core/lib/index.css'),
-    import('@univerjs/preset-sheets-drawing/lib/index.css'),
-  ])
+  const {
+    presets,
+    sheetsCore,
+    sheetsDrawing,
+    coreLocale,
+    drawingLocale,
+    isKo,
+  } = await loadUniverModules(locale.value)
   if (disposed || !hostRef.value) return
+  const {
+    createUniver,
+    LocaleType,
+    mergeLocales,
+    CommandType: commandType,
+    ICommandService: commandToken,
+    CanceledError: canceled,
+  } = presets
+  const {
+    UniverSheetsCorePreset,
+    IMenuManagerService: menuToken,
+    MenuItemType: menuType,
+    ContextMenuGroup: menuGroup,
+    ContextMenuPosition: menuPosition,
+  } = sheetsCore
+  const { UniverSheetsDrawingPreset } = sheetsDrawing
   CommandType = commandType
   ICommandService = commandToken
   CanceledError = canceled
@@ -598,12 +638,14 @@ async function boot() {
   ContextMenuPosition = menuPosition
   const extraZh = { erpSheet: { uploadImage: '上传图片', clearImage: '清除图片' } }
   const extraKo = { erpSheet: { uploadImage: '사진 업로드', clearImage: '사진 지우기' } }
-  const lang = String(locale.value || '').toLowerCase().startsWith('ko') ? LocaleType.KO_KR : LocaleType.ZH_CN
+  const lang = isKo ? LocaleType.KO_KR : LocaleType.ZH_CN
+  const localePack = isKo
+    ? mergeLocales(coreLocale.default, drawingLocale.default, extraKo)
+    : mergeLocales(coreLocale.default, drawingLocale.default, extraZh)
   const created = createUniver({
     locale: lang,
     locales: {
-      [LocaleType.ZH_CN]: mergeLocales(coreZh.default, drawingZh.default, extraZh),
-      [LocaleType.KO_KR]: mergeLocales(coreKo.default, drawingKo.default, extraKo),
+      [lang]: localePack,
     },
     presets: [
       UniverSheetsCorePreset({
@@ -663,6 +705,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   disposed = true
+  paintGeneration += 1
   window.clearTimeout(syncTimer)
   try {
     univer?.dispose?.()
@@ -679,12 +722,31 @@ defineExpose({ reload, appendRows, flush })
 </script>
 
 <style scoped>
+.univer-sheet-wrap {
+  position: relative;
+  width: 100%;
+  min-height: 240px;
+}
 .univer-sheet-host {
   width: 100%;
+  height: 100%;
   min-height: 240px;
   border: 1px solid var(--el-border-color, #dcdfe6);
   border-radius: 8px;
   overflow: hidden;
   background: #fff;
+}
+.univer-sheet-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.82);
+  color: var(--el-text-color-secondary, #909399);
+  font-size: 14px;
+  pointer-events: none;
+  z-index: 2;
 }
 </style>

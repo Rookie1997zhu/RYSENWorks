@@ -79,7 +79,7 @@
                 {{ t('dashboard.openApprovals') }}
               </el-button>
               <el-button
-                v-if="isArrivalsFilter"
+                v-if="isArrivalsOpenFilter || isArrivalsChangedFilter"
                 link
                 type="primary"
                 @click="router.push({ name: 'arrivals', query: { view: 'orders' } })"
@@ -156,7 +156,7 @@
             />
           </template>
 
-          <template v-else-if="isArrivalsFilter">
+          <template v-else-if="isArrivalsOpenFilter || isArrivalsChangedFilter">
             <el-table
               :data="arrivalRows"
               v-loading="arrivalLoading"
@@ -177,11 +177,22 @@
               <el-table-column :label="t('dashboard.arrivalPending')" min-width="90">
                 <template #default="{ row }">{{ row.pending || 0 }}</template>
               </el-table-column>
+              <el-table-column
+                v-if="isArrivalsChangedFilter"
+                :label="t('dashboard.arrivalChangedCount')"
+                min-width="90"
+              >
+                <template #default="{ row }">{{ row.changed || 0 }}</template>
+              </el-table-column>
             </el-table>
             <EmptyState
               v-if="!arrivalLoading && !arrivalRows.length"
               class="empty-hint"
-              :text="t('dashboard.arrivalsOpenEmpty')"
+              :text="
+                isArrivalsChangedFilter
+                  ? t('dashboard.arrivalsChangedEmpty')
+                  : t('dashboard.arrivalsOpenEmpty')
+              "
             />
           </template>
 
@@ -466,6 +477,7 @@ import {
 } from '@/api'
 import EmptyState from '@/components/EmptyState.vue'
 import { refreshApprovalTodo, useApprovalTodo } from '@/composables/useApprovalTodo'
+import { refreshArrivalUnread, useArrivalUnread } from '@/composables/useArrivalUnread'
 import { useAuthStore } from '@/stores/auth'
 import { ATTENTION_AHEAD_DAYS, formatAttentionOffset } from '@/utils/attention'
 
@@ -482,6 +494,7 @@ const MUST_SEE_MODE_KEY = 'dashboard.mustSeeMode'
 const SPECIAL_FILTERS = new Set([
   'approvals_todo',
   'arrivals_open',
+  'arrivals_changed',
   'attachments_pending',
   'notifications_unread',
   'notifications_mention',
@@ -492,6 +505,7 @@ const { t } = useI18n()
 const router = useRouter()
 const auth = useAuthStore()
 const { todoCount } = useApprovalTodo()
+const { unreadCount: arrivalUnread } = useArrivalUnread()
 
 const APPROVAL_DEFAULT_TITLES = {
   leave: '休假申请书',
@@ -613,7 +627,8 @@ const otherPagination = reactive({
 let otherRequestId = 0
 let otherObserver = null
 const isApprovalsFilter = computed(() => activeFilter.value === 'approvals_todo')
-const isArrivalsFilter = computed(() => activeFilter.value === 'arrivals_open')
+const isArrivalsOpenFilter = computed(() => activeFilter.value === 'arrivals_open')
+const isArrivalsChangedFilter = computed(() => activeFilter.value === 'arrivals_changed')
 const isAttachmentsFilter = computed(() => activeFilter.value === 'attachments_pending')
 const isNotificationsFilter = computed(() => activeFilter.value === 'notifications_unread')
 const isMentionsFilter = computed(() => activeFilter.value === 'notifications_mention')
@@ -633,7 +648,8 @@ const payload = reactive({
 
 const todoSectionTitle = computed(() => {
   if (isApprovalsFilter.value) return t('dashboard.approvalsTodoSection')
-  if (isArrivalsFilter.value) return t('dashboard.arrivalsOpenSection')
+  if (isArrivalsOpenFilter.value) return t('dashboard.arrivalsOpenSection')
+  if (isArrivalsChangedFilter.value) return t('dashboard.arrivalsChangedSection')
   if (isAttachmentsFilter.value) return t('dashboard.attachmentsPendingSection')
   if (isMentionsFilter.value) return t('dashboard.mentionsSection')
   if (isNotificationsFilter.value) return t('dashboard.unreadSection')
@@ -642,7 +658,7 @@ const todoSectionTitle = computed(() => {
 
 const todoSectionCount = computed(() => {
   if (isApprovalsFilter.value) return approvalRows.value.length
-  if (isArrivalsFilter.value) return arrivalRows.value.length
+  if (isArrivalsOpenFilter.value || isArrivalsChangedFilter.value) return arrivalRows.value.length
   if (isAttachmentsFilter.value) return attachmentRows.value.length
   if (isNotificationsFilter.value || isMentionsFilter.value) return notificationRows.value.length
   return filteredTodos.value.length
@@ -732,6 +748,12 @@ const metricCards = computed(() => {
       label: t('dashboard.metricArrivalsOpen'),
       tone: 'tone-warn',
     })
+    cards.push({
+      key: 'arrivals_changed',
+      value: arrivalUnread.value || 0,
+      label: t('dashboard.metricArrivalsChanged'),
+      tone: 'tone-warn',
+    })
   }
   if (auth.canReviewAttachment) {
     cards.push({
@@ -790,7 +812,7 @@ const metricCards = computed(() => {
 
 function setFilter(key) {
   if (!auth.isAdmin && key === 'approvals_todo') return
-  if (auth.isCustomer && key === 'arrivals_open') return
+  if (auth.isCustomer && (key === 'arrivals_open' || key === 'arrivals_changed')) return
   if (!auth.canReviewAttachment && key === 'attachments_pending') return
   const next = activeFilter.value === key ? 'all' : key
   activeFilter.value = next
@@ -799,6 +821,7 @@ function setFilter(key) {
   }
   if (next === 'approvals_todo') loadApprovalsTodo()
   if (next === 'arrivals_open') loadArrivalsOpen({ withList: true })
+  if (next === 'arrivals_changed') loadArrivalsChanged({ withList: true })
   if (next === 'attachments_pending') loadAttachmentsPending({ withList: true })
   if (next === 'notifications_unread') loadNotificationsUnread({ withList: true })
   if (next === 'notifications_mention') loadNotificationsMention({ withList: true })
@@ -868,6 +891,25 @@ async function loadArrivalsOpen({ withList = false } = {}) {
   } catch (e) {
     arrivalOpenCount.value = 0
     if (withList || activeFilter.value === 'arrivals_open') arrivalRows.value = []
+    ElMessage.error(e?.message || t('common.loadFailed'))
+  } finally {
+    arrivalLoading.value = false
+  }
+}
+
+async function loadArrivalsChanged({ withList = false } = {}) {
+  if (auth.isCustomer) return
+  if (!(withList || activeFilter.value === 'arrivals_changed')) return
+  arrivalLoading.value = true
+  try {
+    const res = await arrivalOrdersApi({
+      changed: '1',
+      page: 1,
+      page_size: 20,
+    })
+    arrivalRows.value = res.data?.items || []
+  } catch (e) {
+    arrivalRows.value = []
     ElMessage.error(e?.message || t('common.loadFailed'))
   } finally {
     arrivalLoading.value = false
@@ -1162,7 +1204,11 @@ function refreshAll() {
     loadUnreadCount(),
   ]
   if (!auth.isCustomer) {
+    tasks.push(refreshArrivalUnread())
     tasks.push(loadArrivalsOpen({ withList: activeFilter.value === 'arrivals_open' }))
+    if (activeFilter.value === 'arrivals_changed') {
+      tasks.push(loadArrivalsChanged({ withList: true }))
+    }
   }
   if (auth.canReviewAttachment) {
     tasks.push(loadAttachmentsPending({ withList: activeFilter.value === 'attachments_pending' }))
@@ -1246,7 +1292,7 @@ onBeforeUnmount(() => {
 }
 .metric-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
   gap: 12px;
   margin-bottom: 16px;
 }
@@ -1254,7 +1300,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--erp-border, #e5e7eb);
   border-radius: var(--erp-radius-lg, 12px);
   background: #fff;
-  padding: 14px 12px;
+  padding: 12px 10px;
   text-align: left;
   cursor: pointer;
   transition: box-shadow 0.15s ease, transform 0.15s ease, outline-color 0.15s ease;
@@ -1562,12 +1608,12 @@ onBeforeUnmount(() => {
     position: static;
   }
   .metric-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
   }
 }
 @media (max-width: 560px) {
   .metric-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
   }
 }
 </style>

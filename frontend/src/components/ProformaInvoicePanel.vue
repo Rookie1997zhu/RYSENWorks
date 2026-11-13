@@ -806,6 +806,7 @@ async function createBlank() {
       issue_date: issueDate,
       status: 'draft',
       items: [],
+      prefill_from_ordersheet: true,
     }
     const c = customers.value.find((x) => x.id === customerId)
     if (c) {
@@ -816,6 +817,9 @@ async function createBlank() {
     }
     const res = await proformaCreateApi(props.orderId, payload)
     ElMessage.success(t('proforma.created'))
+    if ((res.data?.items || []).length) {
+      ElMessage.info(t('proforma.prefilledFromOrdersheet'))
+    }
     applyProforma(res.data)
     await loadList()
     emit('changed')

@@ -286,6 +286,18 @@ class ShipmentSerializer(serializers.ModelSerializer):
         shipment = Shipment(order=order, created_by=user, **validated_data)
         self._applyConsigneeDefaults(shipment, validated_data)
         shipment.save()
+        if self.context.get("prefill_from_ordersheet"):
+            from apps.logistics.models import ShipmentItem
+            from apps.ordersheets.prefill import (
+                latestOrdersheetFor,
+                shipmentItemsFromOrdersheet,
+            )
+
+            source = latestOrdersheetFor(order)
+            if source is not None:
+                for payload in shipmentItemsFromOrdersheet(source, shipment):
+                    ShipmentItem.objects.create(shipment=shipment, **payload)
+                return shipment
         if items:
             self._syncItems(shipment, items)
         return shipment

@@ -35,12 +35,12 @@
               {{ t('order.closeDetail') }}
             </el-button>
             <el-button
-              v-if="order.current_stage !== 'done' && auth.canUploadOrAdvance(order.current_stage)"
+              v-if="order.current_stage === 'shipping' && auth.canUploadOrAdvance('shipping')"
               type="primary"
               @click="advance"
               :loading="advancing"
             >
-              {{ t('order.advance') }}
+              {{ t('order.completeOrder') }}
             </el-button>
           </div>
           <p v-if="order.created_at" class="meta-creator muted">
@@ -301,7 +301,7 @@
         :stage="activeStage"
         :can-review="auth.canReviewAttachment && needsReview"
         :can-view-files="auth.canViewStageFiles(activeStage)"
-        @changed="emit('changed')"
+        @changed="onWorkbenchChanged"
       />
       <p v-else class="muted">{{ t('order.doneHint') }}</p>
     </div>
@@ -681,9 +681,19 @@ async function load() {
   }
 }
 
+async function onWorkbenchChanged(payload) {
+  try {
+    const res = await orderDetailApi(props.orderId)
+    order.value = res.data
+    emit('changed', { order: order.value, refreshList: true, ...(payload || {}) })
+  } catch {
+    emit('changed', payload)
+  }
+}
+
 async function advance() {
   try {
-    await ElMessageBox.confirm(t('order.advanceConfirm'), t('order.advance'))
+    await ElMessageBox.confirm(t('order.completeOrderConfirm'), t('order.completeOrder'))
   } catch {
     return
   }
@@ -691,13 +701,13 @@ async function advance() {
   try {
     const res = await orderAdvanceApi(order.value.id)
     order.value = res.data
-    if (order.value.current_stage !== 'done') {
-      activeStage.value = order.value.current_stage
+    if (order.value.current_stage === 'done') {
+      activeStage.value = 'shipping'
     }
-    ElMessage.success(t('order.advanceSuccess'))
+    ElMessage.success(t('order.completeOrderSuccess'))
     emit('changed', { order: order.value, refreshList: true })
   } catch (e) {
-    ElMessage.error(e?.message || t('order.advanceFailed'))
+    ElMessage.error(e?.message || t('order.completeOrderFailed'))
   } finally {
     advancing.value = false
   }

@@ -394,6 +394,16 @@ class ProformaInvoiceSerializer(serializers.ModelSerializer):
         )
         if items:
             self._syncItems(proforma, items)
+        elif self.context.get("prefill_from_ordersheet"):
+            from apps.ordersheets.prefill import (
+                latestOrdersheetFor,
+                proformaItemsFromOrdersheet,
+            )
+
+            source = latestOrdersheetFor(order)
+            if source is not None:
+                for payload in proformaItemsFromOrdersheet(source, proforma):
+                    ProformaInvoiceItem.objects.create(proforma=proforma, **payload)
         return proforma
 
     @transaction.atomic

@@ -1,0 +1,111 @@
+"""Apply parsed Ordersheet import onto an existing Ordersheet and enqueue regenerate."""
+from __future__ import annotations
+
+import logging
+from io import BytesIO
+
+from django.core.files.base import ContentFile
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import transaction
+
+from apps.boms.serializers import compressUploadedImage
+from apps.ordersheets.document_builder import FIRST_DATA_ROW
+from apps.ordersheets.import_parser import parseOrdersheetWorkbook
+from apps.ordersheets.models import Ordersheet, OrdersheetImage, OrdersheetItem
+from apps.ordersheets.tasks import enqueue_ordersheet_document_generation
+
+logger = logging.getLogger(__name__)
+
+
+def _saveImage(ordersheet: Ordersheet, raw: bytes, index: int) -> OrdersheetImage | None:
+    if not raw:
+        return None
+    uploaded = SimpleUploadedFile(
+        f"import_{index}.png",
+        raw,
+        content_type="image/png",
+    )
+    try:
+        data, _ctype, width, height, ext = compressUploadedImage(uploaded)
+    except Exception:
+        try:
+            from PIL import Image
+
+            img = Image.open(BytesIO(raw))
+            width, height = img.size
+            ext = ".png" if (img.format or "").upper() == "PNG" else ".jpg"
+            data = raw
+        except Exception:
+            logger.warning("ordersheet import: image compress failed", exc_info=True)
+            return None
+    name = f"ordersheet_{ordersheet.id}_import_{index}{ext}"
+    image = OrdersheetImage(ordersheet=ordersheet, width=width or 0, height=height or 0)
+    image.file.save(name, ContentFile(data), save=False)
+    image.save()
+    return image
+
+
+@transaction.atomic
+def applyOrdersheetImport(*, ordersheet: Ordersheet, file_bytes: bytes, actor) -> dict:
+    """
+    Replace header + items from workbook bytes, then queue document generation.
+    Returns {"ordersheet": Ordersheet, "warnings": list[str]}.
+    """
+    parsed = parseOrdersheetWorkbook(file_bytes)
+    header = parsed["header"]
+    items = parsed["items"]
+    warnings = list(parsed.get("warnings") or [])
+
+    ordersheet.customer_display = header.get("customer_display") or ""
+    ordersheet.order_date = header.get("order_date")
+    ordersheet.export_date = header.get("export_date")
+    ordersheet.note = header.get("note") or ""
+    ordersheet.design_issue = header.get("design_issue") or ""
+    ordersheet.generation_status = Ordersheet.GenerationStatus.PENDING
+    ordersheet.generation_error = ""
+    ordersheet.save(
+        update_fields=[
+            "customer_display",
+            "order_date",
+            "export_date",
+            "note",
+            "design_issue",
+            "generation_status",
+            "generation_error",
+            "updated_at",
+        ]
+    )
+
+    ordersheet.items.all().delete()
+    ordersheet.images.all().delete()
+
+    for idx, row in enumerate(items, start=1):
+        image = None
+        raw = row.get("image_bytes")
+        if raw:
+            image = _saveImage(ordersheet, raw, idx)
+            if image is None:
+                warnings.append(f"第 {FIRST_DATA_ROW + idx - 1} 行图片保存失败")
+        OrdersheetItem.objects.create(
+            ordersheet=ordersheet,
+            line_no=row.get("line_no") or idx,
+            description=row.get("description") or "",
+            model_no=row.get("model_no") or "",
+            quantity=row.get("quantity"),
+            spare_quantity=row.get("spare_quantity"),
+            note_link=row.get("note_link") or "",
+            image=image,
+        )
+
+    actor_id = getattr(actor, "id", None)
+    transaction.on_commit(
+        lambda: enqueue_ordersheet_document_generation(ordersheet.id, actor_id)
+    )
+
+    refreshed = (
+        Ordersheet.objects.filter(pk=ordersheet.pk)
+        .prefetch_related("items", "items__image")
+        .select_related("order")
+        .first()
+    )
+    return {"ordersheet": refreshed, "warnings": warnings}

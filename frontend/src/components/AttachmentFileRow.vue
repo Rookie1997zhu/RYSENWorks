@@ -8,7 +8,11 @@
         fit="cover"
         class="thumb-sm"
       />
-      <span class="file-name" :title="filename">{{ filename }}</span>
+      <FileKindBadge v-else :kind="fileKind" />
+      <span class="file-name" :title="filename">
+        <span class="file-stem">{{ fileParts.stem }}</span>
+        <span v-if="fileParts.ext" class="file-ext">{{ fileParts.ext }}</span>
+      </span>
       <el-tag v-if="conversionTag" size="small" :type="conversionTag.type">{{ conversionTag.label }}</el-tag>
       <el-tag v-if="reviewStatus" size="small" :type="statusType(reviewStatus)">{{ statusLabel }}</el-tag>
       <span v-if="metaText" class="muted meta-inline">{{ metaText }}</span>
@@ -71,9 +75,12 @@ import {
   buildDocumentPreviewHtml,
   canPreviewFile,
   fetchFileBuffer,
+  getFileKind,
   isPdfFile,
+  splitFileName,
 } from '@/utils/filePreview'
 import { downloadFile } from '@/utils/fileDownload'
+import FileKindBadge from '@/components/FileKindBadge.vue'
 
 const PdfViewer = defineAsyncComponent(() => import('@/components/PdfViewer.vue'))
 
@@ -100,6 +107,8 @@ const previewSlow = ref(false)
 const useIframeFallback = ref(false)
 let previewSlowTimer = null
 
+const fileKind = computed(() => getFileKind(props.filename, props.isImage))
+const fileParts = computed(() => splitFileName(props.filename))
 const isPdf = computed(() => isPdfFile(props.filename))
 const pdfPreviewUrl = computed(() => {
   if (props.previewPdfUrl) return props.previewPdfUrl
@@ -242,12 +251,25 @@ async function onDownload() {
   margin-left: auto;
 }
 .file-name {
-  max-width: min(420px, 100%);
+  display: inline-flex;
+  align-items: baseline;
+  min-width: 0;
+  max-width: 100%;
+  flex: 1 1 auto;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--erp-ink);
+}
+.file-stem {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 14px;
-  color: var(--erp-ink);
+}
+.file-ext {
+  flex-shrink: 0;
+  color: var(--erp-muted, #6b7280);
+  font-weight: 600;
 }
 .thumb-sm {
   width: 40px;

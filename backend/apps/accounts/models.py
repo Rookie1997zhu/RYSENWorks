@@ -10,6 +10,7 @@ class User(AbstractUser):
         WAREHOUSE = "warehouse", "仓库"
         PRODUCTION = "production", "生产"
         CUSTOMER = "customer", "客户"
+        BOT = "bot", "Bot"
 
     role = models.CharField(max_length=20, choices=Role.choices, default=Role.PURCHASE)
     # 入职日期：年假额度按自然年度从此推算；老账号为空时额度为 0。

@@ -307,6 +307,8 @@ class ArrivalOrderSummaryView(APIView):
             grouped = filterOrderBucket(grouped, bucket)
         else:
             grouped = filterOrderStatus(grouped, params["status"])
+        if params.get("changed") == "1":
+            grouped = grouped.filter(changed__gt=0)
         ordering = (params["ordering"] or "").strip()
         if ordering in ("customer_order_no", "-customer_order_no"):
             grouped = grouped.order_by(ordering)
@@ -325,7 +327,7 @@ class ArrivalOrderSummaryView(APIView):
                 "complete": row["complete"],
                 "partial": row["partial"],
                 "pending": row["pending"],
-                "changed": row["changed"],
+                "changed": row.get("changed", 0),
                 "latest_plan_date": row["latest_plan_date"].isoformat() if row["latest_plan_date"] else None,
                 "order_id": row["order_id"],
             }

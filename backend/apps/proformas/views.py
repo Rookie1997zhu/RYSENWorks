@@ -35,8 +35,19 @@ class OrderProformaListCreateView(APIView):
 
     def post(self, request, order_id):
         order = getOrderForUser(request.user, order_id)
+        data = request.data.copy()
+        prefill = str(data.pop("prefill_from_ordersheet", "")).lower() in (
+            "1",
+            "true",
+            "yes",
+        )
         ser = ProformaInvoiceSerializer(
-            data=request.data, context={"order": order, "request": request}
+            data=data,
+            context={
+                "order": order,
+                "request": request,
+                "prefill_from_ordersheet": prefill,
+            },
         )
         if not ser.is_valid():
             return fail(

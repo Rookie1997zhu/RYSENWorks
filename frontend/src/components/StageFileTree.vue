@@ -50,7 +50,14 @@
         {{ t('order.dropHint') }}
         <span class="upload-target">· {{ t('order.uploadTo') }}：{{ currentFolderLabel }}</span>
       </p>
-      <el-upload :show-file-list="false" :http-request="uploadPanelFile" accept="*/*" :disabled="fileUploading || folderUploading">
+      <el-upload
+        multiple
+        :drag="false"
+        :show-file-list="false"
+        :http-request="uploadPanelFile"
+        accept="*/*"
+        :disabled="fileUploading || folderUploading"
+      >
         <el-button :loading="fileUploading" :disabled="fileUploading || folderUploading">{{ t('order.uploadFile') }}</el-button>
       </el-upload>
       <el-button :disabled="fileUploading || folderUploading" :loading="folderUploading" @click="triggerFolderInput">
@@ -70,6 +77,7 @@
       <div class="upload-progress-head">
         <span class="upload-progress-label">{{ uploadStatusText }}</span>
         <span class="upload-progress-percent">{{ uploadProgress }}%</span>
+        <el-button size="small" @click="cancelUpload">{{ t('common.cancel') }}</el-button>
       </div>
       <el-progress :percentage="uploadProgress" :stroke-width="10" :show-text="false" />
     </div>
@@ -168,7 +176,9 @@
             </template>
           </AttachmentFileRow>
         </div>
-        <span class="col-type muted">{{ t('order.typeFile') }}</span>
+        <span class="col-type">
+          <FileKindBadge v-bind="fileKindProps(f)" show-label />
+        </span>
         <span class="col-time muted">{{ formatTime(f.created_at) }}</span>
         <div class="col-actions" />
       </div>
@@ -221,6 +231,7 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import axios from 'axios'
 import {
   stageAttachmentDeleteApi,
   stageAttachmentMoveApi,
@@ -236,7 +247,9 @@ import {
 import { useAuthStore } from '@/stores/auth'
 import AttachmentFileRow from '@/components/AttachmentFileRow.vue'
 import EmptyState from '@/components/EmptyState.vue'
+import FileKindBadge from '@/components/FileKindBadge.vue'
 import { downloadFile } from '@/utils/fileDownload'
+import { getFileKind } from '@/utils/filePreview'
 import { collectDropFileEntries, segmentsFromRelativePath } from '@/utils/folderUpload'
 import { formatDateTime } from '@/utils/formatDateTime'
 import { registerPoll, unregisterPoll } from '@/utils/pollScheduler'
@@ -281,6 +294,12 @@ const uploadProgress = ref(0)
 const uploadFileName = ref('')
 const folderUploadCurrent = ref(0)
 const folderUploadTotal = ref(0)
+const fileUploadCurrent = ref(0)
+const fileUploadTotal = ref(0)
+let pendingUploadFiles = []
+let pendingUploadFlushTimer = null
+let uploadAbortController = null
+let uploadCancelRequested = false
 const currentFolderDownloading = ref(false)
 const folderDownloadingId = ref(null)
 const folderDownloadState = ref({})
@@ -419,6 +438,13 @@ const uploadStatusText = computed(() => {
     })
   }
   if (fileUploading.value) {
+    if (fileUploadTotal.value > 1) {
+      return t('order.uploadingFileItem', {
+        current: fileUploadCurrent.value,
+        total: fileUploadTotal.value,
+        name: uploadFileName.value || '…',
+      })
+    }
     return t('order.uploadingFileNamed', { name: uploadFileName.value || '…' })
   }
   return ''
@@ -436,6 +462,11 @@ function updateUploadProgressFromEvent(completedCount, totalCount, event) {
 
 function formatTime(value) {
   return formatDateTime(value, locale.value)
+}
+
+function fileKindProps(file) {
+  const kind = getFileKind(file?.original_name, !!file?.is_image)
+  return { kind, label: t(`order.fileKinds.${kind}`) }
 }
 
 function metaOf(f) {
@@ -579,28 +610,75 @@ async function onFolderInputChange(event) {
   )
 }
 
+function isUploadCanceledError(error) {
+  return (
+    uploadCancelRequested
+    || axios.isCancel(error)
+    || error?.code === 'ERR_CANCELED'
+    || error?.name === 'CanceledError'
+    || error?.name === 'AbortError'
+  )
+}
+
+function beginUploadAbort() {
+  uploadCancelRequested = false
+  uploadAbortController?.abort()
+  uploadAbortController = new AbortController()
+  return uploadAbortController.signal
+}
+
+function endUploadAbort() {
+  uploadAbortController = null
+  uploadCancelRequested = false
+}
+
+function cancelUpload() {
+  if (!fileUploading.value && !folderUploading.value) return
+  uploadCancelRequested = true
+  uploadAbortController?.abort()
+}
+
+function notifyUploadCanceled(uploaded) {
+  if (uploaded > 0) {
+    ElMessage.info(t('order.uploadCancelledWithCount', { n: uploaded }))
+  } else {
+    ElMessage.info(t('order.uploadCancelled'))
+  }
+}
+
 async function uploadFilesWithPaths(entries) {
   if (!entries.length) return
   if (!canUpload.value) {
     warnNoUploadPermission()
     return
   }
+  if (fileUploading.value || folderUploading.value) return
   const queue = entries
+  const signal = beginUploadAbort()
   folderUploading.value = true
   uploadProgress.value = 0
   folderUploadTotal.value = queue.length
   folderUploadCurrent.value = 0
   uploadFileName.value = queue[0].file.name
   let uploaded = 0
+  let canceled = false
   try {
     const cache = new Map()
     for (let index = 0; index < queue.length; index += 1) {
+      if (uploadCancelRequested || signal.aborted) {
+        canceled = true
+        break
+      }
       const entry = queue[index]
       const file = entry.file
       folderUploadCurrent.value = index + 1
       uploadFileName.value = file.name
       const { segments } = segmentsFromRelativePath(entry.relativePath)
       const folderId = await ensureFolderPath(segments, currentFolderId.value, cache)
+      if (uploadCancelRequested || signal.aborted) {
+        canceled = true
+        break
+      }
       await stageUploadApi(
         props.orderId,
         props.stage,
@@ -608,12 +686,15 @@ async function uploadFilesWithPaths(entries) {
         'panel',
         folderId,
         (event) => updateUploadProgressFromEvent(index, queue.length, event),
+        signal,
       )
       uploaded += 1
       uploadProgress.value = Math.min(100, Math.round((uploaded / queue.length) * 100))
     }
     await load()
-    if (uploaded > 0) {
+    if (canceled || uploadCancelRequested) {
+      notifyUploadCanceled(uploaded)
+    } else if (uploaded > 0) {
       ElMessage.success(t('order.uploadFolderSuccess'))
     }
   } catch (e) {
@@ -622,13 +703,18 @@ async function uploadFilesWithPaths(entries) {
     } catch {
       /* ignore */
     }
-    ElMessage.error(e?.message || t('common.error'))
+    if (isUploadCanceledError(e)) {
+      notifyUploadCanceled(uploaded)
+    } else {
+      ElMessage.error(e?.message || t('common.error'))
+    }
   } finally {
     folderUploading.value = false
     uploadProgress.value = 0
     uploadFileName.value = ''
     folderUploadCurrent.value = 0
     folderUploadTotal.value = 0
+    endUploadAbort()
   }
 }
 
@@ -706,38 +792,83 @@ async function removeFolder(folder) {
   }
 }
 
-async function doUpload(file) {
+async function uploadFilesBatch(files) {
+  const queue = (files || []).filter(Boolean)
+  if (!queue.length) return
+  if (!canUpload.value) {
+    warnNoUploadPermission()
+    return
+  }
   if (fileUploading.value || folderUploading.value) return
+  const signal = beginUploadAbort()
   fileUploading.value = true
   uploadProgress.value = 0
-  uploadFileName.value = file.name
+  fileUploadTotal.value = queue.length
+  fileUploadCurrent.value = 0
+  uploadFileName.value = queue[0].name
+  let uploaded = 0
+  let canceled = false
   try {
-    await stageUploadApi(
-      props.orderId,
-      props.stage,
-      file,
-      'panel',
-      currentFolderId.value,
-      (event) => updateUploadProgressFromEvent(0, 1, event),
-    )
+    for (let index = 0; index < queue.length; index += 1) {
+      if (uploadCancelRequested || signal.aborted) {
+        canceled = true
+        break
+      }
+      const file = queue[index]
+      fileUploadCurrent.value = index + 1
+      uploadFileName.value = file.name
+      await stageUploadApi(
+        props.orderId,
+        props.stage,
+        file,
+        'panel',
+        currentFolderId.value,
+        (event) => updateUploadProgressFromEvent(index, queue.length, event),
+        signal,
+      )
+      uploaded += 1
+      uploadProgress.value = Math.min(100, Math.round((uploaded / queue.length) * 100))
+    }
     await load()
-    ElMessage.success(t('order.uploadFileSuccess'))
+    if (canceled || uploadCancelRequested) {
+      notifyUploadCanceled(uploaded)
+    } else if (uploaded === 1) {
+      ElMessage.success(t('order.uploadFileSuccess'))
+    } else if (uploaded > 1) {
+      ElMessage.success(t('order.uploadFilesSuccess', { n: uploaded }))
+    }
   } catch (e) {
     try {
       await load()
     } catch {
       /* ignore reload failure */
     }
-    ElMessage.error(e?.message || t('common.error'))
+    if (isUploadCanceledError(e)) {
+      notifyUploadCanceled(uploaded)
+    } else {
+      ElMessage.error(e?.message || t('common.error'))
+    }
   } finally {
     fileUploading.value = false
     uploadProgress.value = 0
     uploadFileName.value = ''
+    fileUploadCurrent.value = 0
+    fileUploadTotal.value = 0
+    endUploadAbort()
   }
 }
 
 function uploadPanelFile(option) {
-  return doUpload(option.file)
+  const file = option?.file
+  if (!file) return
+  pendingUploadFiles.push(file)
+  if (pendingUploadFlushTimer != null) return
+  pendingUploadFlushTimer = setTimeout(() => {
+    pendingUploadFlushTimer = null
+    const batch = pendingUploadFiles
+    pendingUploadFiles = []
+    uploadFilesBatch(batch)
+  }, 0)
 }
 
 function warnNoUploadPermission() {
@@ -767,6 +898,10 @@ async function onPanelFileDrop(event) {
   }
   fileZoneDragDepth = 0
   fileZoneDragOver.value = false
+  if (fileUploading.value || folderUploading.value) {
+    ElMessage.warning(t('order.uploadBusy'))
+    return
+  }
   const entries = await collectDropFileEntries(event.dataTransfer)
   if (!entries.length) return
   const hasNested = entries.some((entry) => entry.relativePath.includes('/'))
@@ -774,9 +909,7 @@ async function onPanelFileDrop(event) {
     await uploadFilesWithPaths(entries)
     return
   }
-  for (const entry of entries) {
-    await doUpload(entry.file)
-  }
+  await uploadFilesBatch(entries.map((entry) => entry.file))
 }
 
 async function onReview(id, action, reason = '') {
@@ -953,7 +1086,6 @@ defineExpose({ reload: load })
 .upload-progress-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
   margin-bottom: 8px;
   font-size: 13px;
@@ -979,10 +1111,24 @@ defineExpose({ reload: load })
 .explorer-header,
 .explorer-row {
   display: grid;
-  grid-template-columns: minmax(180px, 1.6fr) 90px 150px minmax(160px, 1.2fr);
+  grid-template-columns: minmax(240px, 2.2fr) minmax(110px, 0.9fr) 150px minmax(140px, 1fr);
   gap: 8px;
   align-items: center;
   padding: 8px 12px;
+}
+.col-type {
+  min-width: 0;
+}
+.file-name-cell :deep(.attachment-row) {
+  border-bottom: none;
+  padding: 0;
+}
+.file-name-cell :deep(.attachment-row-main) {
+  flex: 1 1 100%;
+  width: 100%;
+}
+.file-name-cell :deep(.file-name) {
+  max-width: none;
 }
 .explorer-header {
   background: #f8fafc;

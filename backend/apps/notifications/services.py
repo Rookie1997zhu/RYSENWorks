@@ -44,18 +44,60 @@ def create_mention_notifications(*, order, stage, actor, comment, mentioned_user
     for user in mentioned_users:
         if not user or user.pk in exclude:
             continue
-        created.append(
-            create_notification(
-                order=order,
-                stage=stage,
-                event_type=Notification.EventType.MENTION,
-                actor=actor,
-                summary=summary,
-                comment=comment,
-                recipient=user,
-            )
+        note = create_notification(
+            order=order,
+            stage=stage,
+            event_type=Notification.EventType.MENTION,
+            actor=actor,
+            summary=summary,
+            comment=comment,
+            recipient=user,
+        )
+        created.append(note)
+        _enqueueBotMentionWebhook(
+            recipient=user,
+            order=order,
+            stage=stage,
+            actor=actor,
+            summary=summary,
+            comment=comment,
+            notification_id=note.pk,
         )
     return created
+
+
+def _enqueueBotMentionWebhook(*, recipient, order, stage, actor, summary, comment, notification_id):
+    try:
+        from apps.bots.models import BotBinding
+        from apps.bots.services import enqueueMentionWebhook
+    except Exception:
+        return
+    binding = (
+        BotBinding.objects.filter(
+            owner_user=recipient,
+            is_active=True,
+            mention_notify_enabled=True,
+        )
+        .exclude(notify_webhook_url="")
+        .first()
+    )
+    if not binding:
+        return
+    payload = {
+        "event": "mention",
+        "notification_id": notification_id,
+        "order_id": order.id,
+        "order_no": order.order_no,
+        "stage": stage,
+        "summary": summary,
+        "actor_username": getattr(actor, "username", "") or "",
+        "comment_id": getattr(comment, "id", None),
+        "recipient_username": getattr(recipient, "username", "") or "",
+    }
+    from django.db import transaction
+
+    binding_id = binding.id
+    transaction.on_commit(lambda: enqueueMentionWebhook(binding_id, payload))
 
 
 def create_reply_notification(*, order, stage, actor, comment, parent_author):

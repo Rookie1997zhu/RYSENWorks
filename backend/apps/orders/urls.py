@@ -12,6 +12,10 @@ from apps.orders.views import (
     OrderQualityInspectionListCreateView,
     OrderViewSet,
     ProductionDefectReportTemplateView,
+    PurchasePoExtractBackfillView,
+    PurchasePoExtractDeleteView,
+    PurchasePoExtractListView,
+    PurchaseSamplePriceSheetView,
     StageAttachmentDetailView,
     StageAttachmentListCreateView,
     StageAttachmentApproveAllPendingView,
@@ -47,6 +51,26 @@ urlpatterns = [
         name="stage_attachment_approve_all_pending",
     ),
     path("", include(router.urls)),
+    path(
+        "orders/<int:order_id>/purchase-po-extracts/",
+        PurchasePoExtractListView.as_view(),
+        name="purchase_po_extracts",
+    ),
+    path(
+        "orders/<int:order_id>/purchase-po-extracts/backfill/",
+        PurchasePoExtractBackfillView.as_view(),
+        name="purchase_po_extracts_backfill",
+    ),
+    path(
+        "orders/<int:order_id>/purchase-po-extracts/<int:extract_id>/",
+        PurchasePoExtractDeleteView.as_view(),
+        name="purchase_po_extract_delete",
+    ),
+    path(
+        "orders/<int:order_id>/purchase-sample-prices/",
+        PurchaseSamplePriceSheetView.as_view(),
+        name="purchase_sample_prices",
+    ),
     path(
         "orders/<int:order_id>/comments/",
         OrderCommentListCreateView.as_view(),

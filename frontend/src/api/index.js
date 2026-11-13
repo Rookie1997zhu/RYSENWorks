@@ -9,7 +9,11 @@ function uploadRequestConfig(extra = {}) {
 }
 
 export function loginApi(username, password) {
-  return http.post('/auth/login/', { username, password })
+  return http.post('/auth/login/', { username, password }, { _skipAuthRefresh: true })
+}
+
+export function refreshAccessApi(refresh) {
+  return http.post('/auth/refresh/', { refresh }, { _skipAuthRefresh: true })
 }
 
 export function meApi() {
@@ -32,6 +36,22 @@ export function meAvatarDeleteApi() {
 
 export function meChangePasswordApi(payload) {
   return http.post('/auth/me/change-password/', payload)
+}
+
+export function botBindingGetApi() {
+  return http.get('/bot/binding/')
+}
+
+export function botBindingCreateApi() {
+  return http.post('/bot/binding/')
+}
+
+export function botBindingUpdateApi(payload) {
+  return http.patch('/bot/binding/', payload)
+}
+
+export function botBindingRotateTokenApi() {
+  return http.post('/bot/binding/rotate-token/')
 }
 
 export function customerListApi(params) {
@@ -72,6 +92,10 @@ export function orderOtherDeliveryApi(params) {
 
 export function orderCreateApi(payload) {
   return http.post('/orders/', payload)
+}
+
+export function orderDuplicateApi(id, payload) {
+  return http.post(`/orders/${id}/duplicate/`, payload)
 }
 
 export function orderUpdateApi(id, payload) {
@@ -200,7 +224,15 @@ export function stageAttachmentsApi(orderId, stage) {
   return http.get(`/orders/${orderId}/stages/${stage}/attachments/`)
 }
 
-export function stageUploadApi(orderId, stage, file, displayZone = 'panel', folderId = null, onUploadProgress = null) {
+export function stageUploadApi(
+  orderId,
+  stage,
+  file,
+  displayZone = 'panel',
+  folderId = null,
+  onUploadProgress = null,
+  signal = null,
+) {
   const form = new FormData()
   form.append('file', file)
   form.append('display_zone', displayZone)
@@ -210,6 +242,9 @@ export function stageUploadApi(orderId, stage, file, displayZone = 'panel', fold
   const config = uploadRequestConfig()
   if (typeof onUploadProgress === 'function') {
     config.onUploadProgress = onUploadProgress
+  }
+  if (signal) {
+    config.signal = signal
   }
   return http.post(`/orders/${orderId}/stages/${stage}/attachments/`, form, config)
 }
@@ -599,6 +634,66 @@ export function proformaDocumentListApi(orderId) {
 
 export function proformaDocumentDeleteApi(attachmentId) {
   return http.delete(`/proforma-documents/${attachmentId}/`)
+}
+
+export function purchasePoExtractListApi(orderId) {
+  return http.get(`/orders/${orderId}/purchase-po-extracts/`)
+}
+
+export function purchasePoExtractBackfillApi(orderId) {
+  return http.post(`/orders/${orderId}/purchase-po-extracts/backfill/`)
+}
+
+export function purchasePoExtractDeleteApi(orderId, extractId) {
+  return http.delete(`/orders/${orderId}/purchase-po-extracts/${extractId}/`)
+}
+
+export function purchaseSamplePriceGetApi(orderId) {
+  return http.get(`/orders/${orderId}/purchase-sample-prices/`)
+}
+
+export function purchaseSamplePriceSaveApi(orderId, payload) {
+  return http.put(`/orders/${orderId}/purchase-sample-prices/`, payload)
+}
+
+export function ordersheetListApi(orderId) {
+  return http.get(`/orders/${orderId}/ordersheets/`)
+}
+
+export function ordersheetCreateApi(orderId, payload) {
+  return http.post(`/orders/${orderId}/ordersheets/`, payload)
+}
+
+export function ordersheetUpdateApi(id, payload) {
+  return http.patch(`/ordersheets/${id}/`, payload)
+}
+
+export function ordersheetDeleteApi(id) {
+  return http.delete(`/ordersheets/${id}/`)
+}
+
+export function ordersheetGenerateDocumentApi(id) {
+  return http.post(`/ordersheets/${id}/generate-document/`)
+}
+
+export function ordersheetImportDocumentApi(id, file) {
+  const form = new FormData()
+  form.append('file', file)
+  return http.post(`/ordersheets/${id}/import-document/`, form, uploadRequestConfig())
+}
+
+export function ordersheetUploadImageApi(id, file) {
+  const form = new FormData()
+  form.append('file', file)
+  return http.post(`/ordersheets/${id}/images/`, form, uploadRequestConfig())
+}
+
+export function ordersheetDocumentListApi(orderId) {
+  return http.get(`/orders/${orderId}/ordersheet-documents/`)
+}
+
+export function ordersheetDocumentDeleteApi(attachmentId) {
+  return http.delete(`/ordersheet-documents/${attachmentId}/`)
 }
 
 export function analyticsEventBatchCreateApi(payload) {

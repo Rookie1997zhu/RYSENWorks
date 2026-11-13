@@ -145,8 +145,14 @@
                 <span v-else class="muted">—</span>
               </template>
             </el-table-column>
-            <el-table-column v-if="auth.canEditOrders || auth.canDeleteOrders" :label="t('common.actions')" width="160" fixed="right">
+            <el-table-column
+              v-if="auth.canManageOrders || auth.canEditOrders || auth.canDeleteOrders"
+              :label="t('common.actions')"
+              width="240"
+              fixed="right"
+            >
               <template #default="{ row }">
+                <el-button v-if="auth.canManageOrders" size="small" @click.stop="openDuplicate(row)">{{ t('order.duplicate') }}</el-button>
                 <el-button v-if="auth.canEditOrders" size="small" @click.stop="openEdit(row)">{{ t('order.edit') }}</el-button>
                 <el-button v-if="auth.canDeleteOrders" size="small" type="danger" @click.stop="removeOrder(row)">{{ t('order.delete') }}</el-button>
               </template>
@@ -206,7 +212,8 @@
                     <span v-else>—</span>
                   </template>
                 </p>
-                <div v-if="auth.canEditOrders || auth.canDeleteOrders" class="cover-actions">
+                <div v-if="auth.canManageOrders || auth.canEditOrders || auth.canDeleteOrders" class="cover-actions">
+                  <el-button v-if="auth.canManageOrders" size="small" @click.stop="openDuplicate(row)">{{ t('order.duplicate') }}</el-button>
                   <el-button v-if="auth.canEditOrders" size="small" @click.stop="openEdit(row)">{{ t('order.edit') }}</el-button>
                   <el-button v-if="auth.canDeleteOrders" size="small" type="danger" @click.stop="removeOrder(row)">{{ t('order.delete') }}</el-button>
                 </div>
@@ -239,6 +246,7 @@
     </div>
 
     <el-dialog v-model="dialogVisible" :title="dialogTitle" class="responsive-dialog" width="520px" @closed="onOrderFormClosed">
+      <p v-if="duplicateSourceId" class="muted start-hint" style="margin: 0 0 12px">{{ t('order.duplicateHint') }}</p>
       <el-form
         ref="orderFormRef"
         class="responsive-form"
@@ -295,7 +303,7 @@
         <el-form-item :label="t('order.requirement')">
           <el-input v-model="form.requirement" type="textarea" :rows="2" />
         </el-form-item>
-        <el-form-item v-if="editingId" :label="t('order.orderNo')" prop="order_no">
+        <el-form-item v-if="editingId && !duplicateSourceId" :label="t('order.orderNo')" prop="order_no">
           <el-input
             v-model="form.order_no"
             maxlength="32"
@@ -355,6 +363,7 @@ import {
   orderAttentionApi,
   orderCreateApi,
   orderDeleteApi,
+  orderDuplicateApi,
   arrivalOrderStatusApi,
   orderListApi,
   orderUpdateApi,
@@ -473,6 +482,7 @@ const loadingMore = ref(false)
 const saving = ref(false)
 const dialogVisible = ref(false)
 const editingId = ref(null)
+const duplicateSourceId = ref(null)
 const editingCustomerName = ref('')
 const orderFormRef = ref(null)
 const selectedOrderId = ref(null)
@@ -549,6 +559,7 @@ const orderFormRules = computed(() => {
 
 function onOrderFormClosed() {
   orderFormRef.value?.clearValidate()
+  duplicateSourceId.value = null
 }
 
 function todayLocalKey() {
@@ -608,7 +619,11 @@ function setListViewMode(mode) {
   }
 }
 
-const dialogTitle = computed(() => (editingId.value ? t('order.edit') : t('order.create')))
+const dialogTitle = computed(() => {
+  if (duplicateSourceId.value) return t('order.duplicateTitle')
+  if (editingId.value) return t('order.edit')
+  return t('order.create')
+})
 
 const customerLabel = computed(() => {
   if (editingCustomerName.value) return editingCustomerName.value
@@ -841,6 +856,7 @@ function resetForm() {
 
 async function openCreate() {
   editingId.value = null
+  duplicateSourceId.value = null
   editingCustomerName.value = ''
   resetForm()
   try {
@@ -852,8 +868,30 @@ async function openCreate() {
   dialogVisible.value = true
 }
 
+async function openDuplicate(row) {
+  editingId.value = null
+  duplicateSourceId.value = row.id
+  editingCustomerName.value = ''
+  form.customer = row.customer
+  form.end_customer = row.end_customer || null
+  form.requirement = row.requirement || ''
+  form.order_no = ''
+  form.name = row.name || ''
+  form.delivery_date = row.delivery_date || ''
+  form.delivery_change_reason = ''
+  originalDeliveryDate.value = ''
+  try {
+    await ensureCustomersLoaded(true)
+  } catch (e) {
+    ElMessage.error(e?.message || t('common.error'))
+    return
+  }
+  dialogVisible.value = true
+}
+
 async function openEdit(row) {
   editingId.value = row.id
+  duplicateSourceId.value = null
   editingCustomerName.value = row.customer_detail?.name || ''
   form.customer = row.customer
   form.end_customer = row.end_customer || null
@@ -927,6 +965,7 @@ function onDetailLoaded() {
 
 async function submitForm() {
   const isEdit = Boolean(editingId.value)
+  const isDuplicate = Boolean(duplicateSourceId.value)
   try {
     await orderFormRef.value?.validate()
   } catch {
@@ -964,6 +1003,13 @@ async function submitForm() {
       if (editedId === selectedOrderId.value) {
         await detailPanelRef.value?.reload()
       }
+    } else if (isDuplicate) {
+      const sourceId = duplicateSourceId.value
+      const res = await orderDuplicateApi(sourceId, payload)
+      dialogVisible.value = false
+      ElMessage.success(t('order.duplicateSuccess'))
+      await load()
+      await selectOrder(res.data)
     } else {
       const res = await orderCreateApi(payload)
       dialogVisible.value = false

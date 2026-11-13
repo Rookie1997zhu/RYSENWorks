@@ -149,7 +149,8 @@ async function refreshSession() {
   try {
     await auth.fetchMe()
   } catch {
-    // keep cached user; 401 interceptor handles logout
+    // refresh/logout handled by http interceptor
+    if (!auth.isLoggedIn) return
   }
   await loadUnread()
   if (auth.isCustomer) {

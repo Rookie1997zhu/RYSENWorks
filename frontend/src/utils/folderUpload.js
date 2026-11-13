@@ -45,42 +45,79 @@ export function segmentsFromRelativePath(relativePath) {
   return { segments: parts.slice(0, -1), fileName: parts[parts.length - 1] }
 }
 
+/**
+ * Collect dropped files/directories.
+ * Chrome/Edge clear DataTransferItemList after the first await — snapshot
+ * entries and FileList synchronously before any async work.
+ */
 export async function collectDropFileEntries(dataTransfer) {
   const items = dataTransfer?.items
+  const filesFallback = Array.from(dataTransfer?.files || [])
+
   if (!items?.length) {
-    const files = Array.from(dataTransfer?.files || [])
-    return files.map((file) => ({ file, relativePath: file.name }))
+    return filesFallback.map((file) => ({
+      file,
+      relativePath: file.webkitRelativePath || file.name,
+    }))
+  }
+
+  // Snapshot BEFORE any await (WebKit invalidates items after yielding).
+  const captured = []
+  for (let i = 0; i < items.length; i += 1) {
+    const item = items[i]
+    if (item.kind !== 'file') continue
+    captured.push({
+      entry: item.webkitGetAsEntry?.() || item.getAsEntry?.() || null,
+      file: typeof item.getAsFile === 'function' ? item.getAsFile() : null,
+    })
+  }
+
+  const hasDirectory = captured.some((row) => row.entry?.isDirectory)
+  if (!hasDirectory) {
+    if (filesFallback.length) {
+      return filesFallback.map((file) => ({
+        file,
+        relativePath: file.webkitRelativePath || file.name,
+      }))
+    }
+    return captured
+      .filter((row) => row.file)
+      .map((row) => ({
+        file: row.file,
+        relativePath: row.file.name,
+      }))
   }
 
   const results = []
   const seen = new Set()
 
-  for (const item of items) {
-    if (item.kind !== 'file') continue
-    const entry = item.webkitGetAsEntry?.() || item.getAsEntry?.()
-    if (entry) {
-      if (entry.isDirectory) {
-        const nested = await walkDirectoryEntry(entry, '')
-        for (const row of nested) {
-          const key = `${row.relativePath}:${row.file.size}`
-          if (!seen.has(key)) {
-            seen.add(key)
-            results.push(row)
-          }
-        }
-      } else if (entry.isFile) {
-        const file = await new Promise((resolve, reject) => {
-          entry.file(resolve, reject)
-        })
-        const key = `${file.name}:${file.size}`
+  for (const row of captured) {
+    const entry = row.entry
+    if (!entry) {
+      if (row.file) {
+        const key = `${row.file.name}:${row.file.size}`
         if (!seen.has(key)) {
           seen.add(key)
-          results.push({ file, relativePath: file.name })
+          results.push({ file: row.file, relativePath: row.file.name })
         }
       }
-    } else {
-      const file = item.getAsFile()
-      if (!file) continue
+      continue
+    }
+    if (entry.isDirectory) {
+      const nested = await walkDirectoryEntry(entry, '')
+      for (const nestedRow of nested) {
+        const key = `${nestedRow.relativePath}:${nestedRow.file.size}`
+        if (!seen.has(key)) {
+          seen.add(key)
+          results.push(nestedRow)
+        }
+      }
+    } else if (entry.isFile) {
+      const file =
+        row.file
+        || (await new Promise((resolve, reject) => {
+          entry.file(resolve, reject)
+        }))
       const key = `${file.name}:${file.size}`
       if (!seen.has(key)) {
         seen.add(key)

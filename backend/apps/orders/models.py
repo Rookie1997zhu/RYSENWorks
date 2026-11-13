@@ -165,6 +165,7 @@ class StageAttachment(models.Model):
         CHAT = "chat", "留言区"
         BOM = "bom", "BOM区"
         PROFORMA = "proforma", "PI区"
+        ORDERSHEET = "ordersheet", "Ordersheet区"
 
     class ConversionStatus(models.TextChoices):
         NOT_REQUIRED = "not_required", "无需转换"
@@ -380,3 +381,113 @@ class OrderQualityInspection(models.Model):
 
     def __str__(self):
         return f"{self.order_id}:{self.kind}:{self.work_date}"
+
+
+class PurchasePoExtract(models.Model):
+    """Parsed RYSEN purchase-order xlsx attached on purchase stage (panel/bom)."""
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "排队中"
+        PROCESSING = "processing", "提取中"
+        DONE = "done", "已完成"
+        FAILED = "failed", "失败"
+        SKIPPED_DUPLICATE = "skipped_duplicate", "重复跳过"
+
+    order = models.ForeignKey(
+        Order, on_delete=models.CASCADE, related_name="purchase_po_extracts"
+    )
+    attachment = models.OneToOneField(
+        StageAttachment,
+        on_delete=models.CASCADE,
+        related_name="purchase_po_extract",
+    )
+    file_sha256 = models.CharField(max_length=64, db_index=True)
+    po_no = models.CharField(max_length=80, blank=True, default="")
+    supplier_name = models.CharField(max_length=200, blank=True, default="")
+    effective_date = models.DateField(null=True, blank=True)
+    currency = models.CharField(max_length=16, blank=True, default="")
+    payment_term = models.CharField(max_length=120, blank=True, default="")
+    pr_no = models.CharField(max_length=80, blank=True, default="")
+    status = models.CharField(
+        max_length=20, choices=Status.choices, default=Status.PENDING
+    )
+    error = models.CharField(max_length=500, blank=True, default="")
+    extracted_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-id"]
+        indexes = [
+            models.Index(
+                fields=["order", "file_sha256"],
+                name="purchase_po_order_sha",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.order_id}:{self.po_no or self.attachment_id}:{self.status}"
+
+
+class PurchasePoLine(models.Model):
+    extract = models.ForeignKey(
+        PurchasePoExtract, on_delete=models.CASCADE, related_name="lines"
+    )
+    line_no = models.PositiveIntegerField(default=1)
+    product = models.CharField(max_length=300, blank=True, default="")
+    description = models.CharField(max_length=500, blank=True, default="")
+    attr_text = models.CharField(max_length=200, blank=True, default="")
+    supplier_pn = models.CharField(max_length=120, blank=True, default="")
+    unit = models.CharField(max_length=40, blank=True, default="")
+    quantity = models.DecimalField(max_digits=14, decimal_places=4, null=True, blank=True)
+    unit_price = models.DecimalField(max_digits=14, decimal_places=6, null=True, blank=True)
+    amount = models.DecimalField(max_digits=16, decimal_places=4, null=True, blank=True)
+    delivery_date = models.DateField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["line_no", "id"]
+
+    def __str__(self):
+        return f"{self.extract_id}:{self.line_no}:{self.product}"
+
+
+class PurchaseSamplePriceSheet(models.Model):
+    """Order-level sample-price images (above cost extract), stored as rich HTML."""
+
+    order = models.OneToOneField(
+        Order, on_delete=models.CASCADE, related_name="purchase_sample_price_sheet"
+    )
+    supplier_name = models.CharField(max_length=200, blank=True, default="")
+    currency = models.CharField(max_length=16, blank=True, default="")
+    payment_term = models.CharField(max_length=120, blank=True, default="")
+    image_html = models.TextField(blank=True, default="")
+    updated_at = models.DateTimeField(auto_now=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-id"]
+
+    def __str__(self):
+        return f"sample-price:{self.order_id}"
+
+
+class PurchaseSamplePriceLine(models.Model):
+    sheet = models.ForeignKey(
+        PurchaseSamplePriceSheet, on_delete=models.CASCADE, related_name="lines"
+    )
+    line_no = models.PositiveIntegerField(default=1)
+    product = models.CharField(max_length=300, blank=True, default="")
+    description = models.CharField(max_length=500, blank=True, default="")
+    attr_text = models.CharField(max_length=200, blank=True, default="")
+    supplier_pn = models.CharField(max_length=120, blank=True, default="")
+    unit = models.CharField(max_length=40, blank=True, default="")
+    quantity = models.DecimalField(max_digits=14, decimal_places=4, null=True, blank=True)
+    unit_price = models.DecimalField(max_digits=14, decimal_places=6, null=True, blank=True)
+    amount = models.DecimalField(max_digits=16, decimal_places=4, null=True, blank=True)
+    delivery_date = models.DateField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["line_no", "id"]
+
+    def __str__(self):
+        return f"{self.sheet_id}:{self.line_no}:{self.product}"

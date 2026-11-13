@@ -890,10 +890,14 @@ async function createBlank() {
     recalcRow(row)
     payload.items = [row]
   }
+  payload.prefill_from_ordersheet = true
   saving.value = true
   try {
     const res = await shipmentCreateApi(props.orderId, payload)
     ElMessage.success(t('shipment.created'))
+    if ((res.data?.items || []).length) {
+      ElMessage.info(t('shipment.prefilledFromOrdersheet'))
+    }
     applyShipment(res.data)
     await loadList()
     applyShipment(shipments.value.find((s) => s.id === res.data.id) || res.data)

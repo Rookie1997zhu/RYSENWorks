@@ -1,5 +1,12 @@
 <template>
   <div class="workbench">
+    <!-- 一键 Ordersheet：仅订单阶段（先于 PI） -->
+    <OrdersheetPanel
+      v-if="stage === 'order' && auth.can('ordersheet.view')"
+      :order-id="orderId"
+      @changed="emit('changed')"
+    />
+
     <!-- 一键PI：仅订单阶段 -->
     <ProformaInvoicePanel
       v-if="stage === 'order' && auth.can('pi.view')"
@@ -7,11 +14,18 @@
       @changed="emit('changed')"
     />
 
+    <!-- 采购单提取核对表：采购阶段，仅采购/管理员 -->
+    <PurchasePoExtractPanel
+      v-if="stage === 'purchase' && (auth.isAdmin || auth.isPurchase)"
+      ref="purchasePoPanelRef"
+      :order-id="orderId"
+    />
+
     <!-- 一键BOM：仅采购阶段 -->
     <BomPanel
       v-if="stage === 'purchase' && auth.can('bom.view')"
       :order-id="orderId"
-      @changed="emit('changed')"
+      @changed="onBomChanged"
     />
 
     <!-- 出货单：仅出货阶段 -->
@@ -195,7 +209,7 @@
 </template>
 
 <script setup>
-import { computed, defineAsyncComponent, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import {
@@ -213,8 +227,11 @@ import StageFileTree from '@/components/StageFileTree.vue'
 import ShipmentPanel from '@/components/ShipmentPanel.vue'
 import BomPanel from '@/components/BomPanel.vue'
 import ProformaInvoicePanel from '@/components/ProformaInvoicePanel.vue'
+import OrdersheetPanel from '@/components/OrdersheetPanel.vue'
+import PurchasePoExtractPanel from '@/components/PurchasePoExtractPanel.vue'
 import ProductionReportPanel from '@/components/ProductionReportPanel.vue'
 import QualityInspectionPanel from '@/components/QualityInspectionPanel.vue'
+import { prefetchUniver } from '@/composables/prefetchUniver'
 import { useAuthStore } from '@/stores/auth'
 import { downloadFile } from '@/utils/fileDownload'
 import { formatDateTime } from '@/utils/formatDateTime'
@@ -243,6 +260,32 @@ const translationMap = ref({})
 const filesDialogVisible = ref(false)
 const filesSummary = ref('')
 
+const purchasePoPanelRef = ref(null)
+
+let univerIdleHandle = null
+let univerIdleViaTimeout = false
+
+onMounted(() => {
+  const run = () => {
+    univerIdleHandle = null
+    prefetchUniver(locale.value).catch(() => {})
+  }
+  if (typeof window.requestIdleCallback === 'function') {
+    univerIdleViaTimeout = false
+    univerIdleHandle = window.requestIdleCallback(run, { timeout: 3000 })
+  } else {
+    univerIdleViaTimeout = true
+    univerIdleHandle = window.setTimeout(run, 1)
+  }
+})
+
+onBeforeUnmount(() => {
+  if (univerIdleHandle == null) return
+  if (univerIdleViaTimeout) window.clearTimeout(univerIdleHandle)
+  else window.cancelIdleCallback?.(univerIdleHandle)
+  univerIdleHandle = null
+})
+
 const replyTarget = computed(() => {
   if (!replyToId.value) return null
   return comments.value.find((c) => c.id === replyToId.value && !c.parent_id) || null
@@ -267,11 +310,21 @@ function onFilesLoaded({ folderCount, fileCount }) {
   })
 }
 
+function refreshPurchasePoExtract() {
+  purchasePoPanelRef.value?.reload?.()
+}
+
 function onFilesChanged(payload) {
   if (payload?.summary) {
     onFilesLoaded(payload.summary)
   }
+  refreshPurchasePoExtract()
+  emit('changed')
 }
+
+function onBomChanged() {
+  refreshPurchasePoExtract()
+  emit('changed')
 
 async function loadFilesSummary() {
   if (!props.canViewFiles) {

@@ -194,6 +194,8 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
 
     def validate(self, attrs):
         data = super().validate(attrs)
+        if getattr(self.user, "role", None) == User.Role.BOT:
+            raise serializers.ValidationError("Bot 账号禁止密码登录，请使用 Bot Token")
         data["user"] = UserSerializer(self.user).data
         return data
 

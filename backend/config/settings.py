@@ -27,12 +27,14 @@ INSTALLED_APPS = [
     "django_rq",
     "apps.common",
     "apps.accounts",
+    "apps.bots",
     "apps.catalog",
     "apps.orders",
     "apps.inventory",
     "apps.logistics",
     "apps.boms",
     "apps.proformas",
+    "apps.ordersheets",
     "apps.notifications",
     "apps.calendar_events",
     "apps.analytics",
@@ -233,6 +235,7 @@ CORS_ALLOWED_ORIGINS = [
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": (
+        "apps.bots.authentication.BotTokenAuthentication",
         "apps.accounts.authentication.RevocableJWTAuthentication",
     ),
     "DEFAULT_PERMISSION_CLASSES": ("rest_framework.permissions.IsAuthenticated",),

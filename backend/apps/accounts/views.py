@@ -388,7 +388,11 @@ class MentionableUsersView(APIView):
         if isCustomerRole(request.user):
             return fail("FORBIDDEN", "客户角色不可提及用户", request=request, status=403)
         search = (request.query_params.get("search") or "").strip()
-        qs = User.objects.filter(is_active=True).exclude(role=User.Role.CUSTOMER).order_by("username")
+        qs = (
+            User.objects.filter(is_active=True)
+            .exclude(role__in=[User.Role.CUSTOMER, User.Role.BOT])
+            .order_by("username")
+        )
         if search:
             qs = qs.filter(
                 Q(username__icontains=search)

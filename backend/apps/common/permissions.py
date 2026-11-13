@@ -70,6 +70,20 @@ class IsProductionOrAdmin(BasePermission):
         )
 
 
+class IsPurchaseOrAdmin(BasePermission):
+    """采购单提取核对：仅采购角色或管理员。"""
+
+    message = "无权限"
+
+    def has_permission(self, request, view):
+        user = request.user
+        return bool(
+            user
+            and user.is_authenticated
+            and getattr(user, "role", None) in ("admin", "purchase")
+        )
+
+
 class CanOperateInventory(BasePermission):
     """Kept for call sites that have not migrated; prefers inventory.edit when available."""
 
@@ -115,6 +129,13 @@ def canUploadOrAdvance(user, stage: str) -> bool:
         return False
     if user.role == "admin":
         return stage in ALL_WORK_STAGES
+    if user.role == "bot":
+        binding = getattr(user, "_bot_binding", None)
+        if binding is None:
+            from apps.bots.services import getBotBinding
+
+            binding = getBotBinding(user)
+        return bool(binding and binding.canUploadStage(stage))
     allowed = ROLE_STAGE_MAP.get(user.role)
     return allowed is not None and stage in allowed
 
@@ -169,6 +190,13 @@ def canViewStageFiles(user, stage: str) -> bool:
         return False
     if user.role == "admin":
         return True
+    if user.role == "bot":
+        binding = getattr(user, "_bot_binding", None)
+        if binding is None:
+            from apps.bots.services import getBotBinding
+
+            binding = getBotBinding(user)
+        return bool(binding and binding.canViewStage(stage))
     return getRoleStageFilePermissionMap(user.role).get(stage, False)
 
 

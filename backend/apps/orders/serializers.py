@@ -19,6 +19,9 @@ from apps.orders.models import (
     OrderProductionReport,
     OrderQualityInspection,
     OrderStageTransition,
+    PurchasePoExtract,
+    PurchaseSamplePriceSheet,
+    PurchasePoLine,
     StageAttachment,
     StageComment,
     StageFolder,
@@ -795,3 +798,69 @@ class StageFolderWriteSerializer(serializers.Serializer):
 
 class StageAttachmentMoveSerializer(serializers.Serializer):
     folder_id = serializers.IntegerField(required=True, allow_null=True)
+
+
+class PurchasePoLineSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = PurchasePoLine
+        fields = (
+            "id",
+            "line_no",
+            "product",
+            "description",
+            "attr_text",
+            "supplier_pn",
+            "unit",
+            "quantity",
+            "unit_price",
+            "amount",
+            "delivery_date",
+        )
+
+
+class PurchasePoExtractSerializer(serializers.ModelSerializer):
+    lines = PurchasePoLineSerializer(many=True, read_only=True)
+    source_file = serializers.CharField(source="attachment.original_name", read_only=True)
+
+    class Meta:
+        model = PurchasePoExtract
+        fields = (
+            "id",
+            "attachment_id",
+            "source_file",
+            "file_sha256",
+            "po_no",
+            "supplier_name",
+            "effective_date",
+            "currency",
+            "payment_term",
+            "pr_no",
+            "status",
+            "error",
+            "extracted_at",
+            "created_at",
+            "lines",
+        )
+        read_only_fields = fields
+
+
+class PurchaseSamplePriceSheetSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = PurchaseSamplePriceSheet
+        fields = (
+            "id",
+            "image_html",
+            "updated_at",
+        )
+        read_only_fields = ("id", "updated_at")
+
+    def validate_image_html(self, value):
+        return normalizeRichMediaHtml(sanitize_html(value or ""))
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        request = self.context.get("request")
+        data["image_html"] = resignRichMediaHtml(
+            data.get("image_html") or "", request
+        )
+        return data

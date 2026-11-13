@@ -156,6 +156,13 @@ class ArrivalImportTests(TestCase):
         highlighted = self.client.get("/api/material-arrivals/", {"changed": "1", "changed_after": seen})
         self.assertEqual(highlighted.data["data"]["pagination"]["count"], 1)
         self.assertTrue(highlighted.data["data"]["items"][0]["is_changed"])
+        changed_orders = self.client.get(
+            "/api/material-arrivals/orders/",
+            {"changed": "1", "changed_after": seen},
+        )
+        self.assertEqual(changed_orders.status_code, 200, changed_orders.data)
+        self.assertEqual(changed_orders.data["data"]["pagination"]["count"], 1)
+        self.assertGreater(changed_orders.data["data"]["items"][0]["changed"], 0)
         cleared = self.client.post("/api/material-arrivals/read/")
         self.assertEqual(cleared.data["data"]["unread"], 0)
         again = self.client.get("/api/material-arrivals/unread/")

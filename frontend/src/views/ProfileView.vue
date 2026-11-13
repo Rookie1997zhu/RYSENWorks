@@ -58,6 +58,89 @@
       </el-form>
     </div>
 
+    <div v-if="canManageBot" class="panel" style="margin-top: 16px">
+      <h3 class="section-title">{{ t('profile.bot.title') }}</h3>
+      <p class="bot-hint">{{ t('profile.bot.hint') }}</p>
+
+      <template v-if="!botBinding">
+        <p class="bot-empty">{{ t('profile.bot.empty') }}</p>
+        <el-button type="primary" :loading="botBusy" @click="createBot">
+          {{ t('profile.bot.create') }}
+        </el-button>
+      </template>
+
+      <el-form
+        v-else
+        class="responsive-form"
+        label-width="140px"
+        style="max-width: 640px"
+        @submit.prevent
+      >
+        <el-form-item :label="t('profile.bot.botUsername')">
+          <el-input :model-value="botBinding.bot_username" disabled />
+        </el-form-item>
+        <el-form-item :label="t('profile.bot.active')">
+          <el-switch v-model="botForm.is_active" />
+        </el-form-item>
+        <el-form-item :label="t('profile.bot.mentionEnabled')">
+          <el-switch v-model="botForm.mention_notify_enabled" />
+        </el-form-item>
+        <el-form-item :label="t('profile.bot.dailyEnabled')">
+          <el-switch v-model="botForm.daily_summary_enabled" />
+        </el-form-item>
+        <el-form-item :label="t('profile.bot.webhook')">
+          <el-input
+            v-model="botForm.notify_webhook_url"
+            placeholder="https://"
+            clearable
+          />
+        </el-form-item>
+        <el-form-item :label="t('profile.bot.stageView')">
+          <div class="stage-flags">
+            <el-checkbox
+              v-for="stage in workStages"
+              :key="`view-${stage}`"
+              v-model="botForm.stage_file_view[stage]"
+            >
+              {{ t(`order.stages.${stage}`) }}
+            </el-checkbox>
+          </div>
+        </el-form-item>
+        <el-form-item :label="t('profile.bot.stageUpload')">
+          <div class="stage-flags">
+            <el-checkbox
+              v-for="stage in workStages"
+              :key="`upload-${stage}`"
+              v-model="botForm.stage_upload[stage]"
+            >
+              {{ t(`order.stages.${stage}`) }}
+            </el-checkbox>
+          </div>
+        </el-form-item>
+        <el-form-item>
+          <el-button type="primary" :loading="botBusy" @click="saveBot">
+            {{ t('profile.bot.save') }}
+          </el-button>
+          <el-button :loading="botBusy" @click="rotateBotToken">
+            {{ t('profile.bot.rotate') }}
+          </el-button>
+        </el-form-item>
+        <el-alert
+          v-if="plainToken"
+          type="warning"
+          :closable="false"
+          show-icon
+          style="margin-bottom: 12px"
+        >
+          <template #title>{{ t('profile.bot.tokenOnce') }}</template>
+          <div class="token-row">
+            <code class="token-text">{{ plainToken }}</code>
+            <el-button size="small" @click="copyToken">{{ t('profile.bot.copyToken') }}</el-button>
+          </div>
+        </el-alert>
+      </el-form>
+    </div>
+
     <div class="panel" style="margin-top: 16px">
       <h3 class="section-title">{{ t('profile.changePassword') }}</h3>
       <el-form
@@ -92,9 +175,20 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ElMessage } from 'element-plus'
-import { meAvatarDeleteApi, meAvatarUploadApi, meChangePasswordApi, meUpdateApi } from '@/api'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import {
+  botBindingCreateApi,
+  botBindingGetApi,
+  botBindingRotateTokenApi,
+  botBindingUpdateApi,
+  meAvatarDeleteApi,
+  meAvatarUploadApi,
+  meChangePasswordApi,
+  meUpdateApi,
+} from '@/api'
 import { useAuthStore } from '@/stores/auth'
+
+const WORK_STAGES = ['order', 'purchase', 'warehouse', 'production', 'shipping']
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -102,6 +196,23 @@ const savingProfile = ref(false)
 const savingAvatar = ref(false)
 const savingPassword = ref(false)
 const passwordFormRef = ref(null)
+const botBusy = ref(false)
+const botBinding = ref(null)
+const plainToken = ref('')
+const workStages = WORK_STAGES
+
+const botForm = reactive({
+  is_active: true,
+  mention_notify_enabled: true,
+  daily_summary_enabled: true,
+  notify_webhook_url: '',
+  stage_file_view: Object.fromEntries(WORK_STAGES.map((s) => [s, false])),
+  stage_upload: Object.fromEntries(WORK_STAGES.map((s) => [s, false])),
+})
+
+const canManageBot = computed(
+  () => !!auth.user && auth.user.role !== 'customer' && auth.user.role !== 'bot',
+)
 
 const profileForm = reactive({
   first_name: '',
@@ -244,6 +355,108 @@ async function changePassword() {
   }
 }
 
+function emptyStageFlags() {
+  return Object.fromEntries(WORK_STAGES.map((s) => [s, false]))
+}
+
+function syncBotForm(binding) {
+  botBinding.value = binding
+  if (!binding) {
+    botForm.is_active = true
+    botForm.mention_notify_enabled = true
+    botForm.daily_summary_enabled = true
+    botForm.notify_webhook_url = ''
+    botForm.stage_file_view = emptyStageFlags()
+    botForm.stage_upload = emptyStageFlags()
+    return
+  }
+  botForm.is_active = !!binding.is_active
+  botForm.mention_notify_enabled = !!binding.mention_notify_enabled
+  botForm.daily_summary_enabled = !!binding.daily_summary_enabled
+  botForm.notify_webhook_url = binding.notify_webhook_url || ''
+  botForm.stage_file_view = {
+    ...emptyStageFlags(),
+    ...(binding.stage_file_view || {}),
+  }
+  botForm.stage_upload = {
+    ...emptyStageFlags(),
+    ...(binding.stage_upload || {}),
+  }
+}
+
+async function loadBotBinding() {
+  if (!canManageBot.value) return
+  try {
+    const res = await botBindingGetApi()
+    syncBotForm(res.data?.binding || null)
+  } catch (e) {
+    ElMessage.error(e?.message || t('common.error'))
+  }
+}
+
+async function createBot() {
+  botBusy.value = true
+  try {
+    const res = await botBindingCreateApi()
+    syncBotForm(res.data?.binding || null)
+    if (res.data?.api_token) plainToken.value = res.data.api_token
+    ElMessage.success(t('profile.bot.created'))
+  } catch (e) {
+    ElMessage.error(e?.message || t('common.error'))
+  } finally {
+    botBusy.value = false
+  }
+}
+
+async function saveBot() {
+  botBusy.value = true
+  try {
+    const res = await botBindingUpdateApi({
+      is_active: botForm.is_active,
+      mention_notify_enabled: botForm.mention_notify_enabled,
+      daily_summary_enabled: botForm.daily_summary_enabled,
+      notify_webhook_url: botForm.notify_webhook_url.trim(),
+      stage_file_view: { ...botForm.stage_file_view },
+      stage_upload: { ...botForm.stage_upload },
+    })
+    syncBotForm(res.data?.binding || null)
+    ElMessage.success(t('profile.bot.updated'))
+  } catch (e) {
+    ElMessage.error(e?.message || t('common.error'))
+  } finally {
+    botBusy.value = false
+  }
+}
+
+async function rotateBotToken() {
+  try {
+    await ElMessageBox.confirm(t('profile.bot.rotateConfirm'), { type: 'warning' })
+  } catch {
+    return
+  }
+  botBusy.value = true
+  try {
+    const res = await botBindingRotateTokenApi()
+    syncBotForm(res.data?.binding || null)
+    if (res.data?.api_token) plainToken.value = res.data.api_token
+    ElMessage.success(t('profile.bot.rotated'))
+  } catch (e) {
+    ElMessage.error(e?.message || t('common.error'))
+  } finally {
+    botBusy.value = false
+  }
+}
+
+async function copyToken() {
+  if (!plainToken.value) return
+  try {
+    await navigator.clipboard.writeText(plainToken.value)
+    ElMessage.success(t('profile.bot.copied'))
+  } catch {
+    ElMessage.error(t('common.error'))
+  }
+}
+
 onMounted(async () => {
   try {
     await auth.fetchMe()
@@ -251,6 +464,7 @@ onMounted(async () => {
     /* keep cached user */
   }
   syncProfileForm()
+  await loadBotBinding()
 })
 </script>
 
@@ -259,6 +473,32 @@ onMounted(async () => {
   margin: 0 0 16px;
   font-size: 16px;
   font-weight: 600;
+}
+.bot-hint {
+  margin: 0 0 12px;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.bot-empty {
+  margin: 0 0 12px;
+  color: var(--el-text-color-secondary);
+}
+.stage-flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.token-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+.token-text {
+  font-size: 12px;
+  word-break: break-all;
 }
 .avatar-editor {
   display: flex;

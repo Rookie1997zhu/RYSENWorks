@@ -93,7 +93,7 @@ onMounted(async () => {
   try {
     await auth.fetchMe()
   } catch {
-    // 401 handled by interceptor
+    // refresh/logout handled by http interceptor
   }
 })
 </script>
