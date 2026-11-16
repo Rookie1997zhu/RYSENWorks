@@ -28,6 +28,7 @@ urlpatterns = [
     path("api/", include("apps.archive.urls")),
     path("api/", include("apps.pricing.urls")),
     path("api/", include("apps.bots.urls")),
+    path("api/", include("apps.workspace.urls")),
 ]
 
 if settings.DEBUG:

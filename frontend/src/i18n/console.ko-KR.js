@@ -452,6 +452,7 @@ export default {
       role_permission: '기능 권한',
       export: '내보내기',
       arrival_import: '입고 가져오기',
+      arrival_adjust: '입고 납품 수량 증감',
     },
   },
   aiReport: {

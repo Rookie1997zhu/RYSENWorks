@@ -1,5 +1,8 @@
+from decimal import Decimal
+
 from django.conf import settings
 from django.db.models import Count, Exists, F, Max, Min, OuterRef, Q, Subquery
+from django.shortcuts import get_object_or_404
 from rest_framework import serializers
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
@@ -15,7 +18,7 @@ from apps.common.pagination import StandardPagination
 from apps.common.permissions import IsNotCustomerRole, RequirePermission, userHasPermission
 from apps.common.response import fail, ok
 from apps.material_arrivals.models import ArrivalImport, ArrivalManualComplete, ArrivalRow
-from apps.material_arrivals.parser import ArrivalImportError
+from apps.material_arrivals.parser import ArrivalImportError, arrival_status
 from apps.material_arrivals.services import (
     ArrivalManualCompleteError,
     arrivalOrderNorm,
@@ -191,6 +194,55 @@ class ArrivalRowSerializer(serializers.ModelSerializer):
         return data
 
 
+class ArrivalDeliveredDeltaSerializer(serializers.Serializer):
+    """delta 为非 0 整数；正数增加交货，负数减少交货。"""
+
+    delta = serializers.IntegerField(required=True)
+
+    def validate_delta(self, value):
+        if value == 0:
+            raise serializers.ValidationError("增减量不能为 0")
+        return value
+
+
+class ArrivalRowDetailView(APIView):
+    permission_classes = [IsAuthenticated, IsNotCustomerRole, RequirePermission]
+    permission_code = "arrival.adjust"
+
+    def patch(self, request, pk):
+        row = get_object_or_404(ArrivalRow, pk=pk)
+        serializer = ArrivalDeliveredDeltaSerializer(data=request.data)
+        if not serializer.is_valid():
+            return fail("VALIDATION_ERROR", "校验失败", errors=serializer.errors, request=request)
+        delta = Decimal(serializer.validated_data["delta"])
+        current = row.delivered_qty if row.delivered_qty is not None else Decimal("0")
+        delivered = (current + delta).quantize(Decimal("0.0001"))
+        if delivered < 0:
+            return fail(
+                "VALIDATION_ERROR",
+                "交货数量不能减为负数",
+                errors={"delta": ["交货数量不能减为负数"]},
+                request=request,
+            )
+        row.delivered_qty = delivered
+        row.status = arrival_status(row.order_qty, delivered)
+        if row.order_qty is not None:
+            row.delay_qty = (delivered - row.order_qty).quantize(Decimal("0.0001"))
+        else:
+            row.delay_qty = None
+        row.save(update_fields=["delivered_qty", "status", "delay_qty"])
+        show_prices = userHasPermission(request.user, "arrival.import")
+        data = ArrivalRowSerializer(
+            row,
+            context={
+                "request": request,
+                "show_prices": show_prices,
+                "seen_import_id": _seen_import_id(request.user),
+            },
+        ).data
+        return ok(data, message="已更新", request=request)
+
+
 class ArrivalImportSerializer(serializers.ModelSerializer):
     actor_name = serializers.SerializerMethodField()
 
@@ -224,6 +276,32 @@ def _seen_import_id(user):
 
         state = ArrivalReadState.objects.filter(user=user).first()
     return state.last_seen_import_id if state else 0
+
+
+def arrivalStatusForOrderNo(order_no):
+    """与 order-status 单号口径一致：无行则返回 None。"""
+    norm = normalizeOrderNo(order_no)
+    if not norm:
+        return None
+    # 用 aggregate，避免 values().annotate().first() 在 Django 5.2 聚合校验报错
+    stats = (
+        ArrivalRow.objects.annotate(norm_no=arrivalOrderNorm())
+        .filter(norm_no=norm)
+        .aggregate(
+            total=Count("id"),
+            complete=Count("id", filter=Q(status=ArrivalRow.Status.COMPLETE)),
+            partial=Count("id", filter=Q(status=ArrivalRow.Status.PARTIAL)),
+            pending=Count("id", filter=Q(status=ArrivalRow.Status.PENDING)),
+        )
+    )
+    if not stats["total"]:
+        return None
+    return {
+        "total": stats["total"],
+        "complete": stats["complete"],
+        "partial": stats["partial"],
+        "pending": stats["pending"],
+    }
 
 
 class ArrivalListView(APIView):
@@ -273,7 +351,10 @@ class ArrivalListView(APIView):
             many=True,
             context={"request": request, "show_prices": show_prices, "seen_import_id": highlight_after},
         )
-        return paginator.get_paginated_response(serializer.data)
+        response = paginator.get_paginated_response(serializer.data)
+        if "order_no" in params:
+            response.data["data"]["status"] = arrivalStatusForOrderNo(params["order_no"])
+        return response
 
 
 class ArrivalOrderSummaryView(APIView):

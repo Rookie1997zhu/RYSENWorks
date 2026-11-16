@@ -56,12 +56,31 @@ function responseCode(error) {
   return isApiPayload(data) ? data.code : ''
 }
 
-/** Access 过期 / 未认证：可尝试 refresh。业务权限不足的 AUTH_FORBIDDEN 不在此列。 */
+function authFailureText(error) {
+  const data = error.response?.data
+  if (!isApiPayload(data)) return ''
+  const detail = data.errors?.detail
+  const parts = [data.message, detail]
+  if (Array.isArray(detail)) parts.push(...detail)
+  return parts.filter(Boolean).join(' ')
+}
+
+/** JWT / 会话令牌无效（常被 DRF 打成 403 AUTH_FORBIDDEN），与业务无权限区分。 */
+function isInvalidSessionToken(error) {
+  const code = responseCode(error)
+  if (code !== 'AUTH_FORBIDDEN' && error.response?.status !== 403) return false
+  const text = authFailureText(error)
+  if (!text) return false
+  return /令牌|token_not_valid|token is invalid|not valid for any token|token type/i.test(text)
+}
+
+/** Access 过期 / 未认证 / 坏令牌：可尝试 refresh。普通业务 AUTH_FORBIDDEN 不在此列。 */
 function isAuthFailure(error) {
   const status = error.response?.status
   const code = responseCode(error)
   if (status === 401) return true
   if (code === 'AUTH_UNAUTHORIZED') return true
+  if (isInvalidSessionToken(error)) return true
   return false
 }
 
@@ -78,6 +97,19 @@ function shouldAttemptRefresh(config) {
   if (!config || config._skipAuthRefresh || config._retryAfterRefresh) return false
   if (isAuthEndpoint(config)) return false
   return true
+}
+
+function authHandledPayload() {
+  return {
+    code: 'AUTH_UNAUTHORIZED',
+    message: i18n.global.t('errors.AUTH_UNAUTHORIZED'),
+    _authHandled: true,
+  }
+}
+
+/** 会话已由拦截器处理（续期失败并下线），页面 catch 勿再弹业务错误。 */
+export function isAuthHandledError(err) {
+  return Boolean(err && typeof err === 'object' && err._authHandled)
 }
 
 let refreshingPromise = null
@@ -127,9 +159,7 @@ http.interceptors.response.use(
       const auth = useAuthStore()
       if (!auth.refreshToken) {
         await forceLogoutToLogin()
-        const payload = error.response?.data
-        if (isApiPayload(payload)) return Promise.reject(withLocalizedMessage(payload))
-        return Promise.reject(payload || error)
+        return Promise.reject(authHandledPayload())
       }
       try {
         if (!refreshingPromise) {
@@ -144,14 +174,19 @@ http.interceptors.response.use(
         return http.request(config)
       } catch {
         await forceLogoutToLogin()
-        const payload = error.response?.data
-        if (isApiPayload(payload)) return Promise.reject(withLocalizedMessage(payload))
-        return Promise.reject(payload || error)
+        return Promise.reject(authHandledPayload())
       }
     }
 
     if (isAuthFailure(error) && !isAuthEndpoint(config) && config?._retryAfterRefresh) {
       await forceLogoutToLogin()
+      return Promise.reject(authHandledPayload())
+    }
+
+    // refresh 接口本身失败：清会话，勿把 JWT 原文抛给页面
+    if (isAuthFailure(error) && isAuthEndpoint(config) && (config?.url || '').includes('/auth/refresh/')) {
+      await forceLogoutToLogin()
+      return Promise.reject(authHandledPayload())
     }
 
     const payload = error.response?.data

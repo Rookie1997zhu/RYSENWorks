@@ -21,6 +21,20 @@
         </div>
         <div class="meta-actions">
           <div class="meta-action-buttons">
+            <el-button
+              v-if="order && !loading && auth.canManageOrders"
+              @click="emit('request-duplicate', order)"
+            >
+              {{ t('order.duplicate') }}
+            </el-button>
+            <el-button
+              v-if="order && !loading && auth.canDeleteOrders"
+              type="danger"
+              :loading="deleting"
+              @click="deleteOrder"
+            >
+              {{ t('order.delete') }}
+            </el-button>
             <el-button v-if="order && !loading" @click="printDetail">
               {{ t('order.print') }}
             </el-button>
@@ -296,7 +310,7 @@
 
       <StageWorkbench
         v-if="activeStage !== 'done'"
-        :key="`${order.id}-${activeStage}`"
+        :key="order.id"
         :order-id="order.id"
         :stage="activeStage"
         :can-review="auth.canReviewAttachment && needsReview"
@@ -312,7 +326,20 @@
 import { computed, defineAsyncComponent, provide, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { orderAdvanceApi, orderDetailApi, orderImageContentApi, orderMilestoneCreateApi, orderMilestoneDeleteApi, orderMilestoneListApi, orderMilestoneUpdateApi, orderRichFileApi, orderRichMediaApi, orderRollbackApi, orderUpdateApi } from '@/api'
+import {
+  orderAdvanceApi,
+  orderDeleteApi,
+  orderDetailApi,
+  orderImageContentApi,
+  orderMilestoneCreateApi,
+  orderMilestoneDeleteApi,
+  orderMilestoneListApi,
+  orderMilestoneUpdateApi,
+  orderRichFileApi,
+  orderRichMediaApi,
+  orderRollbackApi,
+  orderUpdateApi,
+} from '@/api'
 import { useAuthStore } from '@/stores/auth'
 import { formatDateTime } from '@/utils/formatDateTime'
 import EmptyState from '@/components/EmptyState.vue'
@@ -328,7 +355,7 @@ const props = defineProps({
   showClose: { type: Boolean, default: true },
 })
 
-const emit = defineEmits(['close', 'changed', 'loaded'])
+const emit = defineEmits(['close', 'changed', 'loaded', 'request-duplicate', 'deleted'])
 
 const { t, locale } = useI18n()
 const auth = useAuthStore()
@@ -338,6 +365,7 @@ provide('orderDetail', order)
 const loading = ref(false)
 const advancing = ref(false)
 const rollingBack = ref(false)
+const deleting = ref(false)
 const stageKeys = ['order', 'purchase', 'warehouse', 'production', 'shipping']
 const activeStage = ref('order')
 const milestones = ref([])
@@ -661,6 +689,25 @@ function printDetail() {
   }
   window.addEventListener('afterprint', cleanup)
   window.print()
+}
+
+async function deleteOrder() {
+  if (!order.value?.id || deleting.value) return
+  try {
+    await ElMessageBox.confirm(order.value.order_no, t('order.delete'))
+  } catch {
+    return
+  }
+  deleting.value = true
+  try {
+    await orderDeleteApi(order.value.id)
+    ElMessage.success(t('order.deleteSuccess'))
+    emit('deleted', order.value.id)
+  } catch (e) {
+    ElMessage.error(e?.message || t('order.deleteFailed'))
+  } finally {
+    deleting.value = false
+  }
 }
 
 async function load() {

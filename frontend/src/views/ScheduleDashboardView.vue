@@ -5,14 +5,27 @@
       <div class="header-tools">
         <el-button @click="router.push({ name: 'orders' })">{{ t('nav.orders') }}</el-button>
         <el-button @click="router.push({ name: 'schedule' })">{{ t('dashboard.openCalendar') }}</el-button>
-        <el-button :loading="loading || otherLoading || scheduleLoading" @click="refreshAll">
+        <el-button
+          :loading="loading || workspaceLoading || weatherLoading || staffLoading || otherLoading || scheduleLoading"
+          @click="refreshAll"
+        >
           {{ t('common.refresh') }}
         </el-button>
       </div>
     </div>
 
     <div class="as-of-row">
-      <p class="muted as-of" v-if="payload.as_of">{{ t('dashboard.asOf', { date: payload.as_of }) }}</p>
+      <div class="as-of-weather">
+        <p class="muted as-of" v-if="payload.as_of">{{ t('dashboard.asOf', { date: payload.as_of }) }}</p>
+        <p class="weather-line" v-loading="weatherLoading">
+          <span>{{ weatherDateLabel }}</span>
+          <span v-if="weather.available">
+            · {{ weather.city }} {{ weather.weather_label }}
+            <template v-if="weather.temperature_c != null"> {{ weather.temperature_c }}°C</template>
+          </span>
+          <span v-else-if="!weatherLoading"> · {{ t('dashboard.weatherUnavailable') }}</span>
+        </p>
+      </div>
       <el-radio-group v-model="mustSeeMode" size="small" class="must-see-toggle" @change="persistMustSeeMode">
         <el-radio-button value="urgent">{{ t('dashboard.mustSeeUrgent') }}</el-radio-button>
         <el-radio-button value="window">{{ t('dashboard.mustSeeWindow', { days: aheadDays }) }}</el-radio-button>
@@ -43,6 +56,26 @@
       </aside>
 
       <main class="ops-main">
+        <section class="workspace-summary" v-loading="workspaceLoading">
+          <h3 class="section-title">{{ t('dashboard.workspaceSummary') }}</h3>
+          <div class="metric-groups">
+            <div
+              v-for="group in workspaceMetricGroups"
+              :key="group.key"
+              class="metric-group"
+              :class="group.tone"
+            >
+              <h4 class="metric-group-title">{{ group.title }}</h4>
+              <div class="metric-group-grid">
+                <div v-for="item in group.items" :key="item.key" class="metric-group-item">
+                  <span class="metric-group-label">{{ item.label }}</span>
+                  <b class="metric-group-value">{{ item.value }}</b>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <div class="metric-grid" v-loading="loading">
           <button
             v-for="card in metricCards"
@@ -424,6 +457,40 @@
       </main>
 
       <aside class="ops-side ops-side-right panel">
+        <section class="staff-wall" v-loading="staffLoading">
+          <div class="section-head">
+            <h3 class="section-title">{{ t('dashboard.staffWall') }}</h3>
+          </div>
+          <EmptyState
+            v-if="!staffLoading && !staffItems.length"
+            class="empty-hint"
+            :text="t('dashboard.staffWallEmpty')"
+          />
+          <ul v-else class="staff-wall-list">
+            <li v-for="row in staffItems" :key="row.user_id" class="staff-wall-item">
+              <div class="staff-wall-main">
+                <strong>{{ row.display_name }}</strong>
+                <span class="staff-wall-status">{{ staffStatusText(row) }}</span>
+              </div>
+              <el-select
+                v-if="canEditStaffStatus(row)"
+                size="small"
+                class="staff-status-select"
+                :model-value="row.work_status"
+                :disabled="staffSavingId === row.user_id"
+                @change="(val) => updateStaffStatus(row, val)"
+              >
+                <el-option
+                  v-for="opt in workStatusOptions"
+                  :key="opt.value"
+                  :label="opt.label"
+                  :value="opt.value"
+                />
+              </el-select>
+            </li>
+          </ul>
+        </section>
+
         <div class="section-head">
           <h3 class="section-title">{{ t('dashboard.scheduleSection') }}</h3>
         </div>
@@ -443,7 +510,10 @@
               <li v-for="item in day.items" :key="item.key">
                 <button type="button" class="schedule-item" @click="openOrder(item)">
                   <span class="type-tag" :class="item.source">{{ scheduleItemTypeLabel(item) }}</span>
-                  <span class="schedule-item-text">{{ item.order_no }}</span>
+                  <span
+                    class="schedule-item-text"
+                    :title="scheduleItemTitle(item)"
+                  >{{ scheduleItemTitle(item) }}</span>
                 </button>
               </li>
             </ul>
@@ -474,10 +544,15 @@ import {
   orderAttentionApi,
   orderOtherDeliveryApi,
   orderScheduleApi,
+  orderWorkspaceSummaryApi,
+  workspaceStaffStatusListApi,
+  workspaceStaffStatusUpdateApi,
+  workspaceWeatherApi,
 } from '@/api'
 import EmptyState from '@/components/EmptyState.vue'
 import { refreshApprovalTodo, useApprovalTodo } from '@/composables/useApprovalTodo'
 import { refreshArrivalUnread, useArrivalUnread } from '@/composables/useArrivalUnread'
+import { isAuthHandledError } from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
 import { ATTENTION_AHEAD_DAYS, formatAttentionOffset } from '@/utils/attention'
 
@@ -506,6 +581,11 @@ const router = useRouter()
 const auth = useAuthStore()
 const { todoCount } = useApprovalTodo()
 const { unreadCount: arrivalUnread } = useArrivalUnread()
+
+function toastLoadError(e, fallbackKey = 'common.loadFailed') {
+  if (isAuthHandledError(e)) return
+  ElMessage.error(e?.message || t(fallbackKey))
+}
 
 const APPROVAL_DEFAULT_TITLES = {
   leave: '休假申请书',
@@ -583,6 +663,58 @@ function scheduleItemTypeLabel(item) {
   return t('dashboard.todoTypeDelivery')
 }
 
+function scheduleItemTitle(item) {
+  const no = String(item?.order_no || '').trim()
+  const name = String(item?.name || '').trim()
+  if (no && name) return `${no} ${name}`
+  return no || name || '—'
+}
+
+function formatLeaveRange(leave) {
+  if (!leave?.start_date) return ''
+  const start = String(leave.start_date).slice(5).replace('-', '/')
+  const end = leave.end_date
+    ? String(leave.end_date).slice(5).replace('-', '/')
+    : start
+  return start === end ? start : `${start}～${end}`
+}
+
+function staffStatusText(row) {
+  const used = t('dashboard.usedLeaveDays', { days: row.used_leave_days ?? '0' })
+  if (row.on_leave && row.leave) {
+    const range = formatLeaveRange(row.leave)
+    const leaveLabel =
+      row.leave.form_type === 'sick_leave'
+        ? t('dashboard.onSickLeave')
+        : t('dashboard.onLeave')
+    return range
+      ? `${leaveLabel} ${range}（${used}）`
+      : `${leaveLabel}（${used}）`
+  }
+  const statusLabel = t(`dashboard.workStatus.${row.work_status || 'on_site'}`)
+  const note = String(row.work_note || '').trim()
+  const base = note ? `${statusLabel} · ${note}` : statusLabel
+  return `${base}（${used}）`
+}
+
+function canEditStaffStatus(row) {
+  if (!row?.user_id) return false
+  if (auth.isAdmin) return true
+  return Number(auth.user?.id) === Number(row.user_id)
+}
+
+function formatRatio(done, total) {
+  const d = Number(done) || 0
+  const n = Number(total) || 0
+  if (n <= 0) return String(d)
+  return `${d}/${n}`
+}
+
+function formatRate(rate) {
+  if (rate == null || rate === '') return '—'
+  return `${rate}%`
+}
+
 function formatDate(date) {
   const y = date.getFullYear()
   const m = String(date.getMonth() + 1).padStart(2, '0')
@@ -597,9 +729,49 @@ function addDays(date, days) {
 }
 
 const loading = ref(false)
+const workspaceLoading = ref(false)
+const weatherLoading = ref(false)
+const staffLoading = ref(false)
+const staffSavingId = ref(null)
 const otherLoading = ref(false)
 const otherLoadingMore = ref(false)
 const scheduleLoading = ref(false)
+const workspaceSummary = reactive({
+  as_of: '',
+  week_start: '',
+  week_end: '',
+  overview: {},
+  shipping: {},
+  materials: {},
+  production_qc: {},
+  approvals: null,
+})
+const weather = reactive({
+  as_of: '',
+  weekday: '',
+  city: '',
+  available: false,
+  temperature_c: null,
+  weather_code: null,
+  weather_label: null,
+})
+const staffItems = ref([])
+
+const workStatusOptions = computed(() => [
+  { value: 'on_site', label: t('dashboard.workStatus.on_site') },
+  { value: 'remote', label: t('dashboard.workStatus.remote') },
+  { value: 'travel', label: t('dashboard.workStatus.travel') },
+  { value: 'other', label: t('dashboard.workStatus.other') },
+])
+
+const weatherDateLabel = computed(() => {
+  const date = weather.as_of || payload.as_of || ''
+  const weekday = weather.weekday
+    ? t(`dashboard.weekday.${weather.weekday}`)
+    : ''
+  if (date && weekday) return `${date} ${weekday}`
+  return date || weekday || ''
+})
 const approvalLoading = ref(false)
 const arrivalLoading = ref(false)
 const attachmentLoading = ref(false)
@@ -716,6 +888,146 @@ const filteredTodos = computed(() => {
     rows = rows.filter((row) => row.source === 'delivery' && row.current_stage === activeStage.value)
   }
   return rows
+})
+
+const workspaceMetricGroups = computed(() => {
+  const o = workspaceSummary.overview || {}
+  const ship = workspaceSummary.shipping || {}
+  const mat = workspaceSummary.materials || {}
+  const pq = workspaceSummary.production_qc || {}
+  const groups = [
+    {
+      key: 'overview',
+      tone: 'tone-overview',
+      title: t('dashboard.groupOverview'),
+      items: [
+        {
+          key: 'total_active',
+          label: t('dashboard.metricTotalActive'),
+          value: o.total_active ?? 0,
+        },
+        {
+          key: 'week_orders',
+          label: t('dashboard.metricWeekOrders'),
+          value: o.week_order_count ?? 0,
+        },
+        ...(auth.isAdmin
+          ? [
+              {
+                key: 'week_amount',
+                label: t('dashboard.metricWeekAmount'),
+                value: o.week_order_amount ?? '0.00',
+              },
+            ]
+          : []),
+        {
+          key: 'purchase_complete',
+          label: t('dashboard.metricPurchaseComplete'),
+          value: `${o.purchase_complete_count ?? 0} (${formatRate(o.purchase_complete_rate)})`,
+        },
+        {
+          key: 'warehouse_complete',
+          label: t('dashboard.metricWarehouseComplete'),
+          value: `${o.warehouse_complete_count ?? 0} (${formatRate(o.warehouse_complete_rate)})`,
+        },
+      ],
+    },
+    {
+      key: 'shipping',
+      tone: 'tone-shipping',
+      title: t('dashboard.groupShipping'),
+      items: [
+        {
+          key: 'ship_overdue',
+          label: t('dashboard.metricDeliveryOverdue'),
+          value: ship.overdue ?? 0,
+        },
+        {
+          key: 'ship_today',
+          label: t('dashboard.metricDeliveryToday'),
+          value: ship.today ?? 0,
+        },
+        {
+          key: 'ship_soon',
+          label: t('dashboard.metricDeliverySoon', { days: ship.ahead_days || 7 }),
+          value: ship.soon ?? 0,
+        },
+        {
+          key: 'ship_total',
+          label: t('dashboard.metricShippingTotal'),
+          value: ship.total ?? 0,
+        },
+      ],
+    },
+    {
+      key: 'materials',
+      tone: 'tone-materials',
+      title: t('dashboard.groupMaterials'),
+      items: [
+        {
+          key: 'mat_purchase',
+          label: t('dashboard.metricPurchaseComplete'),
+          value: formatRatio(mat.purchase_complete, mat.purchase_total),
+        },
+        {
+          key: 'mat_warehouse',
+          label: t('dashboard.metricWarehouseInbound'),
+          value: formatRatio(mat.warehouse_complete, mat.warehouse_linked_total),
+        },
+        {
+          key: 'mat_partial',
+          label: t('dashboard.metricPartialInbound'),
+          value: formatRatio(mat.partial_count, mat.partial_open_total),
+        },
+        {
+          key: 'mat_updates',
+          label: t('dashboard.metricArrivalsChanged'),
+          value: mat.arrival_updates ?? 0,
+        },
+      ],
+    },
+    {
+      key: 'production_qc',
+      tone: 'tone-production',
+      title: t('dashboard.groupProductionQc'),
+      items: [
+        {
+          key: 'qc_incoming',
+          label: t('dashboard.metricIncomingQc'),
+          value: formatRatio(pq.incoming_qc_done, pq.incoming_qc_total),
+        },
+        {
+          key: 'qc_finished',
+          label: t('dashboard.metricFinishedQc'),
+          value: formatRatio(pq.finished_qc_done, pq.finished_qc_total),
+        },
+        {
+          key: 'prod_in',
+          label: t('dashboard.metricProductionInProgress'),
+          value: pq.production_in_progress ?? 0,
+        },
+        {
+          key: 'prod_done',
+          label: t('dashboard.metricProductionComplete'),
+          value: pq.production_complete ?? 0,
+        },
+      ],
+    },
+  ]
+  if (auth.isAdmin && workspaceSummary.approvals) {
+    const ap = workspaceSummary.approvals
+    groups.push({
+      key: 'approvals',
+      tone: 'tone-approvals',
+      title: t('dashboard.groupApprovals'),
+      items: [
+        { key: 'ap_leave', label: t('dashboard.metricLeave'), value: ap.leave ?? 0 },
+        { key: 'ap_todo', label: t('dashboard.metricApprovalsTodo'), value: ap.todo ?? 0 },
+        { key: 'ap_done', label: t('dashboard.metricApprovalsDone'), value: ap.done ?? 0 },
+      ],
+    })
+  }
+  return groups
 })
 
 const metricCards = computed(() => {
@@ -863,7 +1175,7 @@ async function loadApprovalsTodo() {
     approvalRows.value = res.data?.items || []
   } catch (e) {
     approvalRows.value = []
-    ElMessage.error(e?.message || t('common.loadFailed'))
+    toastLoadError(e)
   } finally {
     approvalLoading.value = false
   }
@@ -891,7 +1203,7 @@ async function loadArrivalsOpen({ withList = false } = {}) {
   } catch (e) {
     arrivalOpenCount.value = 0
     if (withList || activeFilter.value === 'arrivals_open') arrivalRows.value = []
-    ElMessage.error(e?.message || t('common.loadFailed'))
+    toastLoadError(e)
   } finally {
     arrivalLoading.value = false
   }
@@ -910,7 +1222,7 @@ async function loadArrivalsChanged({ withList = false } = {}) {
     arrivalRows.value = res.data?.items || []
   } catch (e) {
     arrivalRows.value = []
-    ElMessage.error(e?.message || t('common.loadFailed'))
+    toastLoadError(e)
   } finally {
     arrivalLoading.value = false
   }
@@ -929,7 +1241,7 @@ async function loadAttachmentsPending({ withList = false } = {}) {
   } catch (e) {
     attachmentPendingCount.value = 0
     if (withList || activeFilter.value === 'attachments_pending') attachmentRows.value = []
-    ElMessage.error(e?.message || t('common.loadFailed'))
+    toastLoadError(e)
   } finally {
     attachmentLoading.value = false
   }
@@ -962,7 +1274,7 @@ async function loadNotificationRows(params) {
     notificationRows.value = res.data?.items || []
   } catch (e) {
     notificationRows.value = []
-    ElMessage.error(e?.message || t('common.loadFailed'))
+    toastLoadError(e)
   } finally {
     notificationLoading.value = false
   }
@@ -1002,7 +1314,7 @@ async function approveAllPending() {
     ElMessage.success(t('dashboard.approveAllPendingDone', { count }))
     await loadAttachmentsPending({ withList: true })
   } catch (e) {
-    ElMessage.error(e?.message || t('common.error'))
+    toastLoadError(e, 'common.error')
   } finally {
     approveAllLoading.value = false
   }
@@ -1079,9 +1391,83 @@ async function load() {
     payload.milestone = data.milestone || []
     if (data.ahead_days != null) aheadDays.value = Number(data.ahead_days) || ATTENTION_AHEAD_DAYS
   } catch (e) {
-    ElMessage.error(e?.message || t('common.loadFailed'))
+    toastLoadError(e)
   } finally {
     loading.value = false
+  }
+}
+
+async function loadWorkspaceSummary() {
+  if (auth.isCustomer) return
+  workspaceLoading.value = true
+  try {
+    const res = await orderWorkspaceSummaryApi()
+    const data = res.data || {}
+    workspaceSummary.as_of = data.as_of || ''
+    workspaceSummary.week_start = data.week_start || ''
+    workspaceSummary.week_end = data.week_end || ''
+    workspaceSummary.overview = data.overview || {}
+    workspaceSummary.shipping = data.shipping || {}
+    workspaceSummary.materials = data.materials || {}
+    workspaceSummary.production_qc = data.production_qc || {}
+    workspaceSummary.approvals = data.approvals || null
+  } catch (e) {
+    toastLoadError(e)
+  } finally {
+    workspaceLoading.value = false
+  }
+}
+
+async function loadWeather() {
+  if (auth.isCustomer) return
+  weatherLoading.value = true
+  try {
+    const res = await workspaceWeatherApi()
+    const data = res.data || {}
+    weather.as_of = data.as_of || ''
+    weather.weekday = data.weekday || ''
+    weather.city = data.city || ''
+    weather.available = Boolean(data.available)
+    weather.temperature_c = data.temperature_c ?? null
+    weather.weather_code = data.weather_code ?? null
+    weather.weather_label = data.weather_label || null
+  } catch (e) {
+    weather.available = false
+    toastLoadError(e)
+  } finally {
+    weatherLoading.value = false
+  }
+}
+
+async function loadStaffWall() {
+  if (auth.isCustomer) return
+  staffLoading.value = true
+  try {
+    const res = await workspaceStaffStatusListApi()
+    const data = res.data || {}
+    staffItems.value = Array.isArray(data.items) ? data.items : []
+  } catch (e) {
+    staffItems.value = []
+    toastLoadError(e)
+  } finally {
+    staffLoading.value = false
+  }
+}
+
+async function updateStaffStatus(row, status) {
+  if (!canEditStaffStatus(row) || !status) return
+  staffSavingId.value = row.user_id
+  try {
+    await workspaceStaffStatusUpdateApi(row.user_id, {
+      status,
+      note: row.work_note || '',
+    })
+    row.work_status = status
+    ElMessage.success(t('common.saved'))
+  } catch (e) {
+    toastLoadError(e, 'common.saveFailed')
+  } finally {
+    staffSavingId.value = null
   }
 }
 
@@ -1105,6 +1491,7 @@ async function loadSchedule() {
           key: `d-${order.id}-${delivery}`,
           order_id: order.id,
           order_no: order.order_no,
+          name: order.name || '',
           source: 'delivery',
         })
       }
@@ -1114,6 +1501,7 @@ async function loadSchedule() {
             key: `m-${m.id || `${order.id}-${m.date}`}`,
             order_id: order.id,
             order_no: order.order_no,
+            name: order.name || '',
             source: 'milestone',
             kind: m.kind,
             title: m.title,
@@ -1166,7 +1554,7 @@ async function loadOtherDelivery({ append = false } = {}) {
     otherPagination.page_size = pg.page_size || otherPagination.page_size
   } catch (e) {
     if (requestId !== otherRequestId) return
-    ElMessage.error(e?.message || t('common.loadFailed'))
+    toastLoadError(e)
   } finally {
     if (requestId === otherRequestId) {
       otherLoading.value = false
@@ -1200,6 +1588,9 @@ function setupOtherObserver() {
 function refreshAll() {
   const tasks = [
     load().then(() => loadOtherDelivery()),
+    loadWorkspaceSummary(),
+    loadWeather(),
+    loadStaffWall(),
     loadSchedule(),
     loadUnreadCount(),
   ]
@@ -1264,9 +1655,59 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   margin: 0 0 12px;
 }
+.as-of-weather {
+  min-width: 0;
+}
 .as-of {
   margin: 0;
   font-size: 13px;
+}
+.weather-line {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: #334155;
+  min-height: 20px;
+}
+.staff-wall {
+  margin-bottom: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--erp-border, #e5e7eb);
+}
+.staff-wall-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 240px;
+  overflow: auto;
+}
+.staff-wall-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+.staff-wall-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.staff-wall-main strong {
+  font-size: 13px;
+  color: #0f172a;
+}
+.staff-wall-status {
+  font-size: 12px;
+  line-height: 1.4;
+  color: #64748b;
+}
+.staff-status-select {
+  width: 100%;
 }
 .must-see-toggle {
   flex-shrink: 0;
@@ -1289,6 +1730,65 @@ onBeforeUnmount(() => {
 }
 .ops-main {
   min-width: 0;
+}
+.workspace-summary {
+  margin-bottom: 16px;
+}
+.metric-groups {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.metric-group {
+  border: 1px solid var(--erp-border, #e5e7eb);
+  border-radius: var(--erp-radius-lg, 12px);
+  padding: 12px 14px;
+  background: #fff;
+}
+.metric-group-title {
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #334155;
+}
+.metric-group-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 10px;
+}
+.metric-group-item {
+  min-width: 0;
+}
+.metric-group-label {
+  display: block;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--erp-muted, #64748b);
+  min-height: 28px;
+}
+.metric-group-value {
+  display: block;
+  font-size: 20px;
+  font-weight: 700;
+  color: #0f172a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.metric-group.tone-overview {
+  background: #f8fafc;
+}
+.metric-group.tone-shipping {
+  background: #e7f0f8;
+}
+.metric-group.tone-materials {
+  background: #fff0e7;
+}
+.metric-group.tone-production {
+  background: #e7f5e5;
+}
+.metric-group.tone-approvals {
+  background: #f9eafb;
 }
 .metric-grid {
   display: grid;
@@ -1607,6 +2107,9 @@ onBeforeUnmount(() => {
   .ops-side {
     position: static;
   }
+  .metric-groups {
+    grid-template-columns: 1fr;
+  }
   .metric-grid {
     grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
   }
@@ -1614,6 +2117,9 @@ onBeforeUnmount(() => {
 @media (max-width: 560px) {
   .metric-grid {
     grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  }
+  .metric-group-grid {
+    grid-template-columns: 1fr 1fr;
   }
 }
 </style>

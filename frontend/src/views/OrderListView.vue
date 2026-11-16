@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="page">
     <div class="header-row">
       <h2 class="page-title">{{ auth.isCustomer ? t('nav.myOrders') : t('order.list') }}</h2>
@@ -39,13 +39,20 @@
           <div class="tabs-tools">
             <el-select
               v-model="listSortField"
-              clearable
               class="sort-select"
               :placeholder="t('order.sortBy')"
               @change="onToolbarSortChange"
             >
               <el-option :label="t('order.sortOrderNo')" value="order_no" />
               <el-option :label="t('order.sortDeliveryDate')" value="delivery_date" />
+            </el-select>
+            <el-select
+              v-model="listSortDir"
+              class="sort-dir-select"
+              @change="onToolbarSortDirChange"
+            >
+              <el-option :label="t('order.sortAsc')" value="ascending" />
+              <el-option :label="t('order.sortDesc')" value="descending" />
             </el-select>
             <SearchCapsule
               v-model="listSearch"
@@ -146,15 +153,13 @@
               </template>
             </el-table-column>
             <el-table-column
-              v-if="auth.canManageOrders || auth.canEditOrders || auth.canDeleteOrders"
+              v-if="auth.canEditOrders"
               :label="t('common.actions')"
-              width="240"
+              width="100"
               fixed="right"
             >
               <template #default="{ row }">
-                <el-button v-if="auth.canManageOrders" size="small" @click.stop="openDuplicate(row)">{{ t('order.duplicate') }}</el-button>
-                <el-button v-if="auth.canEditOrders" size="small" @click.stop="openEdit(row)">{{ t('order.edit') }}</el-button>
-                <el-button v-if="auth.canDeleteOrders" size="small" type="danger" @click.stop="removeOrder(row)">{{ t('order.delete') }}</el-button>
+                <el-button size="small" @click.stop="openEdit(row)">{{ t('order.edit') }}</el-button>
               </template>
             </el-table-column>
           </el-table>
@@ -164,7 +169,7 @@
               v-for="row in orders"
               :key="row.id"
               class="cover-card"
-              :class="{ selected: row.id === selectedOrderId }"
+              :class="coverCardClass(row)"
               @click="selectOrder(row)"
             >
               <div class="cover-media">
@@ -212,10 +217,8 @@
                     <span v-else>—</span>
                   </template>
                 </p>
-                <div v-if="auth.canManageOrders || auth.canEditOrders || auth.canDeleteOrders" class="cover-actions">
-                  <el-button v-if="auth.canManageOrders" size="small" @click.stop="openDuplicate(row)">{{ t('order.duplicate') }}</el-button>
-                  <el-button v-if="auth.canEditOrders" size="small" @click.stop="openEdit(row)">{{ t('order.edit') }}</el-button>
-                  <el-button v-if="auth.canDeleteOrders" size="small" type="danger" @click.stop="removeOrder(row)">{{ t('order.delete') }}</el-button>
+                <div v-if="auth.canEditOrders" class="cover-actions">
+                  <el-button size="small" @click.stop="openEdit(row)">{{ t('order.edit') }}</el-button>
                 </div>
               </div>
             </article>
@@ -237,6 +240,8 @@
           ref="detailPanelRef"
           :order-id="selectedOrderId"
           :initial-stage="selectedStage"
+          @request-duplicate="openDuplicate"
+          @deleted="onDetailDeleted"
           :focus-stage="route.query.focusStage === '1'"
           @close="closeDetail"
           @changed="onDetailChanged"
@@ -464,17 +469,43 @@ const pagination = reactive({
 })
 let listObserver = null
 let listRequestId = 0
+function secondaryOrderingFromSort(sortValue) {
+  const raw = String(sortValue || '')
+  const parts = raw.split(',').map((part) => part.trim()).filter(Boolean)
+  const secondary = parts.find((part) => part.replace(/^-/, '') !== 'customer') || ''
+  return fromOrderingParam(secondary)
+}
+
+function buildCustomerGroupedOrdering(field, order) {
+  const secondary = toOrderingParam(field, order, ORDER_SORT_FIELDS)
+  if (!secondary) return 'customer,-delivery_date'
+  return `customer,${secondary}`
+}
+
 const listSortField = computed({
   get() {
-    const { prop } = fromOrderingParam(query.sort)
-    return TOOLBAR_SORT_FIELDS.has(prop) ? prop : ''
+    const { prop } = secondaryOrderingFromSort(query.sort)
+    return TOOLBAR_SORT_FIELDS.has(prop) ? prop : 'delivery_date'
   },
   set(field) {
-    if (!field) {
-      query.sort = ''
-      return
-    }
-    query.sort = toOrderingParam(field, defaultOrderForField(field), ORDER_SORT_FIELDS)
+    const nextField = TOOLBAR_SORT_FIELDS.has(field) ? field : 'delivery_date'
+    const { order } = secondaryOrderingFromSort(query.sort)
+    query.sort = buildCustomerGroupedOrdering(
+      nextField,
+      order === 'ascending' || order === 'descending' ? order : defaultOrderForField(nextField),
+    )
+  },
+})
+
+const listSortDir = computed({
+  get() {
+    const { order } = secondaryOrderingFromSort(query.sort)
+    if (order === 'ascending' || order === 'descending') return order
+    return defaultOrderForField(listSortField.value)
+  },
+  set(order) {
+    const dir = order === 'ascending' ? 'ascending' : 'descending'
+    query.sort = buildCustomerGroupedOrdering(listSortField.value, dir)
   },
 })
 const loading = ref(false)
@@ -654,10 +685,19 @@ function syncTableSortIndicator() {
 }
 
 function onToolbarSortChange(field) {
-  listSortField.value = field || ''
+  listSortField.value = field || 'delivery_date'
+}
+
+function onToolbarSortDirChange(order) {
+  listSortDir.value = order || 'descending'
 }
 
 function onSortChange({ prop, order }) {
+  if (!order || !ORDER_SORT_FIELDS.has(prop)) return
+  if (TOOLBAR_SORT_FIELDS.has(prop)) {
+    query.sort = buildCustomerGroupedOrdering(prop, order)
+    return
+  }
   query.sort = toOrderingParam(prop, order, ORDER_SORT_FIELDS)
 }
 
@@ -804,7 +844,12 @@ async function load({ append = false } = {}) {
     }
     const q = (query.q || '').trim()
     if (q) params.search = q
-    if (query.sort) params.ordering = query.sort
+    params.ordering = query.sort
+      ? (String(query.sort).includes('customer') ? query.sort : buildCustomerGroupedOrdering(
+          secondaryOrderingFromSort(query.sort).prop || 'delivery_date',
+          secondaryOrderingFromSort(query.sort).order || defaultOrderForField('delivery_date'),
+        ))
+      : 'customer,-delivery_date'
     const res = await orderListApi(params)
     if (requestId !== listRequestId) return
     const payload = res.data || {}
@@ -909,8 +954,31 @@ async function openEdit(row) {
   dialogVisible.value = true
 }
 
-function rowClassName({ row }) {
-  return row.id === selectedOrderId.value ? 'is-selected-row' : ''
+function isCustomerGroupStart(row, rowIndex) {
+  if (rowIndex <= 0) return true
+  return orders.value[rowIndex - 1]?.customer !== row.customer
+}
+
+function rowClassName({ row, rowIndex }) {
+  const classes = [`stage-tone-${row.current_stage || 'order'}`]
+  if (row.id === selectedOrderId.value) classes.push('is-selected-row')
+  if (row.border_tone) classes.push(`border-tone-${row.border_tone}`)
+  if (isCustomerGroupStart(row, rowIndex)) classes.push('customer-group-start')
+  return classes.join(' ')
+}
+
+function coverCardClass(row) {
+  const index = orders.value.findIndex((item) => item.id === row.id)
+  const classes = [`stage-tone-${row.current_stage || 'order'}`]
+  if (row.id === selectedOrderId.value) classes.push('selected')
+  if (row.border_tone) classes.push(`border-tone-${row.border_tone}`)
+  if (isCustomerGroupStart(row, index)) classes.push('customer-group-start')
+  return classes
+}
+
+function onDetailDeleted() {
+  closeDetail()
+  load()
 }
 
 async function selectOrder(row) {
@@ -1366,6 +1434,73 @@ onMounted(async () => {
 }
 .order-tabs :deep(.el-tabs__header) {
   margin-bottom: 0;
+}
+.sort-dir-select {
+  width: 100px;
+}
+:deep(.customer-group-start td) {
+  border-top: 3px solid #334155 !important;
+}
+:deep(tr.border-tone-overdue > td) {
+  box-shadow: inset 0 0 0 2px #c62828;
+}
+:deep(tr.border-tone-due_soon > td) {
+  box-shadow: inset 0 0 0 2px #ef6c00;
+}
+:deep(tr.border-tone-early_ship > td) {
+  box-shadow: inset 0 0 0 2px #2e7d32;
+}
+:deep(.stage-tone-order .el-tag),
+.cover-card.stage-tone-order {
+  --stage-tone: #64748b;
+}
+:deep(.stage-tone-purchase .el-tag),
+.cover-card.stage-tone-purchase {
+  --stage-tone: #2563eb;
+}
+:deep(.stage-tone-warehouse .el-tag),
+.cover-card.stage-tone-warehouse {
+  --stage-tone: #7c3aed;
+}
+:deep(.stage-tone-production .el-tag),
+.cover-card.stage-tone-production {
+  --stage-tone: #d97706;
+}
+:deep(.stage-tone-shipping .el-tag),
+.cover-card.stage-tone-shipping {
+  --stage-tone: #0f766e;
+}
+:deep(.stage-tone-done .el-tag),
+.cover-card.stage-tone-done {
+  --stage-tone: #16a34a;
+}
+:deep(tr.stage-tone-order td:nth-child(1)),
+:deep(tr.stage-tone-purchase td:nth-child(1)),
+:deep(tr.stage-tone-warehouse td:nth-child(1)),
+:deep(tr.stage-tone-production td:nth-child(1)),
+:deep(tr.stage-tone-shipping td:nth-child(1)),
+:deep(tr.stage-tone-done td:nth-child(1)) {
+  box-shadow: inset 4px 0 0 var(--stage-tone, transparent);
+}
+.cover-card.customer-group-start {
+  border-top: 3px solid #334155;
+}
+.cover-card.border-tone-overdue {
+  box-shadow: 0 0 0 3px #c62828;
+}
+.cover-card.border-tone-due_soon {
+  box-shadow: 0 0 0 3px #ef6c00;
+}
+.cover-card.border-tone-early_ship {
+  box-shadow: 0 0 0 3px #2e7d32;
+}
+.cover-card.stage-tone-order,
+.cover-card.stage-tone-purchase,
+.cover-card.stage-tone-warehouse,
+.cover-card.stage-tone-production,
+.cover-card.stage-tone-shipping,
+.cover-card.stage-tone-done {
+  border-left: 4px solid var(--stage-tone, #94a3b8);
 }
 @media (max-width: 1024px) {
   .split {

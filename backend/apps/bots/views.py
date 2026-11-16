@@ -13,6 +13,7 @@ from apps.bots.services import (
 )
 from apps.common.permissions import IsAdminRole, IsNotCustomerRole
 from apps.common.response import fail, ok
+from apps.common.system_settings import reminderConfig
 from apps.orders.attention import (
     attentionLevel,
     countDeliveryByLevel,
@@ -20,7 +21,6 @@ from apps.orders.attention import (
     deliveryAttentionQuerySet,
     milestoneAttentionQuerySet,
     offsetDays,
-    reminderConfig,
 )
 from apps.orders.models import Order
 from apps.orders.views import OrderViewSet

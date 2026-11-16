@@ -698,7 +698,10 @@ async function openDialog() {
   const creating = !bom.value && canWrite.value
   if (creating) await createBlank()
   infoDefaultOpen.value = creating ? ['info'] : []
-  if (bom.value) dialogVisible.value = true
+  if (bom.value) {
+    await loadDocuments({ silent: true })
+    dialogVisible.value = true
+  }
 }
 
 async function createAnother() {
@@ -951,8 +954,8 @@ watch(
     stopDocumentPoll()
     activeId.value = null
     activeDocumentId.value = null
+    documents.value = []
     loadList()
-    loadDocuments()
   },
   { immediate: true },
 )

@@ -46,6 +46,7 @@ INSTALLED_APPS = [
     "apps.hs_vectors",
     "apps.archive",
     "apps.pricing",
+    "apps.workspace",
 ]
 
 MIDDLEWARE = [
@@ -169,6 +170,13 @@ ARCHIVE_ORDERS_ROOT = os.getenv("ARCHIVE_ORDERS_ROOT", "")
 GOTENBERG_URL = os.getenv("GOTENBERG_URL", "")
 GOTENBERG_CONVERT_MAX_BYTES = int(os.getenv("GOTENBERG_CONVERT_MAX_BYTES", str(20 * 1024 * 1024)))
 GOTENBERG_CONVERT_TIMEOUT = int(os.getenv("GOTENBERG_CONVERT_TIMEOUT", "120"))
+
+# 工作台天气（Open-Meteo；默认东莞）
+WEATHER_LAT = float(os.getenv("WEATHER_LAT", "23.02"))
+WEATHER_LON = float(os.getenv("WEATHER_LON", "113.75"))
+WEATHER_CITY = os.getenv("WEATHER_CITY", "东莞")
+WEATHER_CACHE_SECONDS = int(os.getenv("WEATHER_CACHE_SECONDS", "1800"))
+WEATHER_TIMEOUT_SECONDS = float(os.getenv("WEATHER_TIMEOUT_SECONDS", "3"))
 
 
 AUTH_USER_MODEL = "accounts.User"

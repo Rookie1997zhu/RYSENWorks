@@ -9,6 +9,7 @@ from apps.material_arrivals.views import (
     ArrivalPreviewView,
     ArrivalReadView,
     ArrivalRemovedView,
+    ArrivalRowDetailView,
     ArrivalTranslationView,
     ArrivalUnmatchedView,
     ArrivalUnreadView,
@@ -16,6 +17,7 @@ from apps.material_arrivals.views import (
 
 urlpatterns = [
     path("material-arrivals/", ArrivalListView.as_view(), name="arrival_list"),
+    path("material-arrivals/<int:pk>/", ArrivalRowDetailView.as_view(), name="arrival_row_detail"),
     path("material-arrivals/orders/", ArrivalOrderSummaryView.as_view(), name="arrival_orders"),
     path("material-arrivals/order-status/", ArrivalOrderStatusView.as_view(), name="arrival_order_status"),
     path("material-arrivals/unmatched/", ArrivalUnmatchedView.as_view(), name="arrival_unmatched"),

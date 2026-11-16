@@ -115,6 +115,30 @@ class OrderDuplicateApiTests(TestCase):
         self.source.refresh_from_db()
         self.assertEqual(self.source.current_stage, Order.Stage.PURCHASE)
 
+    def test_stage_attachments_summary_counts_panel_zone(self):
+        StageAttachment.objects.create(
+            order=self.source,
+            stage=Order.Stage.PURCHASE,
+            folder=None,
+            file=SimpleUploadedFile("zone-bom.txt", b"bom", content_type="text/plain"),
+            original_name="zone-bom.txt",
+            is_image=False,
+            display_zone=StageAttachment.DisplayZone.BOM,
+            conversion_status=StageAttachment.ConversionStatus.NOT_REQUIRED,
+            review_status=StageAttachment.ReviewStatus.NONE,
+            uploaded_by=self.admin,
+        )
+        res = self.client.get(f"/api/orders/{self.source.id}/stages/purchase/attachments/summary/")
+        self.assertEqual(res.status_code, 200, res.data)
+        data = res.data["data"]
+        self.assertEqual(data["file_count"], 1)
+        self.assertEqual(data["folder_count"], 2)
+        self.assertEqual(data["pending_review_count"], 0)
+        listing = self.client.get(f"/api/orders/{self.source.id}/stages/purchase/attachments/")
+        self.assertEqual(listing.status_code, 200, listing.data)
+        for row in listing.data["data"]:
+            self.assertEqual(row.get("preview_pdf_url") or "", "")
+
     def test_duplicate_order_no_conflict(self):
         res = self.client.post(
             f"/api/orders/{self.source.id}/duplicate/",

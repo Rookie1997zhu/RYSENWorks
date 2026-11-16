@@ -105,6 +105,43 @@ class RolePermission(models.Model):
         return f"{self.role}:{self.code}={self.allowed}"
 
 
+class StaffWorkStatus(models.Model):
+    """内部员工工作状态（居家/出差等）；与休假审批独立，展示时休假优先。"""
+
+    class Status(models.TextChoices):
+        ON_SITE = "on_site", "在岗"
+        REMOTE = "remote", "居家办公"
+        TRAVEL = "travel", "出差"
+        OTHER = "other", "其他"
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="work_status",
+    )
+    status = models.CharField(
+        max_length=16,
+        choices=Status.choices,
+        default=Status.ON_SITE,
+    )
+    note = models.CharField(max_length=200, blank=True, default="")
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="updated_work_statuses",
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "员工工作状态"
+        verbose_name_plural = "员工工作状态"
+
+    def __str__(self):
+        return f"{self.user_id}:{self.status}"
+
+
 class WechatBinding(models.Model):
     """微信小程序 openid 与员工账号的一对一绑定。"""
 

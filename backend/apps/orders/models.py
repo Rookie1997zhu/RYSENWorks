@@ -46,6 +46,8 @@ class Order(models.Model):
     remark = models.TextField(blank=True, default="")
     image_html = models.TextField(blank=True, default="")
     current_stage = models.CharField(max_length=20, choices=Stage.choices, default=Stage.ORDER)
+    # 曾逾期粘性标记：一旦交期逾期过则保留，供列表红框（含生产完成后）
+    had_delivery_overdue = models.BooleanField(default=False)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="created_orders"
     )

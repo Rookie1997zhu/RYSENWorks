@@ -71,8 +71,32 @@
           <el-table-column prop="order_qty" :label="t('arrival.orderQty')" width="100" sortable="custom">
             <template #default="{ row }"><ArrivalValueCell :row="row" field="order_qty" /></template>
           </el-table-column>
-          <el-table-column prop="delivered_qty" :label="t('arrival.deliveredQty')" width="110" sortable="custom">
-            <template #default="{ row }"><ArrivalValueCell :row="row" field="delivered_qty" /></template>
+          <el-table-column prop="delivered_qty" :label="t('arrival.deliveredQty')" width="200" sortable="custom">
+            <template #default="{ row }">
+              <div class="delivered-cell">
+                <ArrivalValueCell :row="row" field="delivered_qty" />
+                <template v-if="canAdjust">
+                  <el-button
+                    link
+                    type="primary"
+                    size="small"
+                    :disabled="isDeliveredSaving(row.id)"
+                    @click="adjustDeliveredQty(row, 'increase')"
+                  >
+                    {{ t('arrival.qtyIncrease') }}
+                  </el-button>
+                  <el-button
+                    link
+                    type="primary"
+                    size="small"
+                    :disabled="isDeliveredSaving(row.id)"
+                    @click="adjustDeliveredQty(row, 'decrease')"
+                  >
+                    {{ t('arrival.qtyDecrease') }}
+                  </el-button>
+                </template>
+              </div>
+            </template>
           </el-table-column>
           <el-table-column prop="delay_qty" :label="t('arrival.delayQty')" width="100" sortable="custom">
             <template #default="{ row }"><ArrivalValueCell :row="row" field="delay_qty" /></template>
@@ -109,8 +133,32 @@
                   <el-table-column :label="t('arrival.orderQty')" width="100">
                     <template #default="{ row: line }"><ArrivalValueCell :row="line" field="order_qty" /></template>
                   </el-table-column>
-                  <el-table-column :label="t('arrival.deliveredQty')" width="110">
-                    <template #default="{ row: line }"><ArrivalValueCell :row="line" field="delivered_qty" /></template>
+                  <el-table-column :label="t('arrival.deliveredQty')" width="200">
+                    <template #default="{ row: line }">
+                      <div class="delivered-cell">
+                        <ArrivalValueCell :row="line" field="delivered_qty" />
+                        <template v-if="canAdjust">
+                          <el-button
+                            link
+                            type="primary"
+                            size="small"
+                            :disabled="isDeliveredSaving(line.id)"
+                            @click="adjustDeliveredQty(line, 'increase')"
+                          >
+                            {{ t('arrival.qtyIncrease') }}
+                          </el-button>
+                          <el-button
+                            link
+                            type="primary"
+                            size="small"
+                            :disabled="isDeliveredSaving(line.id)"
+                            @click="adjustDeliveredQty(line, 'decrease')"
+                          >
+                            {{ t('arrival.qtyDecrease') }}
+                          </el-button>
+                        </template>
+                      </div>
+                    </template>
                   </el-table-column>
                   <el-table-column :label="t('arrival.planDate')" width="130">
                     <template #default="{ row: line }"><ArrivalValueCell :row="line" field="plan_date" /></template>
@@ -226,6 +274,7 @@ import {
   arrivalPreviewApi,
   arrivalReadApi,
   arrivalRemovedApi,
+  arrivalRowAdjustDeliveredApi,
   arrivalUnreadApi,
 } from '@/api'
 import { refreshArrivalUnread, useArrivalUnread } from '@/composables/useArrivalUnread'
@@ -269,7 +318,9 @@ const { t, locale } = useI18n()
 const auth = useAuthStore()
 const { unreadCount } = useArrivalUnread()
 const canImport = computed(() => auth.can('arrival.import'))
+const canAdjust = computed(() => auth.can('arrival.adjust'))
 const showPrices = computed(() => canImport.value)
+const deliveredSavingIds = ref(new Set())
 
 const rows = ref([])
 const orders = ref([])
@@ -447,6 +498,73 @@ function reload() {
 
 function onSearch() {
   reload()
+}
+
+function isDeliveredSaving(id) {
+  return deliveredSavingIds.value.has(id)
+}
+
+function applyDeliveredUpdate(data) {
+  if (!data?.id) return
+  const patch = {
+    delivered_qty: data.delivered_qty,
+    status: data.status,
+    delay_qty: data.delay_qty,
+  }
+  const main = rows.value.find((item) => item.id === data.id)
+  if (main) Object.assign(main, patch)
+  for (const order of orders.value) {
+    const line = (order.lines || []).find((item) => item.id === data.id)
+    if (line) Object.assign(line, patch)
+  }
+}
+
+function parsePositiveInt(raw) {
+  const text = String(raw ?? '').trim()
+  if (!/^[1-9]\d*$/.test(text)) return null
+  const value = Number(text)
+  return Number.isSafeInteger(value) ? value : null
+}
+
+async function adjustDeliveredQty(row, mode) {
+  if (!canAdjust.value || !row?.id || deliveredSavingIds.value.has(row.id)) return
+  const title = mode === 'decrease' ? t('arrival.qtyDecrease') : t('arrival.qtyIncrease')
+  let amount
+  try {
+    const { value } = await ElMessageBox.prompt(t('arrival.qtyAdjustPrompt'), title, {
+      confirmButtonText: t('common.confirm'),
+      cancelButtonText: t('common.cancel'),
+      inputPattern: /^[1-9]\d*$/,
+      inputErrorMessage: t('arrival.qtyAdjustInvalid'),
+    })
+    amount = parsePositiveInt(value)
+  } catch {
+    return
+  }
+  if (amount == null) {
+    ElMessage.error(t('arrival.qtyAdjustInvalid'))
+    return
+  }
+  const delta = mode === 'decrease' ? -amount : amount
+  const nextSaving = new Set(deliveredSavingIds.value)
+  nextSaving.add(row.id)
+  deliveredSavingIds.value = nextSaving
+  try {
+    const res = await arrivalRowAdjustDeliveredApi(row.id, delta)
+    const data = res.data || {}
+    applyDeliveredUpdate(data)
+    Object.assign(row, {
+      delivered_qty: data.delivered_qty,
+      status: data.status,
+      delay_qty: data.delay_qty,
+    })
+  } catch (e) {
+    ElMessage.error(e?.message || t('common.error'))
+  } finally {
+    const done = new Set(deliveredSavingIds.value)
+    done.delete(row.id)
+    deliveredSavingIds.value = done
+  }
 }
 
 function onViewChange(mode) {
@@ -647,6 +765,12 @@ onMounted(async () => {
 }
 .expand-lines {
   padding: 8px 12px 8px 48px;
+}
+.delivered-cell {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
 }
 .progress-line {
   display: flex;

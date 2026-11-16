@@ -18,6 +18,7 @@ from apps.orders.views import (
     PurchaseSamplePriceSheetView,
     StageAttachmentDetailView,
     StageAttachmentListCreateView,
+    StageAttachmentSummaryView,
     StageAttachmentApproveAllPendingView,
     StageAttachmentPendingReviewView,
     StageAttachmentReviewView,
@@ -125,6 +126,11 @@ urlpatterns = [
         "orders/<int:order_id>/stages/<str:stage>/attachments/",
         StageAttachmentListCreateView.as_view(),
         name="stage_attachments",
+    ),
+    path(
+        "orders/<int:order_id>/stages/<str:stage>/attachments/summary/",
+        StageAttachmentSummaryView.as_view(),
+        name="stage_attachments_summary",
     ),
     path(
         "orders/<int:order_id>/stages/<str:stage>/attachments/<int:attachment_id>/",

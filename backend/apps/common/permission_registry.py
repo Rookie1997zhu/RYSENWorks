@@ -74,6 +74,7 @@ PERMISSIONS: tuple[PermissionDef, ...] = (
     PermissionDef("inventory.delete", "inventory", "delete", _only("warehouse"), depends_on="inventory.view"),
     PermissionDef("holiday.manage", "holiday", "manage", _all(False)),
     PermissionDef("arrival.import", "arrival", "import", _only("purchase")),
+    PermissionDef("arrival.adjust", "arrival", "adjust", _only("purchase", "warehouse")),
 )
 
 PERMISSION_BY_CODE = {item.code: item for item in PERMISSIONS}

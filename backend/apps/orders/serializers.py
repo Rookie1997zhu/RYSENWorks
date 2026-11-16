@@ -103,11 +103,18 @@ class StageAttachmentSerializer(serializers.ModelSerializer):
         request = self.context.get("request")
         if not request or not request.user.is_authenticated:
             return ""
+        # 列表默认不为图片/原生 PDF 再签 preview（前端用 file_url）；
+        # 仅转换预览 PDF，或显式 include_preview_pdf_url 时签发。
+        include_all = bool(self.context.get("include_preview_pdf_url"))
+        has_converted_preview = bool(obj.preview_pdf)
+        is_native_pdf = (obj.original_name or "").lower().endswith(".pdf")
+        if not include_all and not has_converted_preview:
+            return ""
+        if not (has_converted_preview or is_native_pdf or obj.is_image):
+            return ""
         from apps.orders.stage_media_urls import buildAttachmentSignedUrl
 
-        if obj.preview_pdf or (obj.original_name or "").lower().endswith(".pdf") or obj.is_image:
-            return buildAttachmentSignedUrl(request, obj, "preview")
-        return ""
+        return buildAttachmentSignedUrl(request, obj, "preview")
 
 
 class StageCommentSerializer(serializers.ModelSerializer):
@@ -258,6 +265,8 @@ class OrderListSerializer(serializers.ModelSerializer):
     has_unread_mention = serializers.SerializerMethodField()
     has_unread_reply = serializers.SerializerMethodField()
     cover_image_url = serializers.SerializerMethodField()
+    delivery_offset_days = serializers.SerializerMethodField()
+    border_tone = serializers.SerializerMethodField()
 
     class Meta:
         model = Order
@@ -279,6 +288,9 @@ class OrderListSerializer(serializers.ModelSerializer):
             "remark",
             "current_stage",
             "current_stage_label",
+            "had_delivery_overdue",
+            "delivery_offset_days",
+            "border_tone",
             "created_by",
             "created_by_name",
             "created_at",
@@ -290,6 +302,28 @@ class OrderListSerializer(serializers.ModelSerializer):
             "cover_image_url",
         )
         read_only_fields = fields
+
+    def _today(self):
+        from django.utils import timezone
+
+        return self.context.get("today") or timezone.localdate()
+
+    def get_delivery_offset_days(self, obj):
+        from apps.orders.attention import offsetDays
+
+        return offsetDays(obj.delivery_date, self._today())
+
+    def get_border_tone(self, obj):
+        from apps.orders.attention import borderTone
+
+        shipping_map = self.context.get("shipping_entered_by_order_id") or {}
+        return borderTone(
+            delivery_date=obj.delivery_date,
+            today=self._today(),
+            current_stage=obj.current_stage,
+            had_delivery_overdue=bool(obj.had_delivery_overdue),
+            shipping_entered_date=shipping_map.get(obj.id),
+        )
 
     def get_created_by_name(self, obj):
         return user_display_name(obj.created_by)

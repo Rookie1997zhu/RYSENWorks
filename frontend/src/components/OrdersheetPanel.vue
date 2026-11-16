@@ -538,6 +538,7 @@ function onSelectSheet(id) {
 
 async function openDialog() {
   if (!sheet.value && canWrite.value) await createBlank()
+  await loadDocuments({ silent: true })
   dialogVisible.value = true
 }
 
@@ -778,8 +779,9 @@ watch(
     stopPoll()
     stopDocumentPoll()
     applySheet(null)
+    documents.value = []
+    activeDocumentId.value = null
     loadList()
-    loadDocuments()
   },
   { immediate: true },
 )

@@ -43,8 +43,32 @@
         <el-table-column :label="t('arrival.orderQty')" width="100">
           <template #default="{ row }"><ArrivalValueCell :row="row" field="order_qty" /></template>
         </el-table-column>
-        <el-table-column :label="t('arrival.deliveredQty')" width="110">
-          <template #default="{ row }"><ArrivalValueCell :row="row" field="delivered_qty" /></template>
+        <el-table-column :label="t('arrival.deliveredQty')" width="200">
+          <template #default="{ row }">
+            <div class="delivered-cell">
+              <ArrivalValueCell :row="row" field="delivered_qty" />
+              <template v-if="canAdjust">
+                <el-button
+                  link
+                  type="primary"
+                  size="small"
+                  :disabled="isDeliveredSaving(row.id)"
+                  @click="adjustDeliveredQty(row, 'increase')"
+                >
+                  {{ t('arrival.qtyIncrease') }}
+                </el-button>
+                <el-button
+                  link
+                  type="primary"
+                  size="small"
+                  :disabled="isDeliveredSaving(row.id)"
+                  @click="adjustDeliveredQty(row, 'decrease')"
+                >
+                  {{ t('arrival.qtyDecrease') }}
+                </el-button>
+              </template>
+            </div>
+          </template>
         </el-table-column>
         <el-table-column :label="t('arrival.planDate')" width="130">
           <template #default="{ row }"><ArrivalValueCell :row="row" field="plan_date" /></template>
@@ -71,10 +95,16 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ElMessage } from 'element-plus'
-import { arrivalListApi, arrivalOrderStatusApi, arrivalTranslationApi } from '@/api'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import {
+  arrivalListApi,
+  arrivalOrderStatusApi,
+  arrivalRowAdjustDeliveredApi,
+  arrivalTranslationApi,
+} from '@/api'
 import ArrivalValueCell from '@/components/ArrivalValueCell.vue'
 import EmptyState from '@/components/EmptyState.vue'
+import { useAuthStore } from '@/stores/auth'
 
 const props = defineProps({
   orderNo: { type: String, default: '' },
@@ -83,6 +113,8 @@ const props = defineProps({
 const TEXT_FIELDS = ['part_name', 'specification', 'supplier']
 
 const { t, locale } = useI18n()
+const auth = useAuthStore()
+const canAdjust = computed(() => auth.can('arrival.adjust'))
 const loading = ref(false)
 const translating = ref(false)
 const showTranslation = ref(false)
@@ -90,6 +122,7 @@ const translations = ref({})
 const status = ref(null)
 const lines = ref([])
 const linesTotal = ref(0)
+const deliveredSavingIds = ref(new Set())
 
 const arrivalsLink = computed(() => ({
   name: 'arrivals',
@@ -161,6 +194,67 @@ async function toggleTranslation() {
     }
   } finally {
     translating.value = false
+  }
+}
+
+async function refreshStatus(orderNo) {
+  try {
+    const statusRes = await arrivalOrderStatusApi(orderNo)
+    status.value = statusRes.data?.items?.[orderNo] || null
+  } catch {
+    /* keep previous status on soft refresh failure */
+  }
+}
+
+function isDeliveredSaving(id) {
+  return deliveredSavingIds.value.has(id)
+}
+
+function parsePositiveInt(raw) {
+  const text = String(raw ?? '').trim()
+  if (!/^[1-9]\d*$/.test(text)) return null
+  const value = Number(text)
+  return Number.isSafeInteger(value) ? value : null
+}
+
+async function adjustDeliveredQty(row, mode) {
+  if (!canAdjust.value || !row?.id || deliveredSavingIds.value.has(row.id)) return
+  const title = mode === 'decrease' ? t('arrival.qtyDecrease') : t('arrival.qtyIncrease')
+  let amount
+  try {
+    const { value } = await ElMessageBox.prompt(t('arrival.qtyAdjustPrompt'), title, {
+      confirmButtonText: t('common.confirm'),
+      cancelButtonText: t('common.cancel'),
+      inputPattern: /^[1-9]\d*$/,
+      inputErrorMessage: t('arrival.qtyAdjustInvalid'),
+    })
+    amount = parsePositiveInt(value)
+  } catch {
+    return
+  }
+  if (amount == null) {
+    ElMessage.error(t('arrival.qtyAdjustInvalid'))
+    return
+  }
+  const delta = mode === 'decrease' ? -amount : amount
+  const nextSaving = new Set(deliveredSavingIds.value)
+  nextSaving.add(row.id)
+  deliveredSavingIds.value = nextSaving
+  try {
+    const res = await arrivalRowAdjustDeliveredApi(row.id, delta)
+    const data = res.data || {}
+    Object.assign(row, {
+      delivered_qty: data.delivered_qty,
+      status: data.status,
+      delay_qty: data.delay_qty,
+    })
+    await refreshStatus((props.orderNo || '').trim())
+  } catch (e) {
+    ElMessage.error(e?.message || t('common.error'))
+  } finally {
+    const done = new Set(deliveredSavingIds.value)
+    done.delete(row.id)
+    deliveredSavingIds.value = done
   }
 }
 
@@ -248,5 +342,11 @@ watch(locale, () => {
 }
 :deep(.arrival-changed) {
   background: var(--erp-accent-soft);
+}
+.delivered-cell {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
 }
 </style>

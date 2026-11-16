@@ -452,6 +452,7 @@ export default {
       role_permission: '功能权限',
       export: '导出',
       arrival_import: '来料导入',
+      arrival_adjust: '来料交货增减',
     },
   },
   aiReport: {

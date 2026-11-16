@@ -219,8 +219,6 @@ import {
   usersMentionableApi,
   orderRichFileApi,
   orderRichMediaApi,
-  stageAttachmentsApi,
-  stageFoldersApi,
 } from '@/api'
 import SearchCapsule from '@/components/SearchCapsule.vue'
 import StageFileTree from '@/components/StageFileTree.vue'
@@ -261,6 +259,7 @@ const filesDialogVisible = ref(false)
 const filesSummary = ref('')
 
 const purchasePoPanelRef = ref(null)
+let commentsLoadSeq = 0
 
 let univerIdleHandle = null
 let univerIdleViaTimeout = false
@@ -280,6 +279,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  commentsLoadSeq += 1
   if (univerIdleHandle == null) return
   if (univerIdleViaTimeout) window.clearTimeout(univerIdleHandle)
   else window.cancelIdleCallback?.(univerIdleHandle)
@@ -325,27 +325,6 @@ function onFilesChanged(payload) {
 function onBomChanged() {
   refreshPurchasePoExtract()
   emit('changed')
-
-async function loadFilesSummary() {
-  if (!props.canViewFiles) {
-    filesSummary.value = ''
-    return
-  }
-  try {
-    const [a, f] = await Promise.all([
-      stageAttachmentsApi(props.orderId, props.stage),
-      stageFoldersApi(props.orderId, props.stage),
-    ])
-    const panelFiles = (a.data || []).filter(
-      (item) => (item.display_zone || 'panel') === 'panel',
-    )
-    onFilesLoaded({
-      folderCount: (f.data || []).length,
-      fileCount: panelFiles.length,
-    })
-  } catch {
-    filesSummary.value = ''
-  }
 }
 
 function stripHtml(html) {
@@ -447,8 +426,15 @@ async function uploadRichFile(file) {
 }
 
 async function load() {
-  const res = await orderCommentsApi(props.orderId)
-  comments.value = res.data
+  const seq = ++commentsLoadSeq
+  try {
+    const res = await orderCommentsApi(props.orderId)
+    if (seq !== commentsLoadSeq) return
+    comments.value = res.data
+  } catch (e) {
+    if (seq !== commentsLoadSeq) return
+    throw e
+  }
 }
 
 async function toggleTranslation(item) {
@@ -528,6 +514,8 @@ watch(
   () => {
     translationMap.value = {}
     replyToId.value = null
+    filesSummary.value = ''
+    filesDialogVisible.value = false
     load()
   },
   { immediate: true },
@@ -536,11 +524,10 @@ watch(
 watch(
   () => props.stage,
   () => {
-    if (props.canViewFiles) {
-      loadFilesSummary()
-    }
+    // 附件计数改由打开文件弹窗后 StageFileTree @loaded 回填，避免首屏拉全量
+    filesSummary.value = ''
+    filesDialogVisible.value = false
   },
-  { immediate: true },
 )
 </script>
 

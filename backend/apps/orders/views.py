@@ -64,10 +64,13 @@ from apps.orders.attention import (
     countDeliveryByLevel,
     countMilestoneByLevel,
     deliveryAttentionQuerySet,
+    markDeliveryOverdueFlags,
     milestoneAttentionQuerySet,
     offsetDays,
     otherDeliveryQuerySet,
+    shippingEnteredDateMap,
 )
+from apps.orders.workspace_summary import buildWorkspaceSummary
 from apps.orders.models import (
     Order,
     OrderDeliveryChange,
@@ -131,7 +134,7 @@ VALID_STAGES = {
     Order.Stage.SHIPPING,
 }
 
-# 仅本表字段；跨表排序（customer / end_customer）本批不做
+# 本表字段；customer 仅用于列表「客户分组」主排序键
 ORDER_ORDERING_FIELDS = {
     "created_at": "created_at",
     "delivery_date": "delivery_date",
@@ -140,20 +143,27 @@ ORDER_ORDERING_FIELDS = {
     "requirement": "requirement",
     "current_stage": "current_stage",
     "stage": "current_stage",
+    "customer": "customer_id",
 }
 
 
 def applyOrderOrdering(queryset, ordering_param: str):
+    """支持 `customer,delivery_date` / `customer,-order_no` 等多段排序。"""
     raw = (ordering_param or "").strip()
     if not raw:
         return queryset
-    descending = raw.startswith("-")
-    key = raw[1:] if descending else raw
-    field = ORDER_ORDERING_FIELDS.get(key)
-    if not field:
+    order_by = []
+    for part in [item.strip() for item in raw.split(",") if item.strip()]:
+        descending = part.startswith("-")
+        key = part[1:] if descending else part
+        field = ORDER_ORDERING_FIELDS.get(key)
+        if not field:
+            continue
+        order_by.append(f"-{field}" if descending else field)
+    if not order_by:
         return queryset
-    order_expr = f"-{field}" if descending else field
-    return queryset.order_by(order_expr, "id")
+    order_by.append("id")
+    return queryset.order_by(*order_by)
 
 
 def resolveStageFolder(order, stage, folder_id):
@@ -206,7 +216,13 @@ class OrderViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]
     # 列表与排程只展示客户名称，无需为每行拉取终端客户明细
-    LIGHT_CUSTOMER_ACTIONS = {"list", "schedule", "attention", "other_delivery"}
+    LIGHT_CUSTOMER_ACTIONS = {
+        "list",
+        "schedule",
+        "attention",
+        "other_delivery",
+        "workspace_summary",
+    }
 
     def get_permissions(self):
         if self.action in ("partial_update", "update"):
@@ -221,7 +237,7 @@ class OrderViewSet(viewsets.ModelViewSet):
         if self.action in ("image_content", "rich_media", "rich_file"):
             self.permission_code = "order.meta_edit"
             return [IsAuthenticated(), RequirePermission()]
-        if self.action in ("attention", "other_delivery"):
+        if self.action in ("attention", "other_delivery", "workspace_summary"):
             return [IsAuthenticated(), IsNotCustomerRole()]
         return [IsAuthenticated()]
 
@@ -313,24 +329,34 @@ class OrderViewSet(viewsets.ModelViewSet):
         ctx["request"] = self.request
         return ctx
 
+    def _orderVisualContext(self, rows):
+        from django.utils import timezone
+
+        today = timezone.localdate()
+        markDeliveryOverdueFlags(rows, today)
+        ctx = self.get_serializer_context()
+        ctx["today"] = today
+        ctx["shipping_entered_by_order_id"] = shippingEnteredDateMap([row.id for row in rows])
+        return ctx
+
     def list(self, request, *args, **kwargs):
         queryset = self.filter_queryset(self.get_queryset())
         page = self.paginate_queryset(queryset)
-        ctx = self.get_serializer_context()
         if page is not None:
             # 封面图存在性并发预热，避免序列化时逐行串行 HEAD
             prefetchCoverImageExistence(page)
+            ctx = self._orderVisualContext(page)
             serializer = OrderListSerializer(page, many=True, context=ctx)
             return self.get_paginated_response(serializer.data)
         rows = list(queryset)
         prefetchCoverImageExistence(rows)
+        ctx = self._orderVisualContext(rows)
         return ok(OrderListSerializer(rows, many=True, context=ctx).data, request=request)
 
     def retrieve(self, request, *args, **kwargs):
-        return ok(
-            OrderSerializer(self.get_object(), context=self.get_serializer_context()).data,
-            request=request,
-        )
+        order = self.get_object()
+        ctx = self._orderVisualContext([order])
+        return ok(OrderSerializer(order, context=ctx).data, request=request)
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
@@ -468,6 +494,18 @@ class OrderViewSet(viewsets.ModelViewSet):
     def _coverImageUrl(self, order) -> str:
         src = extractFirstImageSrc(getattr(order, "image_html", "") or "")
         return resignMediaSrc(src, self.request)
+
+    @action(detail=False, methods=["get"], url_path="workspace-summary")
+    def workspace_summary(self, request):
+        """第 2 期工作台经营数字；非 Admin 不返回金额与审批块。"""
+        if isCustomerRole(request.user):
+            return fail("FORBIDDEN", "客户账号无法访问工作台汇总", request=request, status=403)
+        data = buildWorkspaceSummary(
+            base_qs=self.get_queryset(),
+            user=request.user,
+            today=timezone.localdate(),
+        )
+        return ok(data, request=request)
 
     @action(detail=False, methods=["get"], url_path="attention")
     def attention(self, request):
@@ -839,6 +877,33 @@ class OrderCommentListCreateView(APIView):
             message="留言成功",
             request=request,
             status=201,
+        )
+
+
+class StageAttachmentSummaryView(APIView):
+    """阶段附件轻量计数，不签发文件 URL。file_count 与 FileTree panel 区口径一致。"""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, order_id, stage):
+        if stage not in VALID_STAGES:
+            return fail("VALIDATION_ERROR", "无效阶段", request=request)
+        if not canViewStageFiles(request.user, stage):
+            return fail("AUTH_FORBIDDEN", "无权查看该阶段文件", request=request, status=403)
+        order = getOrderForUser(request.user, order_id)
+        panel_qs = order.attachments.filter(
+            stage=stage,
+            display_zone=StageAttachment.DisplayZone.PANEL,
+        )
+        return ok(
+            {
+                "file_count": panel_qs.count(),
+                "folder_count": order.folders.filter(stage=stage).count(),
+                "pending_review_count": panel_qs.filter(
+                    review_status=StageAttachment.ReviewStatus.PENDING,
+                ).count(),
+            },
+            request=request,
         )
 
 

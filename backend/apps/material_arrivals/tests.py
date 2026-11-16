@@ -460,6 +460,16 @@ class ArrivalImportTests(TestCase):
 
         exact = self.client.get("/api/material-arrivals/", {"order_no": " ry-1 "})
         self.assertEqual([item["part_name"] for item in exact.data["data"]["items"]], ["短号"])
+        self.assertEqual(
+            exact.data["data"]["status"],
+            {"total": 1, "complete": 0, "partial": 0, "pending": 1},
+        )
+        with_status = self.client.get("/api/material-arrivals/", {"order_no": "ry-dl-hm-26-010", "page_size": 100})
+        self.assertEqual(with_status.data["data"]["status"]["total"], 2)
+        self.assertEqual(with_status.data["data"]["status"]["pending"], 1)
+        missing = self.client.get("/api/material-arrivals/", {"order_no": "MISSING-ORDER"})
+        self.assertEqual(missing.data["data"]["items"], [])
+        self.assertIsNone(missing.data["data"]["status"])
 
         self.client.force_authenticate(self.customer)
         denied = self.client.get("/api/material-arrivals/order-status/", {"order_nos": "RY-1"})
@@ -675,6 +685,117 @@ class ArrivalImportTests(TestCase):
         self.client.force_authenticate(self.warehouse)
         self.assertIn("RY-KEEP", order_nos("unlinked"))
         self.assertNotIn("RY-KEEP", order_nos("complete"))
+
+
+class ArrivalDeliveredQtyPatchTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.admin = User.objects.create_user(username="qty-admin", password="pass", role="admin")
+        self.purchase = User.objects.create_user(username="qty-buy", password="pass", role="purchase")
+        self.warehouse = User.objects.create_user(username="qty-wh", password="pass", role="warehouse")
+        self.production = User.objects.create_user(username="qty-prod", password="pass", role="production")
+        self.customer = User.objects.create_user(username="qty-cust", password="pass", role="customer")
+        self.row = ArrivalRow.objects.create(
+            customer_order_no="RY-QTY-1",
+            part_name="螺丝",
+            order_qty="100.0000",
+            delivered_qty="10.0000",
+            delay_qty="-90.0000",
+            status=ArrivalRow.Status.PARTIAL,
+            row_no=1,
+        )
+
+    def test_patch_delta_sets_complete_partial_pending(self):
+        self.client.force_authenticate(self.purchase)
+        complete = self.client.patch(
+            f"/api/material-arrivals/{self.row.id}/",
+            {"delta": 90},
+            format="json",
+        )
+        self.assertEqual(complete.status_code, 200, complete.data)
+        self.assertEqual(complete.data["data"]["status"], "complete")
+        self.assertEqual(complete.data["data"]["delivered_qty"], "100.0000")
+        self.assertEqual(complete.data["data"]["delay_qty"], "0.0000")
+        self.row.refresh_from_db()
+        self.assertEqual(self.row.status, ArrivalRow.Status.COMPLETE)
+
+        partial = self.client.patch(
+            f"/api/material-arrivals/{self.row.id}/",
+            {"delta": -60},
+            format="json",
+        )
+        self.assertEqual(partial.status_code, 200, partial.data)
+        self.assertEqual(partial.data["data"]["status"], "partial")
+        self.assertEqual(partial.data["data"]["delivered_qty"], "40.0000")
+        self.assertEqual(partial.data["data"]["delay_qty"], "-60.0000")
+
+        pending = self.client.patch(
+            f"/api/material-arrivals/{self.row.id}/",
+            {"delta": -40},
+            format="json",
+        )
+        self.assertEqual(pending.status_code, 200, pending.data)
+        self.assertEqual(pending.data["data"]["status"], "pending")
+        self.assertEqual(pending.data["data"]["delivered_qty"], "0.0000")
+        self.assertEqual(pending.data["data"]["delay_qty"], "-100.0000")
+
+    def test_patch_rejects_invalid_delta_and_forbidden_roles(self):
+        self.client.force_authenticate(self.purchase)
+        below_zero = self.client.patch(
+            f"/api/material-arrivals/{self.row.id}/",
+            {"delta": -11},
+            format="json",
+        )
+        self.assertEqual(below_zero.status_code, 400)
+        self.assertEqual(below_zero.data["code"], "VALIDATION_ERROR")
+
+        zero = self.client.patch(
+            f"/api/material-arrivals/{self.row.id}/",
+            {"delta": 0},
+            format="json",
+        )
+        self.assertEqual(zero.status_code, 400)
+
+        non_int = self.client.patch(
+            f"/api/material-arrivals/{self.row.id}/",
+            {"delta": "1.5"},
+            format="json",
+        )
+        self.assertEqual(non_int.status_code, 400)
+
+        self.client.force_authenticate(self.warehouse)
+        ok_wh = self.client.patch(
+            f"/api/material-arrivals/{self.row.id}/",
+            {"delta": 1},
+            format="json",
+        )
+        self.assertEqual(ok_wh.status_code, 200, ok_wh.data)
+        self.assertEqual(ok_wh.data["data"]["delivered_qty"], "11.0000")
+
+        self.client.force_authenticate(self.production)
+        denied_prod = self.client.patch(
+            f"/api/material-arrivals/{self.row.id}/",
+            {"delta": 1},
+            format="json",
+        )
+        self.assertEqual(denied_prod.status_code, 403)
+
+        self.client.force_authenticate(self.customer)
+        denied_cust = self.client.patch(
+            f"/api/material-arrivals/{self.row.id}/",
+            {"delta": 1},
+            format="json",
+        )
+        self.assertEqual(denied_cust.status_code, 403)
+
+        self.client.force_authenticate(self.admin)
+        ok_admin = self.client.patch(
+            f"/api/material-arrivals/{self.row.id}/",
+            {"delta": 89},
+            format="json",
+        )
+        self.assertEqual(ok_admin.status_code, 200, ok_admin.data)
+        self.assertEqual(ok_admin.data["data"]["status"], "complete")
 
 
 class ArrivalTranslationTests(TestCase):

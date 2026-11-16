@@ -86,6 +86,22 @@ export function orderAttentionApi(params) {
   return http.get('/orders/attention/', { params })
 }
 
+export function orderWorkspaceSummaryApi() {
+  return http.get('/orders/workspace-summary/')
+}
+
+export function workspaceWeatherApi() {
+  return http.get('/workspace/weather/')
+}
+
+export function workspaceStaffStatusListApi() {
+  return http.get('/workspace/staff-status/')
+}
+
+export function workspaceStaffStatusUpdateApi(userId, payload) {
+  return http.patch(`/workspace/staff-status/${userId}/`, payload)
+}
+
 export function orderOtherDeliveryApi(params) {
   return http.get('/orders/other-delivery/', { params })
 }
@@ -222,6 +238,10 @@ export function orderRollbackApi(id) {
 
 export function stageAttachmentsApi(orderId, stage) {
   return http.get(`/orders/${orderId}/stages/${stage}/attachments/`)
+}
+
+export function stageAttachmentsSummaryApi(orderId, stage) {
+  return http.get(`/orders/${orderId}/stages/${stage}/attachments/summary/`)
 }
 
 export function stageUploadApi(
@@ -377,6 +397,10 @@ export function inventoryMovementDeleteApi(id) {
 
 export function arrivalListApi(params) {
   return http.get('/material-arrivals/', { params })
+}
+
+export function arrivalRowAdjustDeliveredApi(id, delta) {
+  return http.patch(`/material-arrivals/${id}/`, { delta })
 }
 
 export function arrivalPreviewApi(file) {

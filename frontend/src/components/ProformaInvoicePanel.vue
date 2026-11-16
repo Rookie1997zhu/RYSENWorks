@@ -776,6 +776,7 @@ async function openDialog() {
   if (!proforma.value && canWrite.value) {
     await createBlank()
   }
+  await loadDocuments({ silent: true })
   dialogVisible.value = true
 }
 
@@ -1025,8 +1026,8 @@ watch(
     stopDocumentPoll()
     activeId.value = null
     activeDocumentId.value = null
+    documents.value = []
     loadList()
-    loadDocuments()
   },
   { immediate: true },
 )

@@ -493,16 +493,43 @@ function reload() {
 
 defineExpose({ reload })
 
+let loadDelayTimer = null
+
+function cancelLoadDelay() {
+  if (loadDelayTimer == null) return
+  window.clearTimeout(loadDelayTimer)
+  loadDelayTimer = null
+}
+
+function scheduleLoadAll() {
+  cancelLoadDelay()
+  loadDelayTimer = window.setTimeout(() => {
+    loadDelayTimer = null
+    loadAll()
+  }, 1500)
+}
+
 watch(
   () => props.orderId,
   () => {
     stopPoll()
-    loadAll()
+    cancelLoadDelay()
+    extracts.value = []
+    sampleImageHtml.value = ''
+    translations.value = {}
+    showTranslation.value = false
+    sampleEditing.value = false
+    sampleDraft.value = ''
+    if (!props.orderId) return
+    scheduleLoadAll()
   },
   { immediate: true },
 )
 
-onBeforeUnmount(stopPoll)
+onBeforeUnmount(() => {
+  cancelLoadDelay()
+  stopPoll()
+})
 </script>
 
 <style scoped>
