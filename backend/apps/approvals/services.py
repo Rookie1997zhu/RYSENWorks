@@ -24,6 +24,7 @@ DEFAULT_TITLES = {
     ApprovalRequest.FormType.LEAVE: "休假申请书",
     ApprovalRequest.FormType.SICK_LEAVE: "病假申请书",
     ApprovalRequest.FormType.EXPENSE: "费用支出审批单",
+    ApprovalRequest.FormType.SUPPLY_PURCHASE: "内部采购申请",
 }
 
 DOC_PREFIX = {
@@ -32,6 +33,13 @@ DOC_PREFIX = {
     ApprovalRequest.FormType.INCIDENT: "SM",
     ApprovalRequest.FormType.EXPENSE: "ZC",
     ApprovalRequest.FormType.PROPOSAL: "BY",
+    ApprovalRequest.FormType.SUPPLY_PURCHASE: "NG",
+}
+
+AMOUNT_FORM_TYPES = {
+    ApprovalRequest.FormType.EXPENSE,
+    ApprovalRequest.FormType.PROPOSAL,
+    ApprovalRequest.FormType.SUPPLY_PURCHASE,
 }
 
 DATE_FORM_TYPES = {
@@ -81,14 +89,19 @@ def countLeaveDays(start: date, end: date, start_half: str, end_half: str) -> De
     return total
 
 
+def countsAgainstLeaveQuota(leave_category: str | None) -> bool:
+    """居家办公不占用年假额度。"""
+    return leave_category != ApprovalRequest.LeaveCategory.REMOTE
+
+
 def usedLeaveDays(user, year: int, exclude_id: int | None = None) -> Decimal:
-    """跨年休假整段计入开始日期所在年度。"""
+    """跨年休假整段计入开始日期所在年度；居家办公不计入。"""
     qs = ApprovalRequest.objects.filter(
         applicant=user,
         form_type=ApprovalRequest.FormType.LEAVE,
         status__in=[ApprovalRequest.Status.PENDING, ApprovalRequest.Status.APPROVED],
         start_date__year=year,
-    )
+    ).exclude(leave_category=ApprovalRequest.LeaveCategory.REMOTE)
     if exclude_id:
         qs = qs.exclude(pk=exclude_id)
     total = qs.aggregate(total=Sum("leave_days"))["total"]
@@ -117,7 +130,15 @@ def leaveBalance(user, year: int | None = None, exclude_id: int | None = None) -
     }
 
 
-def assertLeaveAllowed(user, start: date, days: Decimal, exclude_id: int | None = None) -> None:
+def assertLeaveAllowed(
+    user,
+    start: date,
+    days: Decimal,
+    exclude_id: int | None = None,
+    leave_category: str | None = None,
+) -> None:
+    if not countsAgainstLeaveQuota(leave_category):
+        return
     eligible = eligibleDate(user.hire_date)
     if eligible is None or start < eligible:
         raise ApprovalError(
@@ -223,9 +244,19 @@ def preparePayload(payload: dict) -> dict:
         payload["end_half"] = ""
         payload["leave_category"] = ""
         payload["leave_days"] = None
-    if form_type not in (ApprovalRequest.FormType.EXPENSE, ApprovalRequest.FormType.PROPOSAL):
+    if form_type not in AMOUNT_FORM_TYPES:
         payload["amount"] = payload["content"].get("loss_amount") if form_type == ApprovalRequest.FormType.INCIDENT else None
     return payload
+
+
+def canDecideApproval(user, approval: ApprovalRequest) -> bool:
+    """管理员可审全部；采购仅可审内部采购。"""
+    role = getattr(user, "role", None)
+    if role == "admin":
+        return True
+    if role == "purchase" and approval.form_type == ApprovalRequest.FormType.SUPPLY_PURCHASE:
+        return True
+    return False
 
 
 def createApproval(applicant, payload: dict, uploads: list) -> ApprovalRequest:
@@ -242,7 +273,12 @@ def createApproval(applicant, payload: dict, uploads: list) -> ApprovalRequest:
             with transaction.atomic():
                 locked = User.objects.select_for_update().get(pk=applicant.pk)
                 if form_type == ApprovalRequest.FormType.LEAVE:
-                    assertLeaveAllowed(locked, payload["start_date"], payload["leave_days"])
+                    assertLeaveAllowed(
+                        locked,
+                        payload["start_date"],
+                        payload["leave_days"],
+                        leave_category=payload.get("leave_category") or "",
+                    )
                 approval = ApprovalRequest(
                     applicant=locked,
                     status=ApprovalRequest.Status.PENDING,
@@ -271,7 +307,13 @@ def updateApproval(approval: ApprovalRequest, actor, payload: dict) -> ApprovalR
         locked_user = User.objects.select_for_update().get(pk=actor.pk)
         locked = ApprovalRequest.objects.select_for_update().get(pk=approval.pk)
         if locked.form_type == ApprovalRequest.FormType.LEAVE:
-            assertLeaveAllowed(locked_user, payload["start_date"], payload["leave_days"], exclude_id=locked.pk)
+            assertLeaveAllowed(
+                locked_user,
+                payload["start_date"],
+                payload["leave_days"],
+                exclude_id=locked.pk,
+                leave_category=payload.get("leave_category") or "",
+            )
         was_rejected = locked.status == ApprovalRequest.Status.REJECTED
         _applyPayload(locked, payload)
         if was_rejected:
@@ -292,7 +334,13 @@ def decideApproval(approval: ApprovalRequest, actor, decision: str, comment: str
             raise ApprovalError("APPROVAL_STATUS_INVALID", "只能审批待处理的单据", status=409)
         if decision == "approve" and locked.form_type == ApprovalRequest.FormType.LEAVE:
             applicant = User.objects.select_for_update().get(pk=locked.applicant_id)
-            assertLeaveAllowed(applicant, locked.start_date, locked.leave_days, exclude_id=locked.pk)
+            assertLeaveAllowed(
+                applicant,
+                locked.start_date,
+                locked.leave_days,
+                exclude_id=locked.pk,
+                leave_category=locked.leave_category or "",
+            )
         locked.status = (
             ApprovalRequest.Status.APPROVED if decision == "approve" else ApprovalRequest.Status.REJECTED
         )
@@ -390,6 +438,9 @@ def translatableFields(approval: ApprovalRequest) -> dict:
         _putText(fields, "content.plan", content.get("plan"))
         _putText(fields, "content.expected_effect", content.get("expected_effect"))
         _putText(fields, "content.risk", content.get("risk"))
+        _putLineItems(fields, content.get("items"))
+    elif form_type == ApprovalRequest.FormType.SUPPLY_PURCHASE:
+        _putText(fields, "content.reason", content.get("reason"))
         _putLineItems(fields, content.get("items"))
     _putText(fields, "decision_comment", approval.decision_comment)
     return fields

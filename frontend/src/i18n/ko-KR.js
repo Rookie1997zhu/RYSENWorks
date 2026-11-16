@@ -1366,6 +1366,8 @@ export default {
     how: '조치 및 개선',
     lossAmount: '영향 또는 손실 금액',
     expenseDate: '지출일',
+    needByDate: '희망 입고일',
+    supplyCategory: '구매 유형',
     expenseCategory: '비용 구분',
     lines: '명세',
     lineName: '항목',
@@ -1401,6 +1403,7 @@ export default {
       incident: '경위서',
       expense: '지출결의서',
       proposal: '품의서',
+      supply_purchase: '내부 구매 신청',
     },
     statuses: {
       pending: '결재 대기',
@@ -1412,6 +1415,7 @@ export default {
       annual: '연차',
       personal: '사유',
       marriage_funeral: '경조사',
+      remote: '재택근무',
       other: '기타',
     },
     expenseCategories: {
@@ -1431,6 +1435,12 @@ export default {
       project: '프로젝트',
       equipment: '설비 구매',
       expense: '비용 투입',
+      other: '기타',
+    },
+    supplyCategories: {
+      office: '사무용품',
+      cleaning: '청소용품',
+      consumable: '소모품',
       other: '기타',
     },
   },

@@ -16,13 +16,18 @@
 
     <el-tabs v-model="scope" @tab-change="reload">
       <el-tab-pane :label="t('approval.mine')" name="mine" />
-      <el-tab-pane v-if="auth.isAdmin" :label="t('approval.todo')" name="todo" />
-      <el-tab-pane v-if="auth.isAdmin" :label="t('approval.all')" name="all" />
+      <el-tab-pane v-if="canReviewApprovals" :label="t('approval.todo')" name="todo" />
+      <el-tab-pane v-if="canReviewApprovals" :label="t('approval.all')" name="all" />
     </el-tabs>
 
     <div class="filters">
       <el-select v-model="formType" clearable :placeholder="t('approval.formType')" style="width: 180px" @change="reload">
-        <el-option v-for="item in formTypes" :key="item" :label="t(`approval.types.${item}`)" :value="item" />
+        <el-option
+          v-for="item in filterFormTypes"
+          :key="item"
+          :label="t(`approval.types.${item}`)"
+          :value="item"
+        />
       </el-select>
       <el-select v-model="status" clearable :placeholder="t('approval.status')" style="width: 140px" @change="reload">
         <el-option v-for="item in statuses" :key="item" :label="t(`approval.statuses.${item}`)" :value="item" />
@@ -72,7 +77,7 @@
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
@@ -84,7 +89,14 @@ import { useAuthStore } from '@/stores/auth'
 const { t } = useI18n()
 const router = useRouter()
 const auth = useAuthStore()
-const formTypes = ['leave', 'sick_leave', 'incident', 'expense', 'proposal']
+const formTypes = ['leave', 'sick_leave', 'incident', 'expense', 'proposal', 'supply_purchase']
+const canReviewApprovals = computed(() => auth.isAdmin || auth.isPurchase)
+const filterFormTypes = computed(() => {
+  if (auth.isPurchase && !auth.isAdmin && (scope.value === 'todo' || scope.value === 'all')) {
+    return ['supply_purchase']
+  }
+  return formTypes
+})
 const statuses = ['pending', 'approved', 'rejected', 'withdrawn']
 const scope = ref('mine')
 const formType = ref('')
@@ -107,6 +119,7 @@ const defaultTitles = {
   leave: '休假申请书',
   sick_leave: '病假申请书',
   expense: '费用支出审批单',
+  supply_purchase: '内部采购申请',
 }
 
 function displayTitle(row) {
@@ -143,6 +156,15 @@ async function load() {
 }
 
 function reload() {
+  if (
+    auth.isPurchase &&
+    !auth.isAdmin &&
+    (scope.value === 'todo' || scope.value === 'all') &&
+    formType.value &&
+    formType.value !== 'supply_purchase'
+  ) {
+    formType.value = ''
+  }
   page.value = 1
   load()
 }

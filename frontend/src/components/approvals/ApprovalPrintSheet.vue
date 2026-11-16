@@ -137,6 +137,21 @@
             </td>
           </tr>
         </template>
+        <template v-else-if="detail.form_type === 'supply_purchase'">
+          <tr>
+            <th>{{ t('approval.needByDate') }}</th>
+            <td>{{ detail.content?.need_by_date }}</td>
+            <th>{{ t('approval.supplyCategory') }}</th>
+            <td>{{ t(`approval.supplyCategories.${detail.content?.category}`) }}</td>
+          </tr>
+          <tr>
+            <th>{{ t('approval.reason') }}</th>
+            <td colspan="3">
+              {{ detail.content?.reason }}
+              <span v-if="fieldText('content.reason')" class="translated no-print">{{ t('approval.translationLabel') }}：{{ fieldText('content.reason') }}</span>
+            </td>
+          </tr>
+        </template>
         <template v-else>
           <tr>
             <th>{{ t('approval.docTitle') }}</th>

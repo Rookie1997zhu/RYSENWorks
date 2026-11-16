@@ -584,6 +584,7 @@ export default {
       annual: '年休假',
       personal: '事假',
       marriage_funeral: '婚丧假',
+      remote: '居家办公',
       other: '其他',
     },
     expenseCategories: {

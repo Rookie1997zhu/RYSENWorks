@@ -249,7 +249,7 @@ import { isCustomer } from '../../utils/permissions.js'
 import { countLeaveDays } from '../../utils/workdays.js'
 
 const FORM_TYPES = ['leave', 'sick_leave', 'incident', 'expense', 'proposal']
-const LEAVE_CATEGORIES = ['annual', 'personal', 'marriage_funeral', 'other']
+const LEAVE_CATEGORIES = ['annual', 'personal', 'marriage_funeral', 'remote', 'other']
 const EXPENSE_CATEGORIES = ['traffic', 'meal', 'office', 'express', 'entertainment', 'other']
 const PAY_METHODS = ['cash', 'transfer', 'other']
 const PROPOSAL_CATEGORIES = ['project', 'equipment', 'expense', 'other']

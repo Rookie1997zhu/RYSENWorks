@@ -16,6 +16,7 @@ from apps.approvals.serializers import (
 from apps.approvals.services import (
     ApprovalError,
     addAttachments,
+    canDecideApproval,
     createApproval,
     decideApproval,
     leaveBalance,
@@ -33,7 +34,7 @@ from apps.common.gemini_translate import (
 from apps.audit.models import AuditLog
 from apps.audit.services import recordAudit
 from apps.common.pagination import StandardPagination
-from apps.common.permissions import IsAdminRole, IsNotCustomerRole, isCustomerRole
+from apps.common.permissions import IsNotCustomerRole
 from apps.common.response import fail, ok
 
 ORDERING_FIELDS = {
@@ -78,7 +79,15 @@ def _reload(approval):
 
 def _visible(request, pk):
     qs = ApprovalRequest.objects.select_related("applicant", "decided_by").prefetch_related("attachments")
-    if request.user.role != "admin":
+    role = request.user.role
+    if role == "admin":
+        pass
+    elif role == "purchase":
+        qs = qs.filter(
+            Q(applicant=request.user)
+            | Q(form_type=ApprovalRequest.FormType.SUPPLY_PURCHASE)
+        )
+    else:
         qs = qs.filter(applicant=request.user)
     approval = qs.filter(pk=pk).first()
     if approval is None:
@@ -93,8 +102,9 @@ class ApprovalCollectionView(APIView):
         scope = (request.query_params.get("scope") or "mine").strip()
         if scope not in ("mine", "todo", "all"):
             return fail("VALIDATION_ERROR", "scope 无效", request=request, status=400)
-        if scope in ("todo", "all") and request.user.role != "admin":
-            return fail("AUTH_FORBIDDEN", "仅管理员可查看", request=request, status=403)
+        role = request.user.role
+        if scope in ("todo", "all") and role not in ("admin", "purchase"):
+            return fail("AUTH_FORBIDDEN", "无权限查看", request=request, status=403)
         qs = ApprovalRequest.objects.select_related("applicant", "decided_by").annotate(
             attachment_count=Count("attachments")
         )
@@ -102,10 +112,14 @@ class ApprovalCollectionView(APIView):
             qs = qs.filter(applicant=request.user)
         elif scope == "todo":
             qs = qs.filter(status=ApprovalRequest.Status.PENDING)
+        if role == "purchase" and scope in ("todo", "all"):
+            qs = qs.filter(form_type=ApprovalRequest.FormType.SUPPLY_PURCHASE)
         form_type = (request.query_params.get("form_type") or "").strip()
         if form_type:
             if form_type not in ApprovalRequest.FormType.values:
                 return fail("VALIDATION_ERROR", "form_type 无效", request=request, status=400)
+            if role == "purchase" and scope in ("todo", "all") and form_type != ApprovalRequest.FormType.SUPPLY_PURCHASE:
+                return fail("AUTH_FORBIDDEN", "采购仅可查看内部采购", request=request, status=403)
             qs = qs.filter(form_type=form_type)
         status_value = (request.query_params.get("status") or "").strip()
         if status_value:
@@ -181,10 +195,12 @@ class ApprovalDetailView(APIView):
 
 
 class ApprovalDecisionView(APIView):
-    permission_classes = [IsAuthenticated, IsAdminRole]
+    permission_classes = [IsAuthenticated, IsNotCustomerRole]
 
     def post(self, request, pk):
         approval = get_object_or_404(ApprovalRequest, pk=pk)
+        if not canDecideApproval(request.user, approval):
+            return fail("AUTH_FORBIDDEN", "无权限审批", request=request, status=403)
         serializer = DecisionSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         before = approval.status
@@ -395,10 +411,13 @@ class ApprovalCalendarView(APIView):
 
 
 class ApprovalSummaryView(APIView):
-    permission_classes = [IsAuthenticated, IsAdminRole]
+    permission_classes = [IsAuthenticated, IsNotCustomerRole]
 
     def get(self, request):
-        if isCustomerRole(request.user):
+        role = request.user.role
+        if role not in ("admin", "purchase"):
             return fail("AUTH_FORBIDDEN", "无权限", request=request, status=403)
-        count = ApprovalRequest.objects.filter(status=ApprovalRequest.Status.PENDING).count()
-        return ok({"todo_count": count}, request=request)
+        qs = ApprovalRequest.objects.filter(status=ApprovalRequest.Status.PENDING)
+        if role == "purchase":
+            qs = qs.filter(form_type=ApprovalRequest.FormType.SUPPLY_PURCHASE)
+        return ok({"todo_count": qs.count()}, request=request)

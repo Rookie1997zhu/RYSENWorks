@@ -19,7 +19,7 @@
         <router-link v-if="!auth.isCustomer" to="/hs-codes">{{ t('nav.hsCodes') }}</router-link>
         <router-link v-if="!auth.isCustomer" to="/approvals" class="notif-link">
           {{ t('nav.approvals') }}
-          <span v-if="auth.isAdmin && todoCount > 0" class="badge">{{ todoCount }}</span>
+          <span v-if="(auth.isAdmin || auth.isPurchase) && todoCount > 0" class="badge">{{ todoCount }}</span>
         </router-link>
         <router-link to="/notifications" class="notif-link">
           {{ t('nav.notifications') }}
@@ -71,7 +71,7 @@
         </router-link>
         <router-link v-if="!auth.isCustomer" to="/approvals" class="notif-link" @click="drawerOpen = false">
           {{ t('nav.approvals') }}
-          <span v-if="auth.isAdmin && todoCount > 0" class="badge">{{ todoCount }}</span>
+          <span v-if="(auth.isAdmin || auth.isPurchase) && todoCount > 0" class="badge">{{ todoCount }}</span>
         </router-link>
         <router-link to="/notifications" class="notif-link" @click="drawerOpen = false">
           {{ t('nav.notifications') }}
@@ -158,7 +158,7 @@ async function refreshSession() {
   } else {
     startArrivalUnreadPolling()
   }
-  if (auth.isAdmin) startApprovalTodoPolling()
+  if (auth.isAdmin || auth.isPurchase) startApprovalTodoPolling()
 }
 
 onMounted(() => {

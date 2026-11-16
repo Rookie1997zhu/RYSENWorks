@@ -9,6 +9,7 @@ class ApprovalRequest(models.Model):
         INCIDENT = "incident", "情况说明书"
         EXPENSE = "expense", "费用支出审批单"
         PROPOSAL = "proposal", "禀议书"
+        SUPPLY_PURCHASE = "supply_purchase", "内部采购申请"
 
     class Status(models.TextChoices):
         PENDING = "pending", "待审批"
@@ -24,6 +25,7 @@ class ApprovalRequest(models.Model):
         ANNUAL = "annual", "年休假"
         PERSONAL = "personal", "事假"
         MARRIAGE_FUNERAL = "marriage_funeral", "婚丧假"
+        REMOTE = "remote", "居家办公"
         OTHER = "other", "其他"
 
     form_type = models.CharField(max_length=20, choices=FormType.choices)

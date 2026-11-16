@@ -22,6 +22,7 @@
         <SickLeaveForm v-else-if="formType === 'sick_leave'" v-model="form" />
         <IncidentForm v-else-if="formType === 'incident'" v-model="form" />
         <ExpenseForm v-else-if="formType === 'expense'" v-model="form" />
+        <SupplyPurchaseForm v-else-if="formType === 'supply_purchase'" v-model="form" />
         <ProposalForm v-else v-model="form" />
         <el-form-item :label="t('approval.attachments')" :required="formType === 'expense'">
           <ApprovalAttachments v-model="newFiles" :existing="keptAttachments" @remove-existing="markRemove" />
@@ -44,6 +45,7 @@ import LeaveForm from '@/components/approvals/LeaveForm.vue'
 import SickLeaveForm from '@/components/approvals/SickLeaveForm.vue'
 import IncidentForm from '@/components/approvals/IncidentForm.vue'
 import ExpenseForm from '@/components/approvals/ExpenseForm.vue'
+import SupplyPurchaseForm from '@/components/approvals/SupplyPurchaseForm.vue'
 import ProposalForm from '@/components/approvals/ProposalForm.vue'
 import ApprovalAttachments from '@/components/approvals/ApprovalAttachments.vue'
 import LeaveBalanceCard from '@/components/approvals/LeaveBalanceCard.vue'
@@ -102,6 +104,12 @@ function buildForm() {
       risk: '',
       execute_date: '',
     },
+    supply_purchase: {
+      need_by_date: '',
+      category: 'office',
+      reason: '',
+      items: [blankLine()],
+    },
   }
   return {
     title: '',
@@ -153,6 +161,19 @@ const rules = computed(() => {
       'content.how': [fill],
     }
   }
+  const itemsRule = [
+    {
+      trigger: 'change',
+      validator: (_rule, value, callback) => {
+        const rows = value || []
+        if (!rows.length || rows.some((row) => !String(row.name || '').trim())) {
+          callback(new Error(t('approval.itemsRequired')))
+          return
+        }
+        callback()
+      },
+    },
+  ]
   if (formType.value === 'expense') {
     return {
       'content.expense_date': [change],
@@ -160,19 +181,15 @@ const rules = computed(() => {
       'content.pay_method': [change],
       'content.payee': [fill],
       'content.reason': [fill],
-      'content.items': [
-        {
-          trigger: 'change',
-          validator: (_rule, value, callback) => {
-            const rows = value || []
-            if (!rows.length || rows.some((row) => !String(row.name || '').trim())) {
-              callback(new Error(t('approval.itemsRequired')))
-              return
-            }
-            callback()
-          },
-        },
-      ],
+      'content.items': itemsRule,
+    }
+  }
+  if (formType.value === 'supply_purchase') {
+    return {
+      'content.need_by_date': [change],
+      'content.category': [change],
+      'content.reason': [fill],
+      'content.items': itemsRule,
     }
   }
   return {
@@ -182,19 +199,7 @@ const rules = computed(() => {
     'content.purpose': [fill],
     'content.plan': [fill],
     'content.expected_effect': [fill],
-    'content.items': [
-      {
-        trigger: 'change',
-        validator: (_rule, value, callback) => {
-          const rows = value || []
-          if (!rows.length || rows.some((row) => !String(row.name || '').trim())) {
-            callback(new Error(t('approval.itemsRequired')))
-            return
-          }
-          callback()
-        },
-      },
-    ],
+    'content.items': itemsRule,
   }
 })
 

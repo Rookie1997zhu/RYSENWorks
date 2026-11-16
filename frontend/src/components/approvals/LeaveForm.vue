@@ -38,5 +38,5 @@ import { useI18n } from 'vue-i18n'
 
 const model = defineModel({ type: Object, required: true })
 const { t } = useI18n()
-const categories = ['annual', 'personal', 'marriage_funeral', 'other']
+const categories = ['annual', 'personal', 'marriage_funeral', 'remote', 'other']
 </script>

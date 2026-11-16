@@ -1494,14 +1494,7 @@ onMounted(async () => {
 .cover-card.border-tone-early_ship {
   box-shadow: 0 0 0 3px #2e7d32;
 }
-.cover-card.stage-tone-order,
-.cover-card.stage-tone-purchase,
-.cover-card.stage-tone-warehouse,
-.cover-card.stage-tone-production,
-.cover-card.stage-tone-shipping,
-.cover-card.stage-tone-done {
-  border-left: 4px solid var(--stage-tone, #94a3b8);
-}
+/* 封面不加阶段左边色条；表格行 stage-tone 侧色与交期粗框仍保留 */
 @media (max-width: 1024px) {
   .split {
     flex-direction: column;

@@ -48,6 +48,7 @@ def usedLeaveDaysMap(user_ids, year: int) -> dict[int, Decimal]:
             ],
             start_date__year=year,
         )
+        .exclude(leave_category=ApprovalRequest.LeaveCategory.REMOTE)
         .values("applicant_id")
         .annotate(total=Sum("leave_days"))
     )

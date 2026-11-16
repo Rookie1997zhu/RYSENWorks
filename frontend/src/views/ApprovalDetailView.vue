@@ -88,7 +88,11 @@ const canEdit = computed(
   () => isMine.value && (detail.value?.status === 'pending' || detail.value?.status === 'rejected'),
 )
 const canWithdraw = computed(() => isMine.value && detail.value?.status === 'pending')
-const canDecide = computed(() => auth.isAdmin && detail.value?.status === 'pending')
+const canDecide = computed(() => {
+  if (detail.value?.status !== 'pending') return false
+  if (auth.isAdmin) return true
+  return auth.isPurchase && detail.value?.form_type === 'supply_purchase'
+})
 
 function clearTranslation() {
   translationVisible.value = false

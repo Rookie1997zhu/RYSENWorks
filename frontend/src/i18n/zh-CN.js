@@ -1368,6 +1368,8 @@ export default {
     lossAmount: '影响或损失金额',
     expenseDate: '支出日期',
     expenseCategory: '费用类别',
+    needByDate: '希望到货日',
+    supplyCategory: '采购类别',
     lines: '明细',
     lineName: '项目',
     quantity: '数量',
@@ -1402,6 +1404,7 @@ export default {
       incident: '情况说明书',
       expense: '费用支出审批单',
       proposal: '禀议书',
+      supply_purchase: '内部采购申请',
     },
     statuses: {
       pending: '待审批',
@@ -1413,6 +1416,7 @@ export default {
       annual: '年休假',
       personal: '事假',
       marriage_funeral: '婚丧假',
+      remote: '居家办公',
       other: '其他',
     },
     expenseCategories: {
@@ -1432,6 +1436,12 @@ export default {
       project: '项目推进',
       equipment: '设备采购',
       expense: '费用投入',
+      other: '其他',
+    },
+    supplyCategories: {
+      office: '办公用具',
+      cleaning: '清洁用品',
+      consumable: '耗材',
       other: '其他',
     },
   },

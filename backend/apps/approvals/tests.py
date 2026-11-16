@@ -180,6 +180,26 @@ class ApprovalApiTests(TestCase):
         self.assertEqual(balance.data["data"]["remaining"], "0.0")
         self.assertEqual(balance.data["data"]["used"], "12.0")
 
+    def test_remote_leave_does_not_consume_quota(self):
+        """居家办公类别不占用年假额度，且额度用尽后仍可申请。"""
+        self._create_leave(self.staff, start_date="2026-03-02", end_date="2026-03-13")
+        remote = self._create_leave(
+            self.staff,
+            start_date="2026-03-16",
+            end_date="2026-03-20",
+            content={
+                "leave_category": "remote",
+                "reason": "居家办公",
+                "handover": "张三",
+                "emergency_phone": "13800000000",
+            },
+        )
+        self.assertEqual(remote.status_code, 201, remote.data)
+        self.assertEqual(remote.data["data"]["leave_category"], "remote")
+        balance = self.client.get("/api/approvals/leave-balance/", {"year": 2026})
+        self.assertEqual(balance.data["data"]["used"], "12.0")
+        self.assertEqual(balance.data["data"]["remaining"], "0.0")
+
     def test_reject_and_withdraw_release_balance(self):
         created = self._create_leave(self.staff, start_date="2026-03-02", end_date="2026-03-13")
         pk = created.data["data"]["id"]
@@ -388,3 +408,140 @@ class ApprovalApiTests(TestCase):
         bad = self._translate(self.staff, pk, target_lang="en-US")
         self.assertEqual(bad.status_code, 400)
         self.assertEqual(bad.data["code"], "VALIDATION_ERROR")
+
+
+def supply_body(**overrides):
+    body = {
+        "form_type": "supply_purchase",
+        "title": "",
+        "content": {
+            "need_by_date": "2026-11-20",
+            "category": "office",
+            "reason": "办公用品补货",
+            "items": [{"name": "纸巾", "quantity": 10, "unit_price": 5, "remark": ""}],
+        },
+    }
+    body.update(overrides)
+    return body
+
+
+@override_settings(STORAGES=MEMORY_STORAGE)
+class SupplyPurchaseApiTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.admin = User.objects.create_user(username="sp-admin", password="pass123", role="admin")
+        self.purchase = User.objects.create_user(username="sp-buy", password="pass123", role="purchase")
+        self.warehouse = User.objects.create_user(
+            username="sp-wh", password="pass123", role="warehouse", hire_date=date(2020, 1, 1)
+        )
+        self.production = User.objects.create_user(
+            username="sp-prod", password="pass123", role="production", hire_date=date(2020, 1, 1)
+        )
+
+    def _auth(self, user):
+        self.client.force_authenticate(user=user)
+
+    def _create_supply(self, user, **overrides):
+        self._auth(user)
+        return self.client.post("/api/approvals/", supply_body(**overrides), format="json")
+
+    def test_any_internal_can_create_and_doc_prefix(self):
+        created = self._create_supply(self.warehouse)
+        self.assertEqual(created.status_code, 201, created.data)
+        self.assertTrue(created.data["data"]["doc_no"].startswith("NG-"))
+        self.assertEqual(created.data["data"]["amount"], "50.00")
+        self.assertEqual(created.data["data"]["content"]["category"], "office")
+
+    def test_purchase_can_decide_supply_but_not_leave(self):
+        supply = self._create_supply(self.warehouse)
+        supply_id = supply.data["data"]["id"]
+        self._auth(self.purchase)
+        ok_decide = self.client.post(
+            f"/api/approvals/{supply_id}/decision/",
+            {"decision": "approve", "comment": ""},
+            format="json",
+        )
+        self.assertEqual(ok_decide.status_code, 200, ok_decide.data)
+        self.assertEqual(ok_decide.data["data"]["status"], "approved")
+
+        self._auth(self.warehouse)
+        leave = self.client.post(
+            "/api/approvals/",
+            leave_body(
+                start_date="2026-03-02",
+                end_date="2026-03-02",
+                content={
+                    "leave_category": "personal",
+                    "reason": "事假",
+                    "handover": "李四",
+                    "emergency_phone": "13900000000",
+                },
+            ),
+            format="json",
+        )
+        self.assertEqual(leave.status_code, 201, leave.data)
+        leave_id = leave.data["data"]["id"]
+        self._auth(self.purchase)
+        denied = self.client.post(
+            f"/api/approvals/{leave_id}/decision/",
+            {"decision": "approve", "comment": ""},
+            format="json",
+        )
+        self.assertEqual(denied.status_code, 403)
+
+    def test_warehouse_cannot_decide_supply(self):
+        created = self._create_supply(self.production)
+        pk = created.data["data"]["id"]
+        self._auth(self.warehouse)
+        denied = self.client.post(
+            f"/api/approvals/{pk}/decision/",
+            {"decision": "approve", "comment": ""},
+            format="json",
+        )
+        self.assertEqual(denied.status_code, 403)
+
+    def test_purchase_todo_only_supply_and_hidden_leave_detail(self):
+        supply = self._create_supply(self.warehouse)
+        self._auth(self.warehouse)
+        leave = self.client.post(
+            "/api/approvals/",
+            leave_body(
+                start_date="2026-03-02",
+                end_date="2026-03-02",
+                content={
+                    "leave_category": "personal",
+                    "reason": "事假",
+                    "handover": "李四",
+                    "emergency_phone": "13900000000",
+                },
+            ),
+            format="json",
+        )
+        self.assertEqual(leave.status_code, 201, leave.data)
+        self._auth(self.purchase)
+        todo = self.client.get("/api/approvals/", {"scope": "todo"})
+        self.assertEqual(todo.status_code, 200, todo.data)
+        items = todo.data["data"]["items"]
+        self.assertTrue(all(row["form_type"] == "supply_purchase" for row in items))
+        self.assertTrue(any(row["id"] == supply.data["data"]["id"] for row in items))
+        forbidden_type = self.client.get("/api/approvals/", {"scope": "todo", "form_type": "leave"})
+        self.assertEqual(forbidden_type.status_code, 403)
+        hidden = self.client.get(f"/api/approvals/{leave.data['data']['id']}/")
+        self.assertEqual(hidden.status_code, 404)
+        visible = self.client.get(f"/api/approvals/{supply.data['data']['id']}/")
+        self.assertEqual(visible.status_code, 200)
+        summary = self.client.get("/api/approvals/summary/")
+        self.assertEqual(summary.status_code, 200)
+        self.assertGreaterEqual(summary.data["data"]["todo_count"], 1)
+
+    def test_admin_can_decide_supply(self):
+        created = self._create_supply(self.production)
+        pk = created.data["data"]["id"]
+        self._auth(self.admin)
+        decided = self.client.post(
+            f"/api/approvals/{pk}/decision/",
+            {"decision": "reject", "comment": "暂缓"},
+            format="json",
+        )
+        self.assertEqual(decided.status_code, 200, decided.data)
+        self.assertEqual(decided.data["data"]["status"], "rejected")

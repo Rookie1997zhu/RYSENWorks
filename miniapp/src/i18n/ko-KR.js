@@ -584,6 +584,7 @@ export default {
       annual: '연차',
       personal: '사유',
       marriage_funeral: '경조사',
+      remote: '재택근무',
       other: '기타',
     },
     expenseCategories: {

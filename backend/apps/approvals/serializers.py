@@ -80,6 +80,11 @@ class ApprovalWriteSerializer(serializers.Serializer):
                 raise serializers.ValidationError({"title": "请填写提案标题"})
             attrs["title"] = title
             attrs["amount"] = total
+        elif form_type == ApprovalRequest.FormType.SUPPLY_PURCHASE:
+            normalized, total = self._supplyPurchaseContent(content)
+            attrs["content"] = normalized
+            attrs["title"] = title or "内部采购申请"
+            attrs["amount"] = total
         return attrs
 
     def _requireDates(self, attrs):
@@ -181,6 +186,26 @@ class ApprovalWriteSerializer(serializers.Serializer):
             "expected_effect": self._text(content, "expected_effect", "预期效果"),
             "risk": self._text(content, "risk", "风险与对策", required=False),
             "execute_date": execute_date[:10],
+        }, total
+
+    def _supplyPurchaseContent(self, content):
+        need_by_date = str(content.get("need_by_date") or "").strip()
+        if not need_by_date:
+            raise serializers.ValidationError({"need_by_date": "请填写希望到货日"})
+        categories = {"office", "cleaning", "consumable", "other"}
+        category = content.get("category")
+        if category not in categories:
+            raise serializers.ValidationError({"category": "请选择采购类别"})
+        try:
+            items, total = _lines(content.get("items") or [])
+        except serializers.ValidationError as exc:
+            raise serializers.ValidationError({"items": exc.detail}) from exc
+        return {
+            "need_by_date": need_by_date[:10],
+            "category": category,
+            "reason": self._text(content, "reason", "事由", max_length=2000),
+            "items": items,
+            "amount": money(total),
         }, total
 
 
