@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import uuid
 from collections import defaultdict
+from datetime import datetime, time
 from decimal import Decimal
 
 from django.core.cache import cache
@@ -403,13 +404,37 @@ def commit_preview(token: str, user, request) -> ArrivalImport:
     return record
 
 
+def localDayStart(day=None):
+    """本地自然日 00:00（带时区），用于「当天手动变更」过滤。"""
+    day = day or timezone.localdate()
+    return timezone.make_aware(datetime.combine(day, time.min), timezone.get_current_timezone())
+
+
+def isManualChangedToday(obj, today_start=None) -> bool:
+    if not getattr(obj, "manual_changed_at", None):
+        return False
+    start = today_start if today_start is not None else localDayStart()
+    return obj.manual_changed_at >= start
+
+
+def rowIsChanged(obj, seen_import_id=0, today_start=None) -> bool:
+    if obj.changed_import_id and obj.changed_import_id > (seen_import_id or 0):
+        return True
+    return isManualChangedToday(obj, today_start=today_start)
+
+
 def unread_count(user) -> int:
     state = ArrivalReadState.objects.filter(user=user).first()
     seen_id = state.last_seen_import_id if state else 0
     total = (
         ArrivalImport.objects.filter(id__gt=seen_id or 0).aggregate(total=Sum("changed_count")).get("total")
     )
-    return int(total or 0)
+    import_unread = int(total or 0)
+    today_start = localDayStart()
+    manual_qs = ArrivalRow.objects.filter(manual_changed_at__gte=today_start)
+    if state and state.seen_at:
+        manual_qs = manual_qs.filter(manual_changed_at__gt=state.seen_at)
+    return import_unread + manual_qs.count()
 
 
 def mark_seen(user) -> None:

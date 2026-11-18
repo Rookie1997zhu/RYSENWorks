@@ -797,6 +797,7 @@ export default {
     onLeave: '휴가',
     onSickLeave: '병가',
     usedLeaveDays: '사용한 휴가 {days}일',
+    leaveBalanceShort: '잔여 {remaining} / 총 {total}일',
     workStatus: {
       on_site: '출근',
       remote: '재택근무 중',

@@ -60,6 +60,7 @@ class ArrivalRow(models.Model):
     )
     change_kind = models.CharField(max_length=16, blank=True, default="")
     previous_values = models.JSONField(default=dict, blank=True)
+    manual_changed_at = models.DateTimeField(null=True, blank=True, db_index=True)
 
     class Meta:
         ordering = ["row_no", "id"]

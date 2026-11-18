@@ -797,6 +797,47 @@ class ArrivalDeliveredQtyPatchTests(TestCase):
         self.assertEqual(ok_admin.status_code, 200, ok_admin.data)
         self.assertEqual(ok_admin.data["data"]["status"], "complete")
 
+    def test_manual_adjust_shows_in_changed_filter_and_unread(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from apps.material_arrivals.models import ArrivalReadState
+        from apps.material_arrivals.services import localDayStart, unread_count
+
+        self.client.force_authenticate(self.warehouse)
+        before_unread = unread_count(self.warehouse)
+        patched = self.client.patch(
+            f"/api/material-arrivals/{self.row.id}/",
+            {"delta": 5},
+            format="json",
+        )
+        self.assertEqual(patched.status_code, 200, patched.data)
+        self.assertTrue(patched.data["data"]["is_changed"])
+        self.assertEqual(patched.data["data"]["change_kind"], "updated")
+        self.assertEqual(patched.data["data"]["previous_values"].get("delivered_qty"), "10.0000")
+
+        changed = self.client.get("/api/material-arrivals/", {"changed": "1", "changed_after": 0})
+        self.assertEqual(changed.status_code, 200, changed.data)
+        ids = [row["id"] for row in changed.data["data"]["items"]]
+        self.assertIn(self.row.id, ids)
+        self.assertGreater(unread_count(self.warehouse), before_unread)
+
+        ArrivalReadState.objects.update_or_create(
+            user=self.warehouse,
+            defaults={"last_seen_import": None, "seen_at": timezone.now()},
+        )
+        self.assertEqual(unread_count(self.warehouse), before_unread)
+
+        still = self.client.get("/api/material-arrivals/", {"changed": "1", "changed_after": 0})
+        self.assertIn(self.row.id, [row["id"] for row in still.data["data"]["items"]])
+
+        self.row.refresh_from_db()
+        self.row.manual_changed_at = localDayStart() - timedelta(days=1)
+        self.row.save(update_fields=["manual_changed_at"])
+        old_day = self.client.get("/api/material-arrivals/", {"changed": "1", "changed_after": 0})
+        self.assertNotIn(self.row.id, [row["id"] for row in old_day.data["data"]["items"]])
+
 
 class ArrivalTranslationTests(TestCase):
     def setUp(self):

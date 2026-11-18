@@ -510,6 +510,9 @@ function applyDeliveredUpdate(data) {
     delivered_qty: data.delivered_qty,
     status: data.status,
     delay_qty: data.delay_qty,
+    is_changed: data.is_changed,
+    change_kind: data.change_kind,
+    previous_values: data.previous_values || {},
   }
   const main = rows.value.find((item) => item.id === data.id)
   if (main) Object.assign(main, patch)
@@ -557,7 +560,11 @@ async function adjustDeliveredQty(row, mode) {
       delivered_qty: data.delivered_qty,
       status: data.status,
       delay_qty: data.delay_qty,
+      is_changed: data.is_changed,
+      change_kind: data.change_kind,
+      previous_values: data.previous_values || {},
     })
+    await refreshArrivalUnread()
   } catch (e) {
     ElMessage.error(e?.message || t('common.error'))
   } finally {

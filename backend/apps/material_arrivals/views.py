@@ -3,6 +3,7 @@ from decimal import Decimal
 from django.conf import settings
 from django.db.models import Count, Exists, F, Max, Min, OuterRef, Q, Subquery
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
@@ -25,8 +26,10 @@ from apps.material_arrivals.services import (
     build_preview,
     commit_preview,
     confirm_manual_complete,
+    localDayStart,
     mark_seen,
     normalizeOrderNo,
+    rowIsChanged,
     systemOrderNorm,
     unread_count,
 )
@@ -71,7 +74,11 @@ def groupArrivalOrders(base, *, highlight_after=None):
         "order_id": Subquery(linkedOrderIdQuery()),
     }
     if highlight_after is not None:
-        annotations["changed"] = Count("id", filter=Q(changed_import_id__gt=highlight_after))
+        today_start = localDayStart()
+        annotations["changed"] = Count(
+            "id",
+            filter=Q(changed_import_id__gt=highlight_after) | Q(manual_changed_at__gte=today_start),
+        )
     return (
         base.annotate(norm_no=arrivalOrderNorm())
         .values("customer_order_no", "norm_no")
@@ -176,7 +183,8 @@ class ArrivalRowSerializer(serializers.ModelSerializer):
 
     def get_is_changed(self, obj):
         seen_id = self.context.get("seen_import_id") or 0
-        return bool(obj.changed_import_id and obj.changed_import_id > seen_id)
+        today_start = self.context.get("today_start")
+        return rowIsChanged(obj, seen_import_id=seen_id, today_start=today_start)
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
@@ -224,13 +232,27 @@ class ArrivalRowDetailView(APIView):
                 errors={"delta": ["交货数量不能减为负数"]},
                 request=request,
             )
+        previous = dict(row.previous_values or {})
+        previous["delivered_qty"] = str(row.delivered_qty) if row.delivered_qty is not None else None
+        row.previous_values = previous
+        row.change_kind = "updated"
+        row.manual_changed_at = timezone.now()
         row.delivered_qty = delivered
         row.status = arrival_status(row.order_qty, delivered)
         if row.order_qty is not None:
             row.delay_qty = (delivered - row.order_qty).quantize(Decimal("0.0001"))
         else:
             row.delay_qty = None
-        row.save(update_fields=["delivered_qty", "status", "delay_qty"])
+        row.save(
+            update_fields=[
+                "delivered_qty",
+                "status",
+                "delay_qty",
+                "previous_values",
+                "change_kind",
+                "manual_changed_at",
+            ]
+        )
         show_prices = userHasPermission(request.user, "arrival.import")
         data = ArrivalRowSerializer(
             row,
@@ -238,6 +260,7 @@ class ArrivalRowDetailView(APIView):
                 "request": request,
                 "show_prices": show_prices,
                 "seen_import_id": _seen_import_id(request.user),
+                "today_start": localDayStart(),
             },
         ).data
         return ok(data, message="已更新", request=request)
@@ -340,8 +363,11 @@ class ArrivalListView(APIView):
         highlight_after = params.get("changed_after")
         if highlight_after is None:
             highlight_after = seen_id or 0
+        today_start = localDayStart()
         if params["changed"] == "1":
-            qs = qs.filter(changed_import_id__gt=highlight_after)
+            qs = qs.filter(
+                Q(changed_import_id__gt=highlight_after) | Q(manual_changed_at__gte=today_start)
+            )
         show_prices = userHasPermission(request.user, "arrival.import")
         qs = applyArrivalOrdering(qs, params["ordering"], allow_prices=show_prices)
         paginator = StandardPagination()
@@ -349,7 +375,12 @@ class ArrivalListView(APIView):
         serializer = ArrivalRowSerializer(
             page,
             many=True,
-            context={"request": request, "show_prices": show_prices, "seen_import_id": highlight_after},
+            context={
+                "request": request,
+                "show_prices": show_prices,
+                "seen_import_id": highlight_after,
+                "today_start": today_start,
+            },
         )
         response = paginator.get_paginated_response(serializer.data)
         if "order_no" in params:

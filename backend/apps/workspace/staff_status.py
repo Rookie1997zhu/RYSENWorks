@@ -11,6 +11,7 @@ from django.utils import timezone
 
 from apps.accounts.models import StaffWorkStatus, User
 from apps.approvals.models import ApprovalRequest
+from apps.approvals.services import eligibleDate, quotaForYear
 
 UserModel = get_user_model()
 
@@ -93,6 +94,12 @@ def buildStaffStatusList(*, today: date | None = None) -> list[dict]:
         work_status = work.status if work else StaffWorkStatus.Status.ON_SITE
         work_note = work.note if work else ""
         used = used_map.get(user.id) or Decimal("0")
+        total = quotaForYear(user.hire_date, year)
+        remaining = total - used
+        if remaining < 0:
+            remaining = Decimal("0")
+        one = Decimal("0.1")
+        eligible = eligibleDate(user.hire_date)
         item = {
             "user_id": user.id,
             "display_name": displayName(user),
@@ -100,7 +107,10 @@ def buildStaffStatusList(*, today: date | None = None) -> list[dict]:
             "work_note": work_note,
             "on_leave": leave is not None,
             "leave": None,
-            "used_leave_days": str(used.quantize(Decimal("0.1"))),
+            "used_leave_days": str(used.quantize(one)),
+            "leave_total": str(total.quantize(one)),
+            "leave_remaining": str(remaining.quantize(one)),
+            "leave_eligible": bool(eligible and eligible <= today),
         }
         if leave is not None:
             item["leave"] = {

@@ -798,6 +798,7 @@ export default {
     onLeave: '休假',
     onSickLeave: '病假',
     usedLeaveDays: '已使用休假共 {days} 天',
+    leaveBalanceShort: '剩余 {remaining} / 共 {total} 天',
     workStatus: {
       on_site: '在岗',
       remote: '居家办公中',

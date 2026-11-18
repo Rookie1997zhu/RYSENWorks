@@ -89,12 +89,14 @@ class WorkspaceStaffStatusTests(TestCase):
             password="pass",
             role="production",
             first_name="WU QIAO LIN",
+            hire_date=date(2024, 3, 1),
         )
         self.other = User.objects.create_user(
             username="st_other",
             password="pass",
             role="purchase",
             first_name="HONG",
+            hire_date=date(2020, 1, 1),
         )
         self.customer = User.objects.create_user(
             username="st_cust", password="pass", role="customer"
@@ -142,9 +144,14 @@ class WorkspaceStaffStatusTests(TestCase):
         self.assertNotIn(self.customer.id, by_id)
         self.assertTrue(by_id[self.other.id]["on_leave"])
         self.assertEqual(by_id[self.other.id]["used_leave_days"], "3.0")
+        self.assertEqual(by_id[self.other.id]["leave_total"], "12.0")
+        self.assertEqual(by_id[self.other.id]["leave_remaining"], "9.0")
+        self.assertTrue(by_id[self.other.id]["leave_eligible"])
         self.assertFalse(by_id[self.staff.id]["on_leave"])
         self.assertEqual(by_id[self.staff.id]["work_status"], "remote")
         self.assertEqual(by_id[self.staff.id]["used_leave_days"], "2.0")
+        self.assertEqual(by_id[self.staff.id]["leave_total"], "12.0")
+        self.assertEqual(by_id[self.staff.id]["leave_remaining"], "10.0")
         self.assertEqual(items[0]["user_id"], self.other.id)
 
         self.client.force_authenticate(self.staff)

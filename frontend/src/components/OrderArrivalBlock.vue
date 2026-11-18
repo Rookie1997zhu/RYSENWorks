@@ -104,6 +104,7 @@ import {
 } from '@/api'
 import ArrivalValueCell from '@/components/ArrivalValueCell.vue'
 import EmptyState from '@/components/EmptyState.vue'
+import { refreshArrivalUnread } from '@/composables/useArrivalUnread'
 import { useAuthStore } from '@/stores/auth'
 
 const props = defineProps({
@@ -247,8 +248,12 @@ async function adjustDeliveredQty(row, mode) {
       delivered_qty: data.delivered_qty,
       status: data.status,
       delay_qty: data.delay_qty,
+      is_changed: data.is_changed,
+      change_kind: data.change_kind,
+      previous_values: data.previous_values || {},
     })
     await refreshStatus((props.orderNo || '').trim())
+    await refreshArrivalUnread()
   } catch (e) {
     ElMessage.error(e?.message || t('common.error'))
   } finally {

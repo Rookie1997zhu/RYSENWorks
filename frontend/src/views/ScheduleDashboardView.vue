@@ -467,9 +467,31 @@
             :text="t('dashboard.staffWallEmpty')"
           />
           <ul v-else class="staff-wall-list">
-            <li v-for="row in staffItems" :key="row.user_id" class="staff-wall-item">
+            <li
+              v-for="row in staffItems"
+              :key="row.user_id"
+              class="staff-wall-item"
+              :class="{ 'is-on-leave': row.on_leave }"
+            >
               <div class="staff-wall-main">
-                <strong>{{ row.display_name }}</strong>
+                <div class="staff-wall-name-row">
+                  <strong>{{ row.display_name }}</strong>
+                  <el-tag v-if="row.on_leave" size="small" type="warning" effect="dark">
+                    {{
+                      row.leave?.form_type === 'sick_leave'
+                        ? t('dashboard.onSickLeave')
+                        : t('dashboard.onLeave')
+                    }}
+                  </el-tag>
+                </div>
+                <span class="staff-wall-balance">
+                  {{
+                    t('dashboard.leaveBalanceShort', {
+                      remaining: row.leave_remaining ?? '0',
+                      total: row.leave_total ?? '0',
+                    })
+                  }}
+                </span>
                 <span class="staff-wall-status">{{ staffStatusText(row) }}</span>
               </div>
               <el-select
@@ -683,18 +705,12 @@ function staffStatusText(row) {
   const used = t('dashboard.usedLeaveDays', { days: row.used_leave_days ?? '0' })
   if (row.on_leave && row.leave) {
     const range = formatLeaveRange(row.leave)
-    const leaveLabel =
-      row.leave.form_type === 'sick_leave'
-        ? t('dashboard.onSickLeave')
-        : t('dashboard.onLeave')
-    return range
-      ? `${leaveLabel} ${range}（${used}）`
-      : `${leaveLabel}（${used}）`
+    return range ? `${range} · ${used}` : used
   }
   const statusLabel = t(`dashboard.workStatus.${row.work_status || 'on_site'}`)
   const note = String(row.work_note || '').trim()
   const base = note ? `${statusLabel} · ${note}` : statusLabel
-  return `${base}（${used}）`
+  return `${base} · ${used}`
 }
 
 function canEditStaffStatus(row) {
@@ -1690,6 +1706,11 @@ onBeforeUnmount(() => {
   padding: 8px;
   border-radius: 8px;
   background: #f8fafc;
+  border: 1px solid transparent;
+}
+.staff-wall-item.is-on-leave {
+  background: #fff7ed;
+  border-color: #fdba74;
 }
 .staff-wall-main {
   display: flex;
@@ -1697,9 +1718,28 @@ onBeforeUnmount(() => {
   gap: 2px;
   min-width: 0;
 }
+.staff-wall-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
 .staff-wall-main strong {
-  font-size: 13px;
+  font-size: 14px;
   color: #0f172a;
+}
+.staff-wall-item.is-on-leave .staff-wall-main strong {
+  font-size: 15px;
+  font-weight: 700;
+}
+.staff-wall-balance {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: #0f172a;
+}
+.staff-wall-item.is-on-leave .staff-wall-balance {
+  color: #c2410c;
 }
 .staff-wall-status {
   font-size: 12px;
