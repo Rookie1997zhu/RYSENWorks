@@ -1,0 +1,150 @@
+{
+  "pages": [
+    {
+      "path": "pages/login/index",
+      "style": {
+        "navigationBarTitleText": "登录",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/orders/index",
+      "style": {
+        "navigationBarTitleText": "订单",
+        "enablePullDownRefresh": true
+      }
+    },
+    {
+      "path": "pages/schedule/index",
+      "style": {
+        "navigationBarTitleText": "排产"
+      }
+    },
+    {
+      "path": "pages/inventory/index",
+      "style": {
+        "navigationBarTitleText": "库存",
+        "enablePullDownRefresh": true
+      }
+    },
+    {
+      "path": "pages/inventory-detail/index",
+      "style": {
+        "navigationBarTitleText": "库存详情"
+      }
+    },
+    {
+      "path": "pages/order-detail/index",
+      "style": {
+        "navigationBarTitleText": "订单详情"
+      }
+    },
+    {
+      "path": "pages/order-form/index",
+      "style": {
+        "navigationBarTitleText": "订单表单"
+      }
+    },
+    {
+      "path": "pages/inventory-form/index",
+      "style": {
+        "navigationBarTitleText": "物料表单"
+      }
+    },
+    {
+      "path": "pages/bom-list/index",
+      "style": {
+        "navigationBarTitleText": "BOM 列表"
+      }
+    },
+    {
+      "path": "pages/bom-detail/index",
+      "style": {
+        "navigationBarTitleText": "BOM 详情"
+      }
+    },
+    {
+      "path": "pages/approvals/index",
+      "style": {
+        "navigationBarTitleText": "行政审批",
+        "enablePullDownRefresh": true
+      }
+    },
+    {
+      "path": "pages/approval-form/index",
+      "style": {
+        "navigationBarTitleText": "填写申请"
+      }
+    },
+    {
+      "path": "pages/approval-detail/index",
+      "style": {
+        "navigationBarTitleText": "审批详情"
+      }
+    },
+    {
+      "path": "pages/notifications/index",
+      "style": {
+        "navigationBarTitleText": "通知",
+        "enablePullDownRefresh": true
+      }
+    },
+    {
+      "path": "pages/profile/index",
+      "style": {
+        "navigationBarTitleText": "我的"
+      }
+    },
+    {
+      "path": "pages/arrivals/index",
+      "style": {
+        "navigationBarTitleText": "来料明细",
+        "enablePullDownRefresh": true
+      }
+    }
+  ],
+  "globalStyle": {
+    "navigationBarTextStyle": "black",
+    "navigationBarTitleText": "Easy ERP",
+    "navigationBarBackgroundColor": "#F8F8F8",
+    "backgroundColor": "#F4F6F8"
+  },
+  "tabBar": {
+    "color": "#7A8A94",
+    "selectedColor": "#1A3A4A",
+    "backgroundColor": "#FFFFFF",
+    "borderStyle": "black",
+    "list": [
+      {
+        "pagePath": "pages/orders/index",
+        "text": "订单",
+        "iconPath": "static/tab/orders.png",
+        "selectedIconPath": "static/tab/orders-active.png"
+      },
+      {
+        "pagePath": "pages/schedule/index",
+        "text": "排产",
+        "iconPath": "static/tab/schedule.png",
+        "selectedIconPath": "static/tab/schedule-active.png"
+      },
+      {
+        "pagePath": "pages/inventory/index",
+        "text": "库存",
+        "iconPath": "static/tab/inventory.png",
+        "selectedIconPath": "static/tab/inventory-active.png"
+      },
+      {
+        "pagePath": "pages/arrivals/index",
+        "text": "来料明细",
+        "iconPath": "static/tab/arrivals.png",
+        "selectedIconPath": "static/tab/arrivals-active.png"
+      },
+      {
+        "pagePath": "pages/profile/index",
+        "text": "我的",
+        "iconPath": "static/tab/profile.png",
+        "selectedIconPath": "static/tab/profile-active.png"
+      }
+    ]
+  }
+}

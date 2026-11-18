@@ -1,7 +1,7 @@
 from django.db import transaction
 
 from apps.notifications.models import Notification
-from apps.notifications.tasks import enqueue_subscribe_push
+from apps.notifications.tasks import enqueue_app_push, enqueue_subscribe_push
 
 
 def create_notification(
@@ -28,6 +28,7 @@ def create_notification(
     if event_type in ("comment", "upload", "advance", "mention", "reply"):
         notification_id = notification.pk
         transaction.on_commit(lambda: enqueue_subscribe_push(notification_id))
+        transaction.on_commit(lambda: enqueue_app_push(notification_id))
     return notification
 
 

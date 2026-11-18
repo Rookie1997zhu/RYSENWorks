@@ -88,6 +88,31 @@ class WechatSubscribeGrant(models.Model):
         return f"{self.user_id}:{self.template_key}={self.remaining}"
 
 
+class AppPushDevice(models.Model):
+    class Platform(models.TextChoices):
+        ANDROID = "android", "Android"
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="app_push_devices",
+    )
+    client_id = models.CharField(max_length=128, unique=True)
+    platform = models.CharField(max_length=20, choices=Platform.choices, default=Platform.ANDROID)
+    app_version = models.CharField(max_length=32, blank=True, default="")
+    is_active = models.BooleanField(default=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=["user", "is_active"], name="apppush_user_active"),
+        ]
+
+    def __str__(self):
+        return f"{self.user_id}:{self.platform}:{self.client_id}"
+
+
 class OrderDateReminderLog(models.Model):
     class Kind(models.TextChoices):
         DELIVERY = "delivery", "交期"

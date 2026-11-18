@@ -277,6 +277,13 @@ WECHAT_SUBSCRIBE_TMPL_ADVANCE = os.getenv("WECHAT_SUBSCRIBE_TMPL_ADVANCE", "")
 WECHAT_SUBSCRIBE_PAGE = os.getenv("WECHAT_SUBSCRIBE_PAGE", "pages/order-detail/index")
 WECHAT_SUBSCRIBE_TIMEOUT = int(os.getenv("WECHAT_SUBSCRIBE_TIMEOUT", "10"))
 
+# uniPush 2.0（个推）；仅服务端使用，密钥勿提交仓库
+UNIPUSH_ENABLED = os.getenv("UNIPUSH_ENABLED", "0") == "1"
+UNIPUSH_APPID = os.getenv("UNIPUSH_APPID", "")
+UNIPUSH_APPKEY = os.getenv("UNIPUSH_APPKEY", "")
+UNIPUSH_MASTER_SECRET = os.getenv("UNIPUSH_MASTER_SECRET", "")
+UNIPUSH_TIMEOUT = int(os.getenv("UNIPUSH_TIMEOUT", "8"))
+
 # Gemini 留言翻译（仅服务端；Key 勿写入前端或提交仓库）
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.6-flash")

@@ -126,8 +126,9 @@ class WechatSubscribeTests(TestCase):
         grant = WechatSubscribeGrant.objects.get(user=self.recipient, template_key="comment")
         self.assertEqual(grant.remaining, 0)
 
+    @patch("apps.notifications.services.enqueue_app_push")
     @patch("apps.notifications.services.enqueue_subscribe_push")
-    def test_create_notification_enqueues_comment(self, mock_enqueue):
+    def test_create_notification_enqueues_comment(self, mock_enqueue, mock_app_push):
         from apps.notifications.services import create_notification
 
         with self.captureOnCommitCallbacks(execute=True):
@@ -139,9 +140,11 @@ class WechatSubscribeTests(TestCase):
                 summary="测试留言",
             )
         mock_enqueue.assert_called_once_with(notification.pk)
+        mock_app_push.assert_called_once_with(notification.pk)
 
+    @patch("apps.notifications.services.enqueue_app_push")
     @patch("apps.notifications.services.enqueue_subscribe_push")
-    def test_create_notification_skips_rollback(self, mock_enqueue):
+    def test_create_notification_skips_rollback(self, mock_enqueue, mock_app_push):
         from apps.notifications.services import create_notification
 
         with self.captureOnCommitCallbacks(execute=True):
@@ -153,3 +156,4 @@ class WechatSubscribeTests(TestCase):
                 summary="回档",
             )
         mock_enqueue.assert_not_called()
+        mock_app_push.assert_not_called()
