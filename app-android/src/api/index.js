@@ -56,6 +56,10 @@ export function orderScheduleApi(params = {}) {
   return request({ url: '/orders/schedule/', method: 'GET', data: params })
 }
 
+export function orderAttentionApi(params = {}) {
+  return request({ url: '/orders/attention/', method: 'GET', data: params })
+}
+
 export function holidayListApi(params = {}) {
   return request({ url: '/holidays/', method: 'GET', data: params })
 }
@@ -70,6 +74,14 @@ export function orderCreateApi(payload) {
 
 export function orderUpdateApi(id, payload) {
   return request({ url: `/orders/${id}/`, method: 'PATCH', data: payload })
+}
+
+export function orderImageContentUpdateApi(id, imageHtml) {
+  return request({
+    url: `/orders/${id}/image-content/`,
+    method: 'PATCH',
+    data: { image_html: imageHtml },
+  })
 }
 
 export function orderDeleteApi(id) {
@@ -225,6 +237,10 @@ export function inventoryMovementsApi(params = {}) {
   return request({ url: '/inventory/movements/', method: 'GET', data: params })
 }
 
+export function inventoryMovementDeleteApi(id) {
+  return request({ url: `/inventory/movements/${id}/`, method: 'DELETE' })
+}
+
 function toFormDataFields(fields = {}) {
   const formData = {}
   Object.keys(fields).forEach((key) => {
@@ -366,6 +382,14 @@ export function approvalTranslationApi(id, targetLang) {
 
 export function arrivalListApi(params = {}) {
   return request({ url: '/material-arrivals/', method: 'GET', data: params })
+}
+
+export function arrivalRowAdjustDeliveredApi(id, delta) {
+  return request({
+    url: `/material-arrivals/${id}/`,
+    method: 'PATCH',
+    data: { delta },
+  })
 }
 
 export function arrivalOrdersApi(params = {}) {

@@ -62,7 +62,13 @@
 
       <template v-else-if="viewMode === 'lines'">
         <view v-for="row in rows" :key="row.id" class="card" :class="{ changed: row.is_changed }">
-          <ArrivalLine :row="row" :show-prices="showPrices" />
+          <ArrivalLine
+            :row="row"
+            :show-prices="showPrices"
+            :can-adjust="canAdjust"
+            :adjusting="isAdjusting(row.id)"
+            @adjust="adjustDeliveredQty"
+          />
         </view>
       </template>
 
@@ -88,7 +94,13 @@
               class="nested"
               :class="{ changed: line.is_changed }"
             >
-              <ArrivalLine :row="line" :show-prices="showPrices" />
+              <ArrivalLine
+                :row="line"
+                :show-prices="showPrices"
+                :can-adjust="canAdjust"
+                :adjusting="isAdjusting(line.id)"
+                @adjust="adjustDeliveredQty"
+              />
             </view>
             <text v-if="expandedCapped(row)" class="muted pad">{{ t('arrival.linesCapped') }}</text>
           </view>
@@ -131,6 +143,7 @@ import {
   arrivalPreviewApi,
   arrivalReadApi,
   arrivalRemovedApi,
+  arrivalRowAdjustDeliveredApi,
   arrivalUnreadApi,
 } from '../../api/index.js'
 import { setNavTitle } from '../../i18n/index.js'
@@ -165,7 +178,9 @@ const FIELD_LABELS = {
 const { t, te } = useI18n()
 const isCustomerUser = computed(() => isCustomer(getUser()))
 const canImport = computed(() => can(getUser(), 'arrival.import'))
+const canAdjust = computed(() => can(getUser(), 'arrival.adjust'))
 const showPrices = computed(() => canImport.value)
+const adjustingIds = ref([])
 
 const viewMode = ref('lines')
 const bucket = ref('open')
@@ -215,6 +230,58 @@ function failMessage(err) {
   const code = err && err.code
   if (code && te(`errors.${code}`)) return t(`errors.${code}`)
   return (err && err.message) || t('common.loadFailed')
+}
+
+function isAdjusting(id) {
+  return adjustingIds.value.includes(id)
+}
+
+function applyDeliveredUpdate(row, data) {
+  if (!row || !data) return
+  Object.assign(row, {
+    delivered_qty: data.delivered_qty,
+    status: data.status,
+    delay_qty: data.delay_qty,
+    is_changed: data.is_changed,
+    change_kind: data.change_kind,
+    previous_values: data.previous_values || {},
+  })
+}
+
+function adjustDeliveredQty(row, mode) {
+  if (!canAdjust.value || !row?.id || isAdjusting(row.id)) return
+  const title = mode === 'decrease' ? t('arrival.qtyDecrease') : t('arrival.qtyIncrease')
+  uni.showModal({
+    title,
+    editable: true,
+    placeholderText: t('arrival.qtyAdjustPrompt'),
+    success: async (res) => {
+      if (!res.confirm) return
+      const amount = Number.parseInt(String(res.content || '').trim(), 10)
+      if (!Number.isInteger(amount) || amount < 1) {
+        uni.showToast({ title: t('arrival.qtyAdjustInvalid'), icon: 'none' })
+        return
+      }
+      const delta = mode === 'decrease' ? -amount : amount
+      adjustingIds.value = adjustingIds.value.concat(row.id)
+      try {
+        const apiRes = await arrivalRowAdjustDeliveredApi(row.id, delta)
+        const data = apiRes.data || {}
+        applyDeliveredUpdate(row, data)
+        const nestedLists = Object.values(orderLines.value || {})
+        nestedLists.forEach((list) => {
+          const hit = (list || []).find((item) => item.id === row.id)
+          if (hit) applyDeliveredUpdate(hit, data)
+        })
+        await refreshArrivalUnread()
+        uni.showToast({ title: t('arrival.qtyAdjustSuccess'), icon: 'none' })
+      } catch (err) {
+        uni.showToast({ title: failMessage(err), icon: 'none' })
+      } finally {
+        adjustingIds.value = adjustingIds.value.filter((id) => id !== row.id)
+      }
+    },
+  })
 }
 
 function canMarkComplete(row) {

@@ -69,7 +69,18 @@
         <view v-for="item in movements" :key="item.id" class="movement-row">
           <view class="movement-top">
             <text class="movement-type">{{ item.movement_type_label || item.movement_type }}</text>
-            <text class="movement-qty">{{ item.quantity }}</text>
+            <view class="movement-top-right">
+              <text class="movement-qty">{{ item.quantity }}</text>
+              <button
+                v-if="canOperate"
+                class="mini-btn danger"
+                size="mini"
+                :loading="deletingMovementId === item.id"
+                @click="deleteMovement(item)"
+              >
+                {{ t('inventory.deleteMovement') }}
+              </button>
+            </view>
           </view>
           <text class="movement-reason">{{ item.reason }}</text>
           <view class="movement-meta">
@@ -123,6 +134,7 @@ import {
   inventoryAdjustApi,
   inventoryDeleteApi,
   inventoryDetailApi,
+  inventoryMovementDeleteApi,
   inventoryMovementsApi,
 } from '../../api/index.js'
 import AppPage from '../../components/app/AppPage.vue'
@@ -148,6 +160,7 @@ const movementsTotalPages = ref(1)
 const deleteOpen = ref(false)
 const deleteReason = ref('')
 const deleting = ref(false)
+const deletingMovementId = ref(0)
 
 const canOperate = computed(() => canOperateInventory(getUser()))
 const movementsHasMore = computed(() => movementsPage.value < movementsTotalPages.value)
@@ -244,6 +257,34 @@ async function loadMovements(reset = true) {
   } finally {
     movementsLoading.value = false
   }
+}
+
+function deleteMovement(item) {
+  if (!canOperate.value || !item?.id || deletingMovementId.value) return
+  uni.showModal({
+    title: t('inventory.deleteMovement'),
+    content: t('inventory.deleteMovementConfirm'),
+    success: async (res) => {
+      if (!res.confirm) return
+      deletingMovementId.value = item.id
+      try {
+        await inventoryMovementDeleteApi(item.id)
+        uni.showToast({ title: t('inventory.deleteMovementSuccess'), icon: 'none' })
+        await Promise.all([loadStock(), loadMovements(true)])
+      } catch (err) {
+        uni.showToast({
+          title:
+            err?.code === 'AUTH_FORBIDDEN' || err?.code === 'PERMISSION_DENIED'
+              ? t('inventory.noPermission')
+              : (err?.message || t('common.requestFailed')),
+          icon: 'none',
+        })
+        await loadStock()
+      } finally {
+        deletingMovementId.value = 0
+      }
+    },
+  })
 }
 
 async function submitAdjust() {
@@ -522,6 +563,12 @@ onReachBottom(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 12rpx;
+}
+.movement-top-right {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
 }
 .movement-type {
   font-size: 28rpx;

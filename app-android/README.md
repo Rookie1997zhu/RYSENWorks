@@ -82,11 +82,14 @@ npm run dev:app-android
 ### 记录与结论
 
 - 可复核矩阵：[`docs/PHASE3_DEVICE_REGRESSION.md`](docs/PHASE3_DEVICE_REGRESSION.md)（用例 ID 对齐设计案 check-1～18）
-- **当前结论：未整体通过。** 仓库侧已完成矩阵模板与 `client=android` 统计兼容；真机 APK 用例均为「无法验证」，不得用 H5/模拟器代替通过。
+- **当前结论：未整体通过。** 矩阵与本地 `client=android` 已齐；真机阻断级仍多「无法验证」。
+- **W0/W1（同步排期）：** 订单表单加深（终端客户/要求/改交期原因/封面）、来料交货增减、库存流水删除已合入；详见 `docs/PHASE3_DEVICE_REGRESSION.md` W1 抽测表。
+- **W2 工作台：** 「我的」入口 → `pages/workbench`（必看交期/待办/快捷/近 7 日排产）；客户无入口；不新增 Tab。
+- **W4 客户只读：** 「我的」→ 客户列表/详情（含最终客户）；无创建编辑删除；客户角色无入口。
 - 已知限制：
-  - `src/manifest.json` 的 `appid` 仍为空 → 云打包前须填 DCloud AppID，并开通 uniPush 2.0
-  - 推送冷/热启动、厂商通道依赖真机与服务端 `UNIPUSH_*`
-  - 生产写操作（来料导入、审批、库存调整）须用可控测试单，最小化脏数据
+  - AppID 已填 `__UNI__5D55A0E`；仍须开通 uniPush 2.0 并真机验推送
+  - 生产 `www.rysenworks.com` 需部署含 android 统计的后端提交后，E-03 现网才算通过
+  - 生产写操作（来料增减、流水删除、改交期）须用可控测试单
 
 ### 打包注意
 

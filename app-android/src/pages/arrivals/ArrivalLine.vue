@@ -14,9 +14,29 @@
         <text>{{ arrivalCellText(row, 'order_qty') }}</text>
         <text v-if="arrivalOldText(row, 'order_qty')" class="old">{{ arrivalOldText(row, 'order_qty') }}</text>
       </view>
-      <view>
+      <view class="delivered-block">
         <text class="label">{{ t('arrival.deliveredQty') }}</text>
-        <text>{{ arrivalCellText(row, 'delivered_qty') }}</text>
+        <view class="delivered-row">
+          <text>{{ arrivalCellText(row, 'delivered_qty') }}</text>
+          <view v-if="canAdjust" class="adjust-btns">
+            <button
+              class="adj"
+              size="mini"
+              :disabled="adjusting"
+              @click.stop="$emit('adjust', row, 'decrease')"
+            >
+              −
+            </button>
+            <button
+              class="adj"
+              size="mini"
+              :disabled="adjusting"
+              @click.stop="$emit('adjust', row, 'increase')"
+            >
+              +
+            </button>
+          </view>
+        </view>
         <text v-if="arrivalOldText(row, 'delivered_qty')" class="old">{{ arrivalOldText(row, 'delivered_qty') }}</text>
       </view>
     </view>
@@ -46,7 +66,11 @@ import { arrivalCellText, arrivalOldText } from '../../utils/formatArrivalAmount
 const props = defineProps({
   row: { type: Object, required: true },
   showPrices: { type: Boolean, default: false },
+  canAdjust: { type: Boolean, default: false },
+  adjusting: { type: Boolean, default: false },
 })
+
+defineEmits(['adjust'])
 
 const { t } = useI18n()
 const hasPrice = computed(() => Object.prototype.hasOwnProperty.call(props.row || {}, 'unit_price')
@@ -66,6 +90,24 @@ function statusLabel(value) {
 .spec, .meta, .label { display: block; font-size: 24rpx; color: #7a8a94; }
 .meta { display: flex; justify-content: space-between; margin-top: 8rpx; }
 .pair { display: flex; gap: 24rpx; margin-top: 8rpx; font-size: 26rpx; }
+.delivered-block { flex: 1; }
+.delivered-row {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  flex-wrap: wrap;
+}
+.adjust-btns {
+  display: flex;
+  gap: 8rpx;
+}
+.adj {
+  min-width: 56rpx !important;
+  padding: 0 12rpx !important;
+  line-height: 1.6 !important;
+  background: #eef3f6 !important;
+  color: #1a3a4a !important;
+}
 .tag {
   font-size: 20rpx;
   color: #1a6f4a;

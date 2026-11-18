@@ -21,6 +21,17 @@
     <view class="section">
       <text class="section-title">{{ t('profile.workSection') }}</text>
       <view class="card">
+        <view v-if="showWorkbench" class="row clickable" @click="onWorkbench">
+          <text class="label">{{ t('workbench.title') }}</text>
+          <view class="entry-side">
+            <text v-if="workbenchBadge" class="badge">{{ workbenchBadge }}</text>
+            <text class="value link">></text>
+          </view>
+        </view>
+        <view v-if="showCustomers" class="row clickable" @click="onCustomers">
+          <text class="label">{{ t('customers.title') }}</text>
+          <text class="value link">></text>
+        </view>
         <view class="row clickable" @click="onNotifications">
           <text class="label">{{ t('nav.notifications') }}</text>
           <view class="entry-side">
@@ -87,6 +98,7 @@ import {
   meAvatarDeleteApi,
   meAvatarUploadApi,
   notificationUnreadCountApi,
+  orderAttentionApi,
 } from '../../api/index.js'
 import AppPage from '../../components/app/AppPage.vue'
 import { useNotificationSettings } from '../../composables/useNotificationSettings.js'
@@ -99,6 +111,7 @@ import { notifyUnreadCount, refreshApprovalTabBadge, syncNotifyTabBadge } from '
 const { t, locale } = useI18n()
 const user = ref(getUser())
 const approvalTodo = ref(0)
+const workbenchAttention = ref(0)
 const {
   systemPermission,
   registerStatus,
@@ -164,6 +177,8 @@ const roleLabel = computed(() => {
 })
 
 const showApprovals = computed(() => user.value && !isCustomer(user.value))
+const showWorkbench = computed(() => user.value && !isCustomer(user.value))
+const showCustomers = computed(() => user.value && !isCustomer(user.value))
 
 const notifyUnreadLabel = computed(() => {
   const count = Number(notifyUnreadCount.value) || 0
@@ -176,6 +191,20 @@ const approvalTodoLabel = computed(() => {
   if (count <= 0) return ''
   return count > 99 ? '99+' : String(count)
 })
+
+const workbenchBadge = computed(() => {
+  const count = Number(workbenchAttention.value) || 0
+  if (count <= 0) return ''
+  return count > 99 ? '99+' : String(count)
+})
+
+function onWorkbench() {
+  uni.navigateTo({ url: '/pages/workbench/index' })
+}
+
+function onCustomers() {
+  uni.navigateTo({ url: '/pages/customers/index' })
+}
 
 function onNotifications() {
   uni.navigateTo({ url: '/pages/notifications/index' })
@@ -201,6 +230,25 @@ async function loadApprovalTodo() {
     approvalTodo.value = Number(res.data?.todo_count) || 0
   } catch {
     approvalTodo.value = 0
+  }
+}
+
+async function loadWorkbenchAttention() {
+  if (!showWorkbench.value) {
+    workbenchAttention.value = 0
+    return
+  }
+  try {
+    const res = await orderAttentionApi({ limit: 0 })
+    const s = res.data?.summary || {}
+    workbenchAttention.value =
+      Number(s.delivery_overdue || 0) +
+      Number(s.delivery_today || 0) +
+      Number(s.delivery_soon || 0) +
+      Number(s.milestone_overdue || 0) +
+      Number(s.milestone_soon || 0)
+  } catch {
+    workbenchAttention.value = 0
   }
 }
 
@@ -247,6 +295,7 @@ async function reload() {
   probeSystemPermission()
   loadNotifyUnread()
   loadApprovalTodo()
+  loadWorkbenchAttention()
   refreshApprovalTabBadge()
 }
 

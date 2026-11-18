@@ -212,6 +212,50 @@
       }
     },
     {
+      "path": "pages/workbench/index",
+      "style": {
+        "navigationBarTitleText": "工作台",
+        "navigationBarBackgroundColor": "#FFFFFF",
+        "enablePullDownRefresh": true,
+        "app-plus": {
+          "titleNView": {
+            "backgroundColor": "#FFFFFF",
+            "titleColor": "#1A3A4A",
+            "autoBackButton": true
+          }
+        }
+      }
+    },
+    {
+      "path": "pages/customers/index",
+      "style": {
+        "navigationBarTitleText": "客户",
+        "navigationBarBackgroundColor": "#FFFFFF",
+        "enablePullDownRefresh": true,
+        "app-plus": {
+          "titleNView": {
+            "backgroundColor": "#FFFFFF",
+            "titleColor": "#1A3A4A",
+            "autoBackButton": true
+          }
+        }
+      }
+    },
+    {
+      "path": "pages/customer-detail/index",
+      "style": {
+        "navigationBarTitleText": "客户详情",
+        "navigationBarBackgroundColor": "#FFFFFF",
+        "app-plus": {
+          "titleNView": {
+            "backgroundColor": "#FFFFFF",
+            "titleColor": "#1A3A4A",
+            "autoBackButton": true
+          }
+        }
+      }
+    },
+    {
       "path": "pages/arrivals/index",
       "style": {
         "navigationBarTitleText": "来料",
