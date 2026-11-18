@@ -236,7 +236,7 @@
 
 <script setup>
 import { computed, reactive, ref } from 'vue'
-import { onLoad, onShow, onUnload } from '@dcloudio/uni-app'
+import { onBackPress, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { useI18n } from 'vue-i18n'
 import {
   bomDetailApi,
@@ -719,6 +719,18 @@ onLoad(async (query) => {
     return
   }
   await loadBom()
+})
+
+onBackPress(() => {
+  if (headerOpen.value) {
+    closeHeaderSheet()
+    return true
+  }
+  if (itemOpen.value) {
+    closeItemSheet()
+    return true
+  }
+  return false
 })
 
 onShow(() => {

@@ -1,0 +1,15 @@
+/* RYSENWorks App design tokens */
+$rw-ink: #1a3a4a;
+$rw-accent: #126b62;
+$rw-muted: #5f6e77;
+$rw-bg: #f4f6f8;
+$rw-line: #dce3e7;
+$rw-paper: #ffffff;
+$rw-danger: #b91c1c;
+$rw-warn: #865412;
+$rw-radius: 14rpx;
+$rw-page-pad-x: 28rpx;
+$rw-page-pad-top: 24rpx;
+/* 仅内容区底部安全距；原生 tabBar 已占位，勿再叠 120rpx */
+$rw-page-pad-bottom: calc(24rpx + env(safe-area-inset-bottom));
+$rw-tap-min: 88rpx;

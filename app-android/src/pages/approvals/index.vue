@@ -1,6 +1,6 @@
 <template>
   <view class="page">
-    <view v-if="isAdmin" class="scopes">
+    <view v-if="canUseTodoScopes" class="scopes">
       <text
         v-for="item in scopes"
         :key="item"
@@ -9,6 +9,7 @@
         @click="onScope(item)"
       >
         {{ t(`approval.${item}`) }}
+        <text v-if="item === 'todo' && todoCount > 0" class="chip-count">{{ todoCount }}</text>
       </text>
     </view>
 
@@ -69,11 +70,12 @@
 import { computed, ref } from 'vue'
 import { onPullDownRefresh, onReachBottom, onShow } from '@dcloudio/uni-app'
 import { useI18n } from 'vue-i18n'
-import { approvalListApi, leaveBalanceApi } from '../../api/index.js'
+import { approvalListApi, approvalSummaryApi, leaveBalanceApi } from '../../api/index.js'
 import { setNavTitle, syncTabBarLocale } from '../../i18n/index.js'
 import { getUser, isLoggedIn } from '../../stores/auth.js'
 import { isCustomer } from '../../utils/permissions.js'
 import { approvalErrorText } from '../../utils/approvalError.js'
+import { refreshApprovalTabBadge } from '../../utils/tabBar.js'
 
 const FORM_TYPES = ['leave', 'sick_leave', 'incident', 'expense', 'proposal']
 const STATUSES = ['pending', 'approved', 'rejected', 'withdrawn']
@@ -85,9 +87,13 @@ const DEFAULT_TITLES = {
 
 const { t, te } = useI18n()
 const user = ref(getUser())
-const isAdmin = computed(() => user.value?.role === 'admin')
+const canUseTodoScopes = computed(() => {
+  const role = user.value?.role
+  return role === 'admin' || role === 'purchase'
+})
 const scopes = ['mine', 'todo', 'all']
 const scope = ref('mine')
+const todoCount = ref(0)
 const formType = ref('')
 const status = ref('')
 const search = ref('')
@@ -219,10 +225,25 @@ onShow(() => {
     deny()
     return
   }
-  if (!isAdmin.value) scope.value = 'mine'
+  if (!canUseTodoScopes.value) scope.value = 'mine'
   loadBalance()
+  loadTodoCount()
+  refreshApprovalTabBadge()
   reload()
 })
+
+async function loadTodoCount() {
+  if (!canUseTodoScopes.value) {
+    todoCount.value = 0
+    return
+  }
+  try {
+    const res = await approvalSummaryApi()
+    todoCount.value = Number(res.data?.todo_count) || 0
+  } catch {
+    todoCount.value = 0
+  }
+}
 
 onPullDownRefresh(() => {
   reload()
@@ -266,6 +287,10 @@ onReachBottom(() => {
 .chip.on {
   background: #1a3a4a;
   color: #fff;
+}
+.chip-count {
+  margin-left: 6rpx;
+  font-size: 20rpx;
 }
 .search-row {
   margin-bottom: 16rpx;

@@ -242,6 +242,7 @@ import {
   leaveBalanceApi,
 } from '../../api/index.js'
 import { setNavTitle } from '../../i18n/index.js'
+import { pickAndroidFiles } from '../../services/androidFiles.js'
 import { getUser, isLoggedIn } from '../../stores/auth.js'
 import { approvalErrorText } from '../../utils/approvalError.js'
 import { extOf } from '../../utils/fileKind.js'
@@ -492,19 +493,22 @@ function pickFile() {
         })
         return
       }
-      uni.chooseMessageFile({
-        count: room,
-        type: 'file',
-        extension: ['pdf'],
-        success(result) {
-          const files = (result.tempFiles || []).map((item) => ({
-            path: item.path,
-            size: item.size,
-            name: item.name,
-          }))
-          acceptFiles(files.filter((item) => item.path))
-        },
-      })
+      pickAndroidFiles({ count: room, kind: 'file', extension: ['pdf'] })
+        .then((files) => {
+          acceptFiles(
+            files
+              .filter((item) => item.path)
+              .map((item) => ({
+                path: item.path,
+                size: item.size,
+                name: item.name,
+              })),
+          )
+        })
+        .catch((err) => {
+          if (err?.code === 'CANCELLED') return
+          uni.showToast({ title: t('attachments.chooseFileFailed'), icon: 'none' })
+        })
     },
   })
 }

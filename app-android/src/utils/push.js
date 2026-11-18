@@ -1,4 +1,5 @@
 import { pushDeviceRegisterApi, pushDeviceUnregisterApi } from '../api/index.js'
+import { handleNotificationClickPayload } from '../services/notificationNavigation.js'
 
 const CLIENT_ID_KEY = 'erp_push_client_id'
 const PUSH_READY_KEY = 'erp_push_ready'
@@ -52,6 +53,30 @@ function fetchPushClientId() {
   })
 }
 
+function extractClickPayload(res) {
+  const data = res?.data || res?.payload || res
+  if (!data) return null
+  if (typeof data === 'string') {
+    try {
+      return JSON.parse(data)
+    } catch {
+      return null
+    }
+  }
+  const nested = data.payload || data.data
+  if (typeof nested === 'string') {
+    try {
+      return { ...data, ...JSON.parse(nested) }
+    } catch {
+      return data
+    }
+  }
+  if (nested && typeof nested === 'object') {
+    return { ...data, ...nested }
+  }
+  return data
+}
+
 /** 登录后注册设备；失败不阻断登录流。 */
 export async function registerPushDevice() {
   const clientId = await fetchPushClientId()
@@ -80,37 +105,33 @@ export async function unregisterPushDevice() {
   }
 }
 
-function parsePushPayload(raw) {
-  if (!raw) return null
-  if (typeof raw === 'object') return raw
-  if (typeof raw !== 'string') return null
+/**
+ * 冷启动：尝试读取启动参数中的推送 payload。
+ */
+export function consumeColdStartPushPayload() {
   try {
-    return JSON.parse(raw)
-  } catch {
-    return null
+    // #ifdef APP-PLUS
+    if (typeof plus !== 'undefined' && plus.push && typeof plus.push.getClientInfoAsync === 'function') {
+      /* 部分基座用启动 args；优先 launch 缓存 */
+    }
+    const launch = typeof plus !== 'undefined' && plus.runtime ? plus.runtime.arguments : ''
+    if (launch) {
+      handleNotificationClickPayload(launch)
+    }
+    // #endif
+  } catch (_) {
+    /* ignore */
   }
 }
 
-function openOrderFromPayload(payload) {
-  const data = parsePushPayload(payload) || {}
-  const nested = parsePushPayload(data.payload) || parsePushPayload(data.data) || data
-  const orderId = nested.order_id || nested.orderId || data.order_id
-  if (!orderId) return
-  uni.navigateTo({
-    url: `/pages/order-detail/index?id=${orderId}`,
-    fail() {
-      uni.reLaunch({ url: `/pages/order-detail/index?id=${orderId}` })
-    },
-  })
-}
-
-/** App 启动时监听推送点击。 */
+/** App 启动时监听推送点击（不直接 navigate，交给 navigation 服务）。 */
 export function installPushClickHandler() {
   if (typeof uni.onPushMessage !== 'function') return
   uni.onPushMessage((res) => {
     const type = res?.type || res?.messageType
     if (type && type !== 'click' && type !== 'receive') return
     if (type === 'receive') return
-    openOrderFromPayload(res?.data || res?.payload || res)
+    handleNotificationClickPayload(extractClickPayload(res))
   })
+  consumeColdStartPushPayload()
 }

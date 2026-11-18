@@ -1,5 +1,5 @@
 <template>
-  <view class="page">
+  <AppPage tab>
     <view class="toolbar">
       <text class="user">{{ userLabel }}</text>
       <view class="toolbar-actions">
@@ -8,7 +8,6 @@
           class="create-link"
           @click="openCreate"
         >{{ t('common.create') }}</text>
-        <text class="lang" @click="onToggleLang">{{ locale === 'ko-KR' ? t('common.langZh') : t('common.langKo') }}</text>
       </view>
     </view>
 
@@ -29,16 +28,12 @@
       </view>
     </view>
 
-    <view class="search-row">
-      <input
-        class="search-input"
-        v-model="listSearch"
-        :placeholder="t('orders.searchPlaceholder')"
-        confirm-type="search"
-        @confirm="onSearchConfirm"
-      />
-      <button class="search-btn" size="mini" @click="onSearchConfirm">{{ t('common.search') }}</button>
-    </view>
+    <SearchField
+      v-model="listSearch"
+      :placeholder="t('orders.searchPlaceholder')"
+      :confirm-text="t('common.search')"
+      @confirm="onSearchConfirm"
+    />
 
     <SkeletonList v-if="loading && !orders.length" />
     <view v-else-if="!orders.length" class="empty">{{ t('orders.empty') }}</view>
@@ -65,9 +60,11 @@
         <view class="row-info">
           <view class="row-top">
             <text class="order-no">{{ item.order_no || '-' }}</text>
-            <view v-if="(item.unread_count || 0) > 0" class="badge">
-              {{ unreadLabel(item.unread_count) }}
-            </view>
+            <StatusChip
+              v-if="(item.unread_count || 0) > 0"
+              tone="danger"
+              :label="unreadLabel(item.unread_count)"
+            />
           </view>
           <text class="name">{{ item.name || t('orders.unnamed') }}</text>
           <view class="meta">
@@ -75,12 +72,12 @@
             <text>{{ item.delivery_date || t('orders.noDelivery') }}</text>
           </view>
           <view class="stage-row">
-            <text class="stage">{{ stageLabel(item.current_stage) }}</text>
-            <text
+            <StatusChip tone="warehouse" :label="stageLabel(item.current_stage)" />
+            <StatusChip
               v-if="arrivalBadge(item)"
-              class="arrival-badge"
-              :class="arrivalBadge(item).kind"
-            >{{ arrivalBadgeText(item) }}</text>
+              :tone="arrivalBadge(item).kind === 'ready' ? 'success' : 'warn'"
+              :label="arrivalBadgeText(item)"
+            />
           </view>
         </view>
       </view>
@@ -88,24 +85,32 @@
 
     <view v-if="loadingMore" class="footer">{{ t('common.loadingMore') }}</view>
     <view v-else-if="!hasMore && orders.length" class="footer">{{ t('common.noMore') }}</view>
-  </view>
+  </AppPage>
 </template>
 
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { onPullDownRefresh, onReachBottom, onShow } from '@dcloudio/uni-app'
+import { onNavigationBarButtonTap, onPageScroll, onPullDownRefresh, onReachBottom, onShow } from '@dcloudio/uni-app'
 import { useI18n } from 'vue-i18n'
 import { arrivalOrderStatusApi, notificationUnreadCountApi, orderListApi } from '../../api/index.js'
+import AppPage from '../../components/app/AppPage.vue'
+import SearchField from '../../components/app/SearchField.vue'
+import StatusChip from '../../components/app/StatusChip.vue'
 import SkeletonList from '../../components/SkeletonList.vue'
-import { setNavTitle, syncTabBarLocale, toggleLocale } from '../../i18n/index.js'
+import { consumeOrdersListDirty, useListState } from '../../composables/useListState.js'
+import { useNativeTitleBar } from '../../composables/useNativeTitleBar.js'
+import { syncTabBarLocale } from '../../i18n/index.js'
 import { getUser, isLoggedIn } from '../../stores/auth.js'
 import { syncNotifyTabBadge } from '../../utils/tabBar.js'
 import { canManageOrders, isCustomer } from '../../utils/permissions.js'
 
 const CACHE_KEY = 'cache:orders:page1'
 const CACHE_TTL_MS = 5 * 60 * 1000
+const SCROLL_KEY = 'orders:list'
 
-const { t, locale } = useI18n()
+const { t } = useI18n()
+const { setTitle } = useNativeTitleBar()
+const listState = useListState(SCROLL_KEY)
 
 const orders = ref([])
 const listTab = ref('active')
@@ -117,7 +122,9 @@ const page = ref(1)
 const totalPages = ref(1)
 const coverFailedIds = ref({})
 const arrivalStatusMap = ref({})
+const bootstrapped = ref(false)
 let searchTimer = null
+let restoringScroll = false
 
 const userLabel = computed(() => {
   const u = getUser()
@@ -183,6 +190,7 @@ function onCoverError(id) {
 }
 
 function openDetail(item) {
+  listState.saveScroll(listState.scrollTop.value)
   uni.navigateTo({ url: `/pages/order-detail/index?id=${item.id}` })
 }
 
@@ -224,19 +232,16 @@ async function loadNotifyUnread() {
   }
 }
 
-function onToggleLang() {
-  toggleLocale()
-  setNavTitle('nav.orders')
-}
-
 function onSearchConfirm() {
   searchQuery.value = listSearch.value.trim()
+  listState.markDirty()
   reload(true)
 }
 
 function switchTab(tab) {
   if (listTab.value === tab) return
   listTab.value = tab
+  listState.markDirty()
   reload(true)
 }
 
@@ -246,6 +251,7 @@ watch(listSearch, () => {
     const next = listSearch.value.trim()
     if (next === searchQuery.value) return
     searchQuery.value = next
+    listState.markDirty()
     reload(true)
   }, 300)
 })
@@ -291,6 +297,7 @@ async function reload(reset = true) {
   loading.value = true
   try {
     await fetchPage(1, false)
+    listState.markClean()
   } catch (err) {
     uni.showToast({ title: (err && err.message) || t('common.loadFailed'), icon: 'none' })
   } finally {
@@ -311,29 +318,52 @@ async function loadMore() {
   }
 }
 
-onShow(() => {
-  setNavTitle('nav.orders')
+function restoreScrollSoon() {
+  const top = listState.restoreScroll()
+  if (!top) return
+  restoringScroll = true
+  setTimeout(() => {
+    uni.pageScrollTo({ scrollTop: top, duration: 0 })
+    restoringScroll = false
+  }, 50)
+}
+
+onShow(async () => {
+  setTitle('nav.orders')
   syncTabBarLocale()
-  reload(true)
   loadNotifyUnread()
+
+  const externalDirty = consumeOrdersListDirty()
+  const needFullReload = !bootstrapped.value || listState.dirty.value || externalDirty
+
+  if (needFullReload) {
+    await reload(true)
+    bootstrapped.value = true
+  } else {
+    restoreScrollSoon()
+  }
 })
 
 onPullDownRefresh(() => {
+  listState.markDirty()
   reload(true)
 })
 
 onReachBottom(() => {
   loadMore()
 })
+
+onPageScroll((e) => {
+  if (restoringScroll) return
+  listState.saveScroll(e.scrollTop)
+})
+
+onNavigationBarButtonTap(() => {
+  uni.navigateTo({ url: '/pages/notifications/index' })
+})
 </script>
 
 <style scoped>
-.page {
-  min-height: 100vh;
-  padding: 24rpx 28rpx calc(120rpx + env(safe-area-inset-bottom));
-  background: #f4f6f8;
-  box-sizing: border-box;
-}
 .toolbar {
   display: flex;
   justify-content: space-between;
@@ -349,13 +379,9 @@ onReachBottom(() => {
   gap: 24rpx;
   align-items: center;
 }
-.lang {
-  font-size: 26rpx;
-  color: #1a3a4a;
-}
 .create-link {
   font-size: 26rpx;
-  color: #1a6f8a;
+  color: #126b62;
   font-weight: 600;
 }
 .tabs-row {
@@ -375,25 +401,7 @@ onReachBottom(() => {
 .tab.active {
   color: #1a3a4a;
   font-weight: 600;
-  border-bottom: 4rpx solid #1a3a4a;
-}
-.search-row {
-  display: flex;
-  gap: 12rpx;
-  align-items: center;
-  margin-bottom: 20rpx;
-}
-.search-input {
-  flex: 1;
-  height: 72rpx;
-  padding: 0 20rpx;
-  background: #fff;
-  border-radius: 12rpx;
-  font-size: 26rpx;
-}
-.search-btn {
-  background: #1a3a4a !important;
-  color: #fff !important;
+  border-bottom: 4rpx solid #126b62;
 }
 .row {
   background: #fff;
@@ -440,22 +448,12 @@ onReachBottom(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 12rpx;
 }
 .order-no {
   font-size: 30rpx;
   font-weight: 600;
   color: #1a3a4a;
-}
-.badge {
-  min-width: 36rpx;
-  padding: 0 10rpx;
-  height: 36rpx;
-  line-height: 36rpx;
-  text-align: center;
-  background: #c45c4a;
-  color: #fff;
-  border-radius: 18rpx;
-  font-size: 22rpx;
 }
 .name {
   display: block;
@@ -479,28 +477,6 @@ onReachBottom(() => {
   flex-wrap: wrap;
   gap: 8rpx;
   margin-top: 12rpx;
-}
-.stage {
-  display: inline-block;
-  font-size: 24rpx;
-  color: #2a6f7a;
-  background: #e8f3f5;
-  padding: 6rpx 16rpx;
-  border-radius: 8rpx;
-}
-.arrival-badge {
-  display: inline-block;
-  font-size: 24rpx;
-  padding: 6rpx 16rpx;
-  border-radius: 8rpx;
-}
-.arrival-badge.ready {
-  color: #1a7a45;
-  background: #e5f6ec;
-}
-.arrival-badge.short {
-  color: #a15c07;
-  background: #fff3e0;
 }
 .empty,
 .footer {

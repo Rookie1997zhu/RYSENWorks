@@ -11,107 +11,230 @@
       "path": "pages/orders/index",
       "style": {
         "navigationBarTitleText": "订单",
-        "enablePullDownRefresh": true
+        "navigationBarBackgroundColor": "#FFFFFF",
+        "enablePullDownRefresh": true,
+        "app-plus": {
+          "titleNView": {
+            "backgroundColor": "#FFFFFF",
+            "titleColor": "#1A3A4A",
+            "buttons": [
+              {
+                "text": "消息",
+                "fontSize": "14px",
+                "color": "#126B62",
+                "width": "48px"
+              }
+            ]
+          }
+        }
       }
     },
     {
       "path": "pages/schedule/index",
       "style": {
-        "navigationBarTitleText": "排产"
+        "navigationBarTitleText": "排产",
+        "navigationBarBackgroundColor": "#FFFFFF",
+        "app-plus": {
+          "titleNView": {
+            "backgroundColor": "#FFFFFF",
+            "titleColor": "#1A3A4A"
+          }
+        }
       }
     },
     {
       "path": "pages/inventory/index",
       "style": {
         "navigationBarTitleText": "库存",
-        "enablePullDownRefresh": true
+        "navigationBarBackgroundColor": "#FFFFFF",
+        "enablePullDownRefresh": true,
+        "app-plus": {
+          "titleNView": {
+            "backgroundColor": "#FFFFFF",
+            "titleColor": "#1A3A4A"
+          }
+        }
       }
     },
     {
       "path": "pages/inventory-detail/index",
       "style": {
-        "navigationBarTitleText": "库存详情"
+        "navigationBarTitleText": "库存详情",
+        "navigationBarBackgroundColor": "#FFFFFF",
+        "app-plus": {
+          "titleNView": {
+            "backgroundColor": "#FFFFFF",
+            "titleColor": "#1A3A4A",
+            "autoBackButton": true
+          }
+        }
       }
     },
     {
       "path": "pages/order-detail/index",
       "style": {
-        "navigationBarTitleText": "订单详情"
+        "navigationBarTitleText": "订单详情",
+        "navigationBarBackgroundColor": "#FFFFFF",
+        "app-plus": {
+          "titleNView": {
+            "backgroundColor": "#FFFFFF",
+            "titleColor": "#1A3A4A",
+            "autoBackButton": true
+          }
+        }
       }
     },
     {
       "path": "pages/order-form/index",
       "style": {
-        "navigationBarTitleText": "订单表单"
+        "navigationBarTitleText": "订单表单",
+        "navigationBarBackgroundColor": "#FFFFFF",
+        "app-plus": {
+          "titleNView": {
+            "backgroundColor": "#FFFFFF",
+            "titleColor": "#1A3A4A",
+            "autoBackButton": true
+          }
+        }
       }
     },
     {
       "path": "pages/inventory-form/index",
       "style": {
-        "navigationBarTitleText": "物料表单"
+        "navigationBarTitleText": "物料表单",
+        "navigationBarBackgroundColor": "#FFFFFF",
+        "app-plus": {
+          "titleNView": {
+            "backgroundColor": "#FFFFFF",
+            "titleColor": "#1A3A4A",
+            "autoBackButton": true
+          }
+        }
       }
     },
     {
       "path": "pages/bom-list/index",
       "style": {
-        "navigationBarTitleText": "BOM 列表"
+        "navigationBarTitleText": "BOM 列表",
+        "navigationBarBackgroundColor": "#FFFFFF",
+        "app-plus": {
+          "titleNView": {
+            "backgroundColor": "#FFFFFF",
+            "titleColor": "#1A3A4A",
+            "autoBackButton": true
+          }
+        }
       }
     },
     {
       "path": "pages/bom-detail/index",
       "style": {
-        "navigationBarTitleText": "BOM 详情"
+        "navigationBarTitleText": "BOM 详情",
+        "navigationBarBackgroundColor": "#FFFFFF",
+        "app-plus": {
+          "titleNView": {
+            "backgroundColor": "#FFFFFF",
+            "titleColor": "#1A3A4A",
+            "autoBackButton": true
+          }
+        }
       }
     },
     {
       "path": "pages/approvals/index",
       "style": {
         "navigationBarTitleText": "行政审批",
-        "enablePullDownRefresh": true
+        "navigationBarBackgroundColor": "#FFFFFF",
+        "enablePullDownRefresh": true,
+        "app-plus": {
+          "titleNView": {
+            "backgroundColor": "#FFFFFF",
+            "titleColor": "#1A3A4A",
+            "autoBackButton": true
+          }
+        }
       }
     },
     {
       "path": "pages/approval-form/index",
       "style": {
-        "navigationBarTitleText": "填写申请"
+        "navigationBarTitleText": "填写申请",
+        "navigationBarBackgroundColor": "#FFFFFF",
+        "app-plus": {
+          "titleNView": {
+            "backgroundColor": "#FFFFFF",
+            "titleColor": "#1A3A4A",
+            "autoBackButton": true
+          }
+        }
       }
     },
     {
       "path": "pages/approval-detail/index",
       "style": {
-        "navigationBarTitleText": "审批详情"
+        "navigationBarTitleText": "审批详情",
+        "navigationBarBackgroundColor": "#FFFFFF",
+        "app-plus": {
+          "titleNView": {
+            "backgroundColor": "#FFFFFF",
+            "titleColor": "#1A3A4A",
+            "autoBackButton": true
+          }
+        }
       }
     },
     {
       "path": "pages/notifications/index",
       "style": {
         "navigationBarTitleText": "通知",
-        "enablePullDownRefresh": true
+        "navigationBarBackgroundColor": "#FFFFFF",
+        "enablePullDownRefresh": true,
+        "app-plus": {
+          "titleNView": {
+            "backgroundColor": "#FFFFFF",
+            "titleColor": "#1A3A4A",
+            "autoBackButton": true
+          }
+        }
       }
     },
     {
       "path": "pages/profile/index",
       "style": {
-        "navigationBarTitleText": "我的"
+        "navigationBarTitleText": "我的",
+        "navigationBarBackgroundColor": "#FFFFFF",
+        "app-plus": {
+          "titleNView": {
+            "backgroundColor": "#FFFFFF",
+            "titleColor": "#1A3A4A"
+          }
+        }
       }
     },
     {
       "path": "pages/arrivals/index",
       "style": {
-        "navigationBarTitleText": "来料明细",
-        "enablePullDownRefresh": true
+        "navigationBarTitleText": "来料",
+        "navigationBarBackgroundColor": "#FFFFFF",
+        "enablePullDownRefresh": true,
+        "app-plus": {
+          "titleNView": {
+            "backgroundColor": "#FFFFFF",
+            "titleColor": "#1A3A4A"
+          }
+        }
       }
     }
   ],
   "globalStyle": {
     "navigationBarTextStyle": "black",
-    "navigationBarTitleText": "Easy ERP",
-    "navigationBarBackgroundColor": "#F8F8F8",
+    "navigationBarTitleText": "RYSENWorks",
+    "navigationBarBackgroundColor": "#FFFFFF",
     "backgroundColor": "#F4F6F8"
   },
   "tabBar": {
     "color": "#7A8A94",
-    "selectedColor": "#1A3A4A",
+    "selectedColor": "#126B62",
     "backgroundColor": "#FFFFFF",
     "borderStyle": "black",
     "list": [
@@ -135,7 +258,7 @@
       },
       {
         "pagePath": "pages/arrivals/index",
-        "text": "来料明细",
+        "text": "来料",
         "iconPath": "static/tab/arrivals.png",
         "selectedIconPath": "static/tab/arrivals-active.png"
       },

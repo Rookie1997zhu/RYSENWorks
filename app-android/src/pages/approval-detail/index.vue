@@ -143,7 +143,13 @@ const canEdit = computed(
   () => isMine.value && (detail.value?.status === 'pending' || detail.value?.status === 'rejected'),
 )
 const canWithdraw = computed(() => isMine.value && detail.value?.status === 'pending')
-const canDecide = computed(() => isAdmin.value && detail.value?.status === 'pending')
+const canDecide = computed(() => {
+  if (detail.value?.status !== 'pending') return false
+  const role = user.value?.role
+  if (role === 'admin') return true
+  if (role === 'purchase' && detail.value?.form_type === 'supply_purchase') return true
+  return false
+})
 const showDecision = computed(
   () => detail.value?.status === 'approved' || detail.value?.status === 'rejected' || detail.value?.decided_at,
 )

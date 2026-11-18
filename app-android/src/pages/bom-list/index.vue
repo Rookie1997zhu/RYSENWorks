@@ -1,5 +1,5 @@
 <template>
-  <view class="page">
+  <AppPage>
     <view class="toolbar">
       <text class="order-hint">{{ orderNo || '-' }}</text>
       <button
@@ -36,7 +36,7 @@
           <text v-if="canDeleteBom" class="delete-link" @click.stop="onDelete(item)">{{ t('common.delete') }}</text>
       </view>
     </view>
-  </view>
+  </AppPage>
 </template>
 
 <script setup>
@@ -44,6 +44,7 @@ import { computed, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { useI18n } from 'vue-i18n'
 import { bomCreateApi, bomDeleteApi, orderBomListApi } from '../../api/index.js'
+import AppPage from '../../components/app/AppPage.vue'
 import { setNavTitle } from '../../i18n/index.js'
 import { getUser } from '../../stores/auth.js'
 import { can, isCustomer } from '../../utils/permissions.js'

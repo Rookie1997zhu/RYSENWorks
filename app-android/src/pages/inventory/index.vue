@@ -1,5 +1,5 @@
 <template>
-  <view class="page">
+  <AppPage tab>
     <view v-if="isCustomerUser" class="access-denied">
       <text>{{ t('inventory.accessDenied') }}</text>
     </view>
@@ -7,23 +7,14 @@
     <template v-else>
     <view v-if="!canOperate" class="readonly-tip">{{ t('inventory.readonlyHint') }}</view>
 
-    <view class="search-row">
-      <input
-        class="search-input"
-        v-model="searchInput"
-        :placeholder="t('inventory.search')"
-        confirm-type="search"
-        @confirm="onSearchConfirm"
-      />
-      <button class="search-btn" size="mini" @click="onSearchConfirm">{{ t('common.search') }}</button>
-      <button
-        v-if="canOperate"
-        class="search-btn create-btn"
-        size="mini"
-        @click="openCreate"
-      >
-        {{ t('common.create') }}
-      </button>
+    <SearchField
+      v-model="searchInput"
+      :placeholder="t('inventory.search')"
+      :confirm-text="t('common.search')"
+      @confirm="onSearchConfirm"
+    />
+    <view v-if="canOperate" class="create-row">
+      <text class="create-link" @click="openCreate">{{ t('common.create') }}</text>
     </view>
 
     <SkeletonList v-if="loading && !items.length" />
@@ -43,17 +34,13 @@
       />
       <view v-else class="thumb placeholder" />
       <view class="info">
-        <text class="code">{{ item.product_detail?.code || '-' }}</text>
         <text class="name">{{ item.product_detail?.name || '-' }}</text>
-        <view class="meta">
-          <text>{{ t('inventory.modelNo') }}: {{ item.model_no || '-' }}</text>
-          <text class="qty" :class="{ zero: (item.quantity || 0) <= 0 }">
-            {{ t('inventory.quantity') }}: {{ item.quantity ?? 0 }}
-          </text>
-        </view>
-        <view class="meta">
-          <text>{{ t('inventory.shelf') }}: {{ item.shelf_location || '-' }}</text>
-        </view>
+        <text class="code">{{ item.product_detail?.code || '-' }} · {{ item.model_no || '-' }}</text>
+        <text class="qty" :class="{ zero: (item.quantity || 0) <= 0 }">
+          {{ item.quantity ?? 0 }}
+          <text v-if="(item.quantity || 0) <= 0" class="zero-label">{{ t('inventory.zeroStock') }}</text>
+        </text>
+        <text class="meta">{{ t('inventory.shelf') }}: {{ item.shelf_location || '-' }}</text>
         <text class="supplier">{{ t('inventory.supplier') }}: {{ item.supplier_name || '-' }}</text>
       </view>
     </view>
@@ -61,7 +48,7 @@
     <view v-if="loadingMore" class="footer">{{ t('common.loadingMore') }}</view>
     <view v-else-if="!hasMore && items.length" class="footer">{{ t('common.noMore') }}</view>
     </template>
-  </view>
+  </AppPage>
 </template>
 
 <script setup>
@@ -69,6 +56,8 @@ import { computed, ref, watch } from 'vue'
 import { onPullDownRefresh, onReachBottom, onShow } from '@dcloudio/uni-app'
 import { useI18n } from 'vue-i18n'
 import { inventoryListApi } from '../../api/index.js'
+import AppPage from '../../components/app/AppPage.vue'
+import SearchField from '../../components/app/SearchField.vue'
 import SkeletonList from '../../components/SkeletonList.vue'
 import { setNavTitle, syncTabBarLocale } from '../../i18n/index.js'
 import { getUser, isLoggedIn } from '../../stores/auth.js'
@@ -250,29 +239,47 @@ onReachBottom(() => {
   flex: 1;
   min-width: 0;
 }
-.code {
+.create-row {
+  margin: -8rpx 0 16rpx;
+  text-align: right;
+}
+.create-link {
+  font-size: 26rpx;
+  color: #126b62;
+  font-weight: 600;
+}
+.name {
   display: block;
   font-size: 30rpx;
   font-weight: 600;
   color: #1a3a4a;
 }
-.name {
+.code {
   display: block;
-  margin-top: 8rpx;
-  font-size: 28rpx;
-  color: #222;
-}
-.meta {
-  display: flex;
-  justify-content: space-between;
-  gap: 12rpx;
-  margin-top: 10rpx;
+  margin-top: 6rpx;
   font-size: 24rpx;
   color: #7a8a94;
 }
+.qty {
+  display: block;
+  margin-top: 10rpx;
+  font-size: 36rpx;
+  font-weight: 700;
+  color: #126b62;
+}
 .qty.zero {
-  color: #c45c4a;
+  color: #b91c1c;
+}
+.zero-label {
+  margin-left: 12rpx;
+  font-size: 22rpx;
   font-weight: 600;
+}
+.meta {
+  display: block;
+  margin-top: 8rpx;
+  font-size: 24rpx;
+  color: #7a8a94;
 }
 .supplier {
   display: block;

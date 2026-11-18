@@ -1,310 +1,171 @@
 <template>
-  <view class="page">
-    <view class="lang-bar">
-      <text class="lang" @click="onToggleLang">{{ locale === 'ko-KR' ? t('common.langZh') : t('common.langKo') }}</text>
-    </view>
+  <AppPage composer>
+    <PageState
+      v-if="loadError && !order"
+      :title="t('orderDetail.loadFailedTitle')"
+      :message="loadError || t('orderDetail.loadFailedHint')"
+      :retry-label="t('common.retry')"
+      @retry="retryLoad"
+    />
 
-    <view v-if="order" class="header">
-      <text class="order-no">{{ order.order_no }}</text>
-      <text class="name">{{ order.name || t('orders.unnamed') }}</text>
-      <view class="meta">
-        <text>{{ order.customer_detail?.name || '-' }}</text>
-        <text>{{ stageLabel(order.current_stage) }}</text>
+    <template v-else-if="order">
+      <view class="detail-tabs">
+        <view
+          class="detail-tab"
+          :class="{ active: activeTab === 'overview' }"
+          @click="activeTab = 'overview'"
+        >{{ t('orderDetail.tabOverview') }}</view>
+        <view
+          class="detail-tab"
+          :class="{ active: activeTab === 'collaboration' }"
+          @click="activeTab = 'collaboration'"
+        >{{ t('orderDetail.tabCollaboration') }}</view>
+        <view
+          v-if="canViewAttachmentsSection"
+          class="detail-tab"
+          :class="{ active: activeTab === 'files' }"
+          @click="activeTab = 'files'"
+        >{{ t('orderDetail.tabFiles') }}</view>
       </view>
-      <text class="dates">
-        {{ t('orderDetail.startDate') }} {{ order.start_date || '-' }}
-        · {{ t('orderDetail.delivery') }} {{ order.delivery_date || '-' }}
-      </text>
-      <view v-if="canEditOrder || canDeleteOrder" class="admin-actions">
-        <button v-if="canEditOrder" class="stage-btn ghost" size="mini" @click="onEditOrder">{{ t('common.edit') }}</button>
-        <button
-          v-if="canDeleteOrder"
-          class="stage-btn danger"
-          size="mini"
-          :loading="deleting"
-          @click="onDeleteOrder"
-        >
-          {{ t('common.delete') }}
-        </button>
-      </view>
-    </view>
 
-    <view v-if="order" class="progress">
-      <view
-        v-for="key in stageKeys"
-        :key="key"
-        class="chip"
-        :class="chipClass(key)"
+      <OrderOverview
+        v-if="activeTab === 'overview'"
+        :order="order"
+        :stage-keys="stageKeys"
+        :stage-label-fn="stageLabel"
+        :stage-mark-fn="stageMark"
+        :chip-class-fn="chipClass"
+        :image-html="imageHtmlNormalized"
+        :image-srcs="imageSrcs"
+        :can-edit="canEditOrder"
+        :can-delete="canDeleteOrder"
+        :deleting="deleting"
+        :show-advance="showAdvanceBtn"
+        :show-rollback="showRollbackBtn"
+        :advancing="advancing"
+        :rolling-back="rollingBack"
+        :show-bom="showBomEntry"
+        :unnamed-label="t('orders.unnamed')"
+        :start-date-label="t('orderDetail.startDate')"
+        :delivery-label="t('orderDetail.delivery')"
+        :edit-label="t('common.edit')"
+        :delete-label="t('common.delete')"
+        :advance-label="t('orderDetail.advance')"
+        :rollback-label="t('orderDetail.rollback')"
+        :bom-title="t('bom.listTitle')"
+        :images-label="t('orderDetail.images')"
+        :no-images-label="t('orderDetail.noImages')"
+        @edit="onEditOrder"
+        @delete="onDeleteOrder"
+        @advance="onAdvance"
+        @rollback="onRollback"
+        @open-bom="openBomList"
+        @preview-images="onPreviewImages"
       >
-        <text class="mark">{{ stageMark(key) }}</text>
-        <text>{{ stageLabel(key) }}</text>
-      </view>
-      <view v-if="showAdvanceBtn || showRollbackBtn" class="stage-actions">
-        <button
-          v-if="showAdvanceBtn"
-          class="stage-btn primary"
-          size="mini"
-          :loading="advancing"
-          :disabled="advancing || rollingBack"
-          @click="onAdvance"
-        >
-          {{ t('orderDetail.advance') }}
-        </button>
-        <button
-          v-if="showRollbackBtn"
-          class="stage-btn ghost"
-          size="mini"
-          :loading="rollingBack"
-          :disabled="advancing || rollingBack"
-          @click="onRollback"
-        >
-          {{ t('orderDetail.rollback') }}
-        </button>
-      </view>
-    </view>
+        <template #arrival>
+          <OrderArrivalBlock v-if="!isCustomerUser" :order-no="order.order_no" />
+        </template>
+      </OrderOverview>
 
-    <OrderArrivalBlock v-if="order && !isCustomerUser" :order-no="order.order_no" />
-
-    <view
-      v-if="order && showBomEntry"
-      class="bom-entry"
-      @click="openBomList"
-    >
-      <text class="bom-entry-title">{{ t('bom.listTitle') }}</text>
-      <text class="bom-entry-arrow">›</text>
-    </view>
-
-    <view v-if="order" class="image-section">
-      <text class="image-section-title">{{ t('orderDetail.images') }}</text>
-      <view v-if="imageHtmlNormalized" class="image-body">
-        <rich-text class="image-rich" :nodes="imageHtmlNormalized" />
-        <scroll-view v-if="imageSrcs.length" scroll-x class="image-thumbs" enable-flex>
-          <image
-            v-for="(src, idx) in imageSrcs"
-            :key="src + '-' + idx"
-            class="image-thumb"
-            :src="src"
-            mode="aspectFill"
-            @click="onPreviewImages(idx)"
-          />
-        </scroll-view>
-      </view>
-      <view v-else class="image-empty">{{ t('orderDetail.noImages') }}</view>
-    </view>
-
-    <view v-if="order && canViewAttachmentsSection" class="attachments">
-      <view class="attachments-head">
-        <text class="attachments-title">{{ t('attachments.title') }}</text>
-        <view v-if="canUploadSelectedStage" class="upload-actions">
-          <button
-            class="upload-btn"
-            size="mini"
-            :disabled="uploadingFile || uploadingImage || folderBusy"
-            @click="onCreateFolder"
-          >
-            {{ t('attachments.newFolder') }}
-          </button>
-          <button
-            class="upload-btn"
-            size="mini"
-            :loading="uploadingFile"
-            :disabled="uploadingFile || uploadingImage || folderBusy"
-            @click="onUploadFile"
-          >
-            {{ t('attachments.uploadFile') }}
-          </button>
-          <button
-            class="upload-btn"
-            size="mini"
-            :loading="uploadingImage"
-            :disabled="uploadingFile || uploadingImage || folderBusy"
-            @click="onUploadImage"
-          >
-            {{ t('attachments.uploadImage') }}
-          </button>
-        </view>
-      </view>
-
-      <view class="stage-tabs">
-        <view
-          v-for="stage in viewableWorkStages"
-          :key="stage"
-          class="stage-tab"
-          :class="{ active: selectedStage === stage }"
-          @click="onSelectStage(stage)"
-        >
-          <text>{{ stageLabel(stage) }}</text>
-          <text v-if="attachmentCount(stage) > 0" class="stage-count">{{ attachmentCount(stage) }}</text>
-        </view>
-      </view>
-
-      <ProductionReportPanel
-        v-if="selectedStage === 'production' && !isCustomerUser"
-        :order-id="order.id"
-      />
-      <QualityInspectionPanel
-        v-if="selectedStage === 'production' && !isCustomerUser"
-        :order-id="order.id"
-      />
-
-      <scroll-view scroll-x class="breadcrumb" enable-flex>
-        <text
-          v-for="(crumb, idx) in folderBreadcrumbs"
-          :key="crumb.id == null ? 'root' : crumb.id"
-          class="crumb"
-          :class="{ current: idx === folderBreadcrumbs.length - 1 }"
-          @click="enterFolder(crumb.id)"
-        >
-          {{ crumb.name }}<text v-if="idx < folderBreadcrumbs.length - 1" class="crumb-sep"> / </text>
-        </text>
-      </scroll-view>
-
-      <view v-if="loadingAttachments" class="empty">{{ t('common.loading') }}</view>
-      <view v-else-if="!currentFolders.length && !currentDirAttachments.length" class="empty">
-        {{ t('attachments.empty') }}
-      </view>
-      <template v-else>
-        <view
-          v-for="folder in currentFolders"
-          :key="'f-' + folder.id"
-          class="folder-row"
-        >
-          <view class="folder-main" @click="enterFolder(folder.id)">
-            <text class="folder-icon">📁</text>
-            <text class="folder-name">{{ folder.name }}</text>
+      <OrderCollaboration
+        v-else-if="activeTab === 'collaboration'"
+        v-model:search="commentSearch"
+        :comments="filteredComments"
+        :loading="loadingComments"
+        :translation-map="translationMap"
+        :search-placeholder="t('orderDetail.commentSearchPlaceholder')"
+        :search-label="t('common.search')"
+        :loading-label="t('orderDetail.loadingComments')"
+        :empty-label="comments.length ? t('orderDetail.noSearchResults') : t('orderDetail.noComments')"
+        :translate-label="t('orderDetail.translate')"
+        :translating-label="t('orderDetail.translating')"
+        :translation-label="t('orderDetail.translationLabel')"
+        :stage-label-fn="stageLabel"
+        :format-time-fn="formatTime"
+        :avatar-letter-fn="avatarLetter"
+        :avatar-style-fn="avatarStyle"
+        :normalize-html-fn="normalizeRichHtml"
+        @search="onCommentSearch"
+        @translate="toggleTranslation"
+      >
+        <template #panels>
+          <view v-if="!isCustomerUser" class="collab-panels">
+            <ProductionReportPanel :order-id="order.id" />
+            <QualityInspectionPanel :order-id="order.id" />
           </view>
-          <text
-            v-if="canUploadSelectedStage"
-            class="row-more"
-            @click.stop="onFolderMore(folder)"
-          >
-            {{ t('attachments.moreActions') }}
-          </text>
-        </view>
-        <view
-          v-for="item in currentDirAttachments"
-          :key="'a-' + item.id"
-          class="attachment-row"
-        >
-          <view class="attachment-main" @click="onPreviewAttachment(item)">
-            <text class="attachment-name">{{ item.original_name }}</text>
-            <view class="attachment-meta">
-              <text>{{ item.uploaded_by_name || '-' }}</text>
-              <text>{{ formatTime(item.created_at) }}</text>
+        </template>
+      </OrderCollaboration>
+
+      <OrderFiles
+        v-else-if="activeTab === 'files' && canViewAttachmentsSection"
+        :title="t('attachments.title')"
+        :stages="viewableWorkStages"
+        :selected-stage="selectedStage"
+        :breadcrumbs="folderBreadcrumbs"
+        :folders="currentFolders"
+        :attachments="currentDirAttachments"
+        :loading="loadingAttachments"
+        :can-upload="canUploadSelectedStage"
+        :uploading-file="uploadingFile"
+        :uploading-image="uploadingImage"
+        :busy="uploadingFile || uploadingImage || folderBusy"
+        :review-busy-id="reviewBusyId"
+        :stage-label-fn="stageLabel"
+        :count-fn="attachmentCount"
+        :format-time-fn="formatTime"
+        :review-label-fn="reviewLabel"
+        :can-review-fn="canReviewAttachment"
+        :can-delete-fn="canDeleteAttachmentItem"
+        :new-folder-label="t('attachments.newFolder')"
+        :upload-file-label="t('attachments.uploadFile')"
+        :upload-image-label="t('attachments.uploadImage')"
+        :loading-label="t('common.loading')"
+        :empty-label="t('attachments.empty')"
+        :more-label="t('attachments.moreActions')"
+        :approve-label="t('attachments.approve')"
+        :reject-label="t('attachments.reject')"
+        :reject-reason-label="t('attachments.rejectReason')"
+        @create-folder="onCreateFolder"
+        @upload-file="onUploadFile"
+        @upload-image="onUploadImage"
+        @select-stage="onSelectStage"
+        @enter-folder="enterFolder"
+        @folder-more="onFolderMore"
+        @preview="onPreviewAttachment"
+        @approve="onApprove"
+        @reject="onReject"
+        @attachment-more="onAttachmentMore"
+      />
+
+      <view v-if="movePanelVisible" class="sheet-mask" @click="closeMovePanel">
+        <view class="sheet" @click.stop>
+          <text class="sheet-title">{{ t('attachments.moveTo') }}</text>
+          <scroll-view scroll-y class="sheet-list">
+            <view
+              v-for="opt in moveFolderOptions"
+              :key="opt.id == null ? 'root' : opt.id"
+              class="sheet-item"
+              @click="confirmMove(opt.id)"
+            >
+              {{ opt.label }}
             </view>
-            <view v-if="item.review_status && item.review_status !== 'none'" class="review-row">
-              <text class="review-badge" :class="item.review_status">{{ reviewLabel(item.review_status) }}</text>
-              <text v-if="item.review_status === 'rejected' && item.reject_reason" class="reject-reason">
-                {{ t('attachments.rejectReason') }}：{{ item.reject_reason }}
-              </text>
-            </view>
-          </view>
-          <view class="attachment-actions">
-            <button
-              v-if="canReviewAttachment(item)"
-              class="act-btn ok"
-              size="mini"
-              :disabled="reviewBusyId === item.id"
-              @click.stop="onApprove(item)"
-            >
-              {{ t('attachments.approve') }}
-            </button>
-            <button
-              v-if="canReviewAttachment(item)"
-              class="act-btn danger"
-              size="mini"
-              :disabled="reviewBusyId === item.id"
-              @click.stop="onReject(item)"
-            >
-              {{ t('attachments.reject') }}
-            </button>
-            <text
-              v-if="canUploadSelectedStage || canDeleteAttachmentItem(item)"
-              class="row-more"
-              @click.stop="onAttachmentMore(item)"
-            >
-              {{ t('attachments.moreActions') }}
-            </text>
-          </view>
-        </view>
-      </template>
-    </view>
-
-    <view v-if="movePanelVisible" class="sheet-mask" @click="closeMovePanel">
-      <view class="sheet" @click.stop>
-        <text class="sheet-title">{{ t('attachments.moveTo') }}</text>
-        <scroll-view scroll-y class="sheet-list">
-          <view
-            v-for="opt in moveFolderOptions"
-            :key="opt.id == null ? 'root' : opt.id"
-            class="sheet-item"
-            @click="confirmMove(opt.id)"
-          >
-            {{ opt.label }}
-          </view>
-        </scroll-view>
-        <button class="sheet-cancel" size="mini" @click="closeMovePanel">{{ t('common.cancel') }}</button>
-      </view>
-    </view>
-
-    <view class="search-row">
-      <input
-        class="search-input"
-        v-model="commentSearch"
-        :placeholder="t('orderDetail.commentSearchPlaceholder')"
-        confirm-type="search"
-        @confirm="onCommentSearch"
-      />
-      <button class="search-btn" size="mini" @click="onCommentSearch">{{ t('common.search') }}</button>
-    </view>
-
-    <view class="comments">
-      <view v-if="loadingComments" class="empty">{{ t('orderDetail.loadingComments') }}</view>
-      <view v-else-if="!filteredComments.length" class="empty">
-        {{ comments.length ? t('orderDetail.noSearchResults') : t('orderDetail.noComments') }}
-      </view>
-      <view v-for="c in filteredComments" :key="c.id" class="comment">
-        <view class="comment-row">
-          <view class="comment-avatar" :style="avatarStyle(c)">
-            <image v-if="c.author_avatar_url" class="comment-avatar-img" :src="c.author_avatar_url" mode="aspectFill" />
-            <text v-else class="comment-avatar-letter">{{ avatarLetter(c.author_name || c.author) }}</text>
-          </view>
-          <view class="comment-main">
-        <view class="comment-head">
-          <view class="comment-head-left">
-            <text class="author">{{ c.author_name || c.author }}</text>
-            <text class="stage-tag">{{ stageLabel(c.stage) }}</text>
-            <text class="time">{{ formatTime(c.created_at) }}</text>
-          </view>
-          <text
-            class="translate-btn"
-            :class="{ disabled: translationMap[c.id]?.loading }"
-            @click="toggleTranslation(c)"
-          >
-            {{ translationMap[c.id]?.loading ? t('orderDetail.translating') : t('orderDetail.translate') }}
-          </text>
-        </view>
-        <rich-text class="content" :nodes="normalizeRichHtml(c.content)" />
-        <view v-if="translationMap[c.id]?.visible && translationMap[c.id]?.html" class="translation">
-          <text class="translation-label">{{ t('orderDetail.translationLabel') }}</text>
-          <rich-text class="content" :nodes="normalizeRichHtml(translationMap[c.id].html)" />
-        </view>
-          </view>
+          </scroll-view>
+          <button class="sheet-cancel" size="mini" @click="closeMovePanel">{{ t('common.cancel') }}</button>
         </view>
       </view>
-    </view>
 
-    <view class="composer">
-      <input
-        class="input"
+      <MessageComposer
+        v-if="activeTab === 'collaboration'"
         v-model="draft"
         :placeholder="t('orderDetail.commentPlaceholder')"
-        confirm-type="send"
-        @confirm="sendComment"
+        :send-label="t('orderDetail.send')"
+        :sending="sending"
+        @send="sendComment"
       />
-      <button class="send" size="mini" :loading="sending" @click="sendComment">{{ t('orderDetail.send') }}</button>
-    </view>
-  </view>
+    </template>
+
+    <view v-else class="boot-loading">{{ t('common.loading') }}</view>
+  </AppPage>
 </template>
 
 <script setup>
@@ -331,7 +192,18 @@ import {
   stageFolderListApi,
   stageFolderUpdateApi,
 } from '../../api/index.js'
-import { setNavTitle, toggleLocale } from '../../i18n/index.js'
+import AppPage from '../../components/app/AppPage.vue'
+import PageState from '../../components/app/PageState.vue'
+import MessageComposer from '../../components/orders/MessageComposer.vue'
+import OrderCollaboration from '../../components/orders/OrderCollaboration.vue'
+import OrderFiles from '../../components/orders/OrderFiles.vue'
+import OrderOverview from '../../components/orders/OrderOverview.vue'
+import OrderArrivalBlock from '../../components/OrderArrivalBlock.vue'
+import ProductionReportPanel from '../../components/ProductionReportPanel.vue'
+import QualityInspectionPanel from '../../components/QualityInspectionPanel.vue'
+import { markOrdersListDirty } from '../../composables/useListState.js'
+import { setNavTitle } from '../../i18n/index.js'
+import { pickSingleAndroidFile } from '../../services/androidFiles.js'
 import { getUser, isLoggedIn } from '../../stores/auth.js'
 import {
   canOpenDoc,
@@ -349,15 +221,15 @@ import {
   REVIEW_REQUIRED_STAGES,
   viewableStages,
 } from '../../utils/permissions.js'
-import OrderArrivalBlock from '../../components/OrderArrivalBlock.vue'
-import ProductionReportPanel from '../../components/ProductionReportPanel.vue'
-import QualityInspectionPanel from '../../components/QualityInspectionPanel.vue'
 import { normalizeRichHtml, extractImageSrcs, STAGE_PROGRESS_KEYS, stripHtml } from '../../utils/richHtml.js'
 
 const { t, locale } = useI18n()
 
 const orderId = ref(null)
 const order = ref(null)
+const loadError = ref('')
+const loadingOrder = ref(false)
+const activeTab = ref('overview')
 const comments = ref([])
 const loadingComments = ref(false)
 const draft = ref('')
@@ -581,11 +453,6 @@ function onCommentSearch() {
   commentSearchQuery.value = commentSearch.value
 }
 
-function onToggleLang() {
-  toggleLocale()
-  setNavTitle('nav.orderDetail')
-}
-
 function commentStageForSend() {
   return defaultAttachmentStage(order.value?.current_stage)
 }
@@ -631,12 +498,33 @@ function handleStageActionError(err) {
 }
 
 async function loadOrder() {
-  const res = await orderDetailApi(orderId.value)
-  order.value = res.data
-  const preferred = defaultAttachmentStage(order.value?.current_stage)
-  const allowed = viewableStages(currentUser.value)
-  selectedStage.value = allowed.includes(preferred) ? preferred : (allowed[0] || preferred)
-  currentFolderId.value = null
+  loadingOrder.value = true
+  loadError.value = ''
+  try {
+    const res = await orderDetailApi(orderId.value)
+    order.value = res.data
+    const preferred = defaultAttachmentStage(order.value?.current_stage)
+    const allowed = viewableStages(currentUser.value)
+    selectedStage.value = allowed.includes(preferred) ? preferred : (allowed[0] || preferred)
+    currentFolderId.value = null
+  } catch (err) {
+    order.value = null
+    loadError.value = (err && err.message) || ''
+    throw err
+  } finally {
+    loadingOrder.value = false
+  }
+}
+
+async function retryLoad() {
+  if (!orderId.value) return
+  try {
+    await loadOrder()
+    notificationReadOrderApi(orderId.value).catch(() => {})
+    await Promise.all([loadComments(), loadAttachments()])
+  } catch (err) {
+    uni.showToast({ title: (err && err.message) || t('common.loadFailed'), icon: 'none' })
+  }
 }
 
 async function loadAttachments() {
@@ -751,37 +639,13 @@ async function onPreviewAttachment(item) {
   }
 }
 
-function chooseMessageFile() {
-  return new Promise((resolve, reject) => {
-    uni.chooseMessageFile({
-      count: 1,
-      type: 'file',
-      success: resolve,
-      fail: reject,
-    })
-  })
-}
-
-function chooseImageFile() {
-  return new Promise((resolve, reject) => {
-    uni.chooseImage({
-      count: 1,
-      sizeType: ['compressed', 'original'],
-      sourceType: ['album', 'camera'],
-      success: resolve,
-      fail: reject,
-    })
-  })
-}
-
 async function onUploadFile() {
   if (!canUploadSelectedStage.value) {
     uni.showToast({ title: t('attachments.noPermission'), icon: 'none' })
     return
   }
   try {
-    const pick = await chooseMessageFile()
-    const file = pick.tempFiles?.[0]
+    const file = await pickSingleAndroidFile({ kind: 'file', count: 1 })
     if (!file?.path) return
     if (file.size > MAX_UPLOAD_BYTES) {
       uni.showToast({ title: t('attachments.sizeExceeded'), icon: 'none' })
@@ -793,6 +657,7 @@ async function onUploadFile() {
       displayZone: 'panel',
       folderId: currentFolderId.value,
     })
+    markOrdersListDirty()
     await reloadStageFiles(selectedStage.value)
     uni.showToast({
       title: REVIEW_REQUIRED_STAGES.has(selectedStage.value)
@@ -801,13 +666,13 @@ async function onUploadFile() {
       icon: 'none',
     })
   } catch (err) {
+    if (err?.code === 'CANCELLED') {
+      return
+    }
     if (err?.code === 'AUTH_FORBIDDEN') {
       uni.showToast({ title: t('attachments.noPermission'), icon: 'none' })
-    } else if (err?.errMsg || err?.code === 'NETWORK_ERROR') {
-      uni.showToast({
-        title: err.errMsg ? t('attachments.chooseFileFailed') : ((err && err.message) || t('attachments.uploadFailed')),
-        icon: 'none',
-      })
+    } else if (err?.code === 'PICK_FAILED' || err?.code === 'PICK_UNSUPPORTED') {
+      uni.showToast({ title: t('attachments.chooseFileFailed'), icon: 'none' })
     } else {
       uni.showToast({ title: (err && err.message) || t('attachments.uploadFailed'), icon: 'none' })
     }
@@ -823,24 +688,28 @@ async function onUploadImage() {
     return
   }
   try {
-    const pick = await chooseImageFile()
-    const filePath = pick.tempFilePaths?.[0]
-    if (!filePath) return
+    const file = await pickSingleAndroidFile({ kind: 'image', count: 1 })
+    if (!file?.path) return
     uploadingImage.value = true
     uni.showLoading({ title: t('attachments.uploading'), mask: true })
-    const uploadRes = await orderRichMediaUploadApi(orderId.value, filePath)
+    const uploadRes = await orderRichMediaUploadApi(orderId.value, file.path)
     const url = uploadRes.data?.url
     if (!url) {
       throw { message: t('attachments.uploadFailed') }
     }
     const content = `<img src="${url}" />`
     await orderCommentCreateApi(orderId.value, selectedStage.value, content)
+    markOrdersListDirty()
     await loadComments()
+    activeTab.value = 'collaboration'
     uni.showToast({ title: t('attachments.uploadSuccess'), icon: 'none' })
   } catch (err) {
+    if (err?.code === 'CANCELLED') {
+      return
+    }
     if (err?.code === 'AUTH_FORBIDDEN') {
       uni.showToast({ title: t('attachments.noPermission'), icon: 'none' })
-    } else if (err?.errMsg) {
+    } else if (err?.code === 'PICK_FAILED' || err?.code === 'PICK_UNSUPPORTED') {
       uni.showToast({ title: t('attachments.chooseImageFailed'), icon: 'none' })
     } else {
       uni.showToast({ title: (err && err.message) || t('attachments.uploadFailed'), icon: 'none' })
@@ -1049,6 +918,7 @@ async function onAdvance() {
     order.value = res.data
     selectedStage.value = defaultAttachmentStage(order.value?.current_stage)
     currentFolderId.value = null
+    markOrdersListDirty()
     await loadAttachments()
     uni.showToast({ title: t('orderDetail.advanceSuccess'), icon: 'none' })
   } catch (err) {
@@ -1067,6 +937,7 @@ async function onRollback() {
     order.value = res.data
     selectedStage.value = defaultAttachmentStage(order.value?.current_stage)
     currentFolderId.value = null
+    markOrdersListDirty()
     await loadAttachments()
     uni.showToast({ title: t('orderDetail.rollbackSuccess'), icon: 'none' })
   } catch (err) {
@@ -1117,6 +988,7 @@ async function onDeleteOrder() {
   try {
     await orderDeleteApi(orderId.value)
     clearOrdersCache()
+    markOrdersListDirty()
     uni.showToast({ title: t('orderForm.deleteSuccess'), icon: 'none' })
     setTimeout(() => uni.navigateBack(), 400)
   } catch (err) {
@@ -1182,6 +1054,7 @@ async function sendComment() {
       await loadComments()
     }
     draft.value = ''
+    markOrdersListDirty()
   } catch (err) {
     uni.showToast({ title: (err && err.message) || t('orderDetail.sendFailed'), icon: 'none' })
   } finally {
@@ -1196,9 +1069,10 @@ onLoad(async (query) => {
   }
   setNavTitle('nav.orderDetail')
   translationMap.value = {}
+  activeTab.value = 'overview'
   orderId.value = Number(query.id)
   if (!orderId.value) {
-    uni.showToast({ title: t('orderDetail.missingOrderId'), icon: 'none' })
+    loadError.value = t('orderDetail.missingOrderId')
     return
   }
   try {
@@ -1206,7 +1080,7 @@ onLoad(async (query) => {
     notificationReadOrderApi(orderId.value).catch(() => {})
     await Promise.all([loadComments(), loadAttachments()])
   } catch (err) {
-    uni.showToast({ title: (err && err.message) || t('common.loadFailed'), icon: 'none' })
+    loadError.value = (err && err.message) || t('common.loadFailed')
   }
 })
 
@@ -1221,359 +1095,43 @@ onShow(async () => {
 </script>
 
 <style scoped>
-.page {
-  min-height: 100vh;
-  padding-bottom: 140rpx;
-  background: #f4f6f8;
-  box-sizing: border-box;
-}
-.lang-bar {
+.detail-tabs {
   display: flex;
-  justify-content: flex-end;
-  padding: 12rpx 28rpx 0;
-  background: #fff;
-}
-.lang {
-  font-size: 26rpx;
-  color: #1a3a4a;
-}
-.header {
-  padding: 20rpx 32rpx 28rpx;
-  background: #fff;
-}
-.order-no {
-  font-size: 32rpx;
-  font-weight: 600;
-  color: #1a3a4a;
-}
-.name {
-  display: block;
-  margin-top: 8rpx;
-  font-size: 28rpx;
-}
-.meta {
-  display: flex;
-  justify-content: space-between;
-  margin-top: 12rpx;
-  font-size: 24rpx;
-  color: #7a8a94;
-}
-.dates {
-  display: block;
-  margin-top: 8rpx;
-  font-size: 24rpx;
-  color: #5a6f7a;
-}
-.progress {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12rpx;
-  padding: 20rpx 24rpx;
-  background: #fff;
-  border-top: 1px solid #eef;
-  border-bottom: 1px solid #eef;
-}
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 8rpx;
-  padding: 10rpx 16rpx;
-  border-radius: 999rpx;
-  background: #f3f6f8;
-  font-size: 22rpx;
-  color: #667;
-}
-.chip.done {
-  color: #2a6f7a;
-  background: #e8f3f5;
-}
-.chip.current {
-  color: #1a3a4a;
-  background: #dce8ee;
-  font-weight: 600;
-}
-.mark {
-  font-size: 20rpx;
-}
-.stage-actions {
-  width: 100%;
-  display: flex;
-  gap: 12rpx;
-  margin-top: 8rpx;
-}
-.stage-btn.primary {
-  background: #1a3a4a !important;
-  color: #fff !important;
-}
-.stage-btn.ghost {
-  background: #eef3f6 !important;
-  color: #1a3a4a !important;
-}
-.stage-btn.danger {
-  background: #fceceb !important;
-  color: #c45c4a !important;
-}
-.admin-actions {
-  display: flex;
-  gap: 12rpx;
-  margin-top: 16rpx;
-}
-.bom-entry {
-  margin: 16rpx 24rpx 0;
-  padding: 28rpx 24rpx;
   background: #fff;
   border-radius: 12rpx;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+  overflow: hidden;
+  margin-bottom: 8rpx;
 }
-.bom-entry-title {
-  font-size: 28rpx;
-  font-weight: 600;
-  color: #1a3a4a;
-}
-.bom-entry-arrow {
-  font-size: 36rpx;
-  color: #7a8a94;
-  line-height: 1;
-}
-.image-section {
-  margin: 16rpx 24rpx 0;
-  padding: 24rpx;
-  background: #fff;
-  border-radius: 12rpx;
-}
-.image-section-title {
-  display: block;
-  font-size: 28rpx;
-  font-weight: 600;
-  color: #1a3a4a;
-  margin-bottom: 16rpx;
-}
-.image-body {
-  display: flex;
-  flex-direction: column;
-  gap: 16rpx;
-}
-.image-rich {
-  width: 100%;
-  font-size: 26rpx;
-  color: #333;
-  word-break: break-word;
-}
-.image-thumbs {
-  white-space: nowrap;
-}
-.image-thumb {
-  width: 140rpx;
-  height: 140rpx;
-  border-radius: 10rpx;
-  margin-right: 12rpx;
-  background: #eef3f6;
-  display: inline-block;
-  vertical-align: top;
-}
-.image-empty {
-  font-size: 26rpx;
-  color: #889;
-  padding: 12rpx 0;
-}
-.attachments {
-  margin: 16rpx 24rpx 0;
-  padding: 24rpx;
-  background: #fff;
-  border-radius: 12rpx;
-}
-.attachments-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 16rpx;
-  margin-bottom: 16rpx;
-}
-.attachments-title {
-  font-size: 28rpx;
-  font-weight: 600;
-  color: #1a3a4a;
-}
-.upload-actions {
-  display: flex;
-  gap: 8rpx;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-.upload-btn {
-  background: #1a3a4a !important;
-  color: #fff !important;
-}
-.stage-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10rpx;
-  margin-bottom: 16rpx;
-}
-.stage-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 8rpx;
-  padding: 10rpx 16rpx;
-  border-radius: 999rpx;
-  background: #f3f6f8;
-  font-size: 22rpx;
-  color: #667;
-}
-.stage-tab.active {
-  background: #dce8ee;
-  color: #1a3a4a;
-  font-weight: 600;
-}
-.stage-count {
-  min-width: 28rpx;
-  height: 28rpx;
-  line-height: 28rpx;
+.detail-tab {
+  flex: 1;
   text-align: center;
-  border-radius: 14rpx;
-  background: #1a3a4a;
-  color: #fff;
-  font-size: 18rpx;
-  padding: 0 8rpx;
-}
-.breadcrumb {
-  white-space: nowrap;
-  margin-bottom: 12rpx;
-  padding-bottom: 4rpx;
-}
-.crumb {
-  display: inline;
-  font-size: 24rpx;
-  color: #1a3a4a;
-}
-.crumb.current {
-  font-weight: 600;
-}
-.crumb-sep {
-  color: #889;
-}
-.folder-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12rpx;
-  padding: 20rpx 0;
-  border-top: 1px solid #eef;
-}
-.folder-row:first-of-type {
-  border-top: none;
-}
-.folder-main {
-  display: flex;
-  align-items: center;
-  gap: 12rpx;
-  flex: 1;
-  min-width: 0;
-}
-.folder-icon {
+  padding: 22rpx 0;
   font-size: 28rpx;
+  color: #667;
 }
-.folder-name {
-  font-size: 26rpx;
-  color: #1a3a4a;
-  word-break: break-all;
+.detail-tab.active {
+  color: #126b62;
+  font-weight: 600;
+  border-bottom: 4rpx solid #126b62;
 }
-.row-more {
-  flex-shrink: 0;
-  font-size: 22rpx;
-  color: #2a6f7a;
-  padding: 8rpx 4rpx;
+.collab-panels {
+  margin-bottom: 16rpx;
 }
-.attachment-row {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12rpx;
-  padding: 20rpx 0;
-  border-top: 1px solid #eef;
-}
-.attachment-main {
-  flex: 1;
-  min-width: 0;
-}
-.attachment-actions {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 8rpx;
-  flex-shrink: 0;
-}
-.act-btn {
-  margin: 0 !important;
-  font-size: 22rpx !important;
-  line-height: 1.2 !important;
-}
-.act-btn.ok {
-  background: #e8f5e9 !important;
-  color: #2e7d32 !important;
-}
-.act-btn.danger {
-  background: #fceceb !important;
-  color: #c45c4a !important;
-}
-.attachment-name {
-  display: block;
-  font-size: 26rpx;
-  color: #1a3a4a;
-  word-break: break-all;
-}
-.attachment-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12rpx;
-  margin-top: 8rpx;
-  font-size: 22rpx;
-  color: #889;
-}
-.review-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10rpx;
-  align-items: center;
-  margin-top: 10rpx;
-}
-.review-badge {
-  font-size: 20rpx;
-  padding: 4rpx 10rpx;
-  border-radius: 8rpx;
-}
-.review-badge.pending {
-  background: #fff7e6;
-  color: #8a6d3b;
-}
-.review-badge.approved {
-  background: #e8f5e9;
-  color: #2e7d32;
-}
-.review-badge.rejected {
-  background: #fceceb;
-  color: #c45c4a;
-}
-.reject-reason {
-  font-size: 22rpx;
+.boot-loading {
+  text-align: center;
+  padding: 80rpx 24rpx;
   color: #889;
 }
 .sheet-mask {
   position: fixed;
-  left: 0;
-  right: 0;
-  top: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.45);
+  inset: 0;
   z-index: 1000;
+  background: rgba(0, 0, 0, 0.35);
   display: flex;
   align-items: flex-end;
 }
 .sheet {
   width: 100%;
-  max-height: 70vh;
   background: #fff;
   border-radius: 24rpx 24rpx 0 0;
   padding: 28rpx 28rpx calc(28rpx + env(safe-area-inset-bottom));
@@ -1583,162 +1141,19 @@ onShow(async () => {
   display: block;
   font-size: 30rpx;
   font-weight: 600;
-  color: #1a3a4a;
   margin-bottom: 16rpx;
+  color: #1a3a4a;
 }
 .sheet-list {
   max-height: 50vh;
 }
 .sheet-item {
-  padding: 24rpx 8rpx;
-  border-top: 1px solid #eef;
+  padding: 22rpx 8rpx;
+  border-bottom: 1px solid #eef2f4;
   font-size: 28rpx;
-  color: #1a3a4a;
 }
 .sheet-cancel {
   margin-top: 16rpx;
   width: 100%;
-  background: #eef3f6 !important;
-  color: #1a3a4a !important;
-}
-.search-row {
-  display: flex;
-  gap: 12rpx;
-  align-items: center;
-  padding: 16rpx 24rpx 0;
-}
-.search-input {
-  flex: 1;
-  height: 68rpx;
-  padding: 0 20rpx;
-  background: #fff;
-  border-radius: 12rpx;
-  font-size: 26rpx;
-}
-.search-btn {
-  background: #1a3a4a !important;
-  color: #fff !important;
-}
-.comments {
-  padding: 24rpx 28rpx;
-}
-.comment {
-  background: #fff;
-  border-radius: 12rpx;
-  padding: 24rpx;
-  margin-bottom: 16rpx;
-}
-.comment-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 16rpx;
-}
-.comment-avatar {
-  width: 72rpx;
-  height: 72rpx;
-  border-radius: 50%;
-  overflow: hidden;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: #0f766e;
-}
-.comment-avatar-img {
-  width: 72rpx;
-  height: 72rpx;
-}
-.comment-avatar-letter {
-  color: #fff;
-  font-size: 28rpx;
-  font-weight: 600;
-}
-.comment-main {
-  flex: 1;
-  min-width: 0;
-}
-.comment-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: 12rpx;
-  gap: 16rpx;
-}
-.comment-head-left {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10rpx;
-  align-items: center;
-}
-.author {
-  font-size: 26rpx;
-  color: #1a3a4a;
-  font-weight: 500;
-}
-.stage-tag {
-  font-size: 20rpx;
-  color: #2a6f7a;
-  background: #e8f3f5;
-  padding: 2rpx 10rpx;
-  border-radius: 8rpx;
-}
-.time {
-  font-size: 22rpx;
-  color: #99a;
-}
-.translate-btn {
-  font-size: 24rpx;
-  color: #1a6f8a;
-  flex-shrink: 0;
-}
-.translate-btn.disabled {
-  opacity: 0.5;
-}
-.content {
-  font-size: 28rpx;
-  color: #333;
-  line-height: 1.5;
-  word-break: break-word;
-}
-.translation {
-  margin-top: 16rpx;
-  padding-left: 16rpx;
-  border-left: 6rpx solid #b7d7e3;
-}
-.translation-label {
-  display: block;
-  margin-bottom: 8rpx;
-  font-size: 22rpx;
-  color: #5a6f7a;
-}
-.empty {
-  text-align: center;
-  padding: 48rpx;
-  color: #99a;
-  font-size: 28rpx;
-}
-.composer {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  display: flex;
-  align-items: center;
-  gap: 16rpx;
-  padding: 16rpx 24rpx calc(16rpx + env(safe-area-inset-bottom));
-  background: #fff;
-  border-top: 1px solid #e8ebef;
-}
-.input {
-  flex: 1;
-  height: 72rpx;
-  padding: 0 20rpx;
-  background: #f3f6f8;
-  border-radius: 12rpx;
-  font-size: 28rpx;
-}
-.send {
-  background: #1a3a4a !important;
-  color: #fff !important;
 }
 </style>

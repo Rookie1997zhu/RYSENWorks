@@ -1,24 +1,26 @@
 import { ref } from 'vue'
 import { arrivalUnreadApi } from '../api/index.js'
+import { tabIndexById } from '../config/navigation.js'
 import { getUser, isLoggedIn } from '../stores/auth.js'
 import { isCustomer } from './permissions.js'
 
 const INTERVAL_MS = 60000
-const ARRIVAL_TAB_INDEX = 3
 
 export const arrivalUnreadCount = ref(0)
 let timerId = null
 
 function syncArrivalTabBadge(count) {
   const n = Number(count) || 0
+  const index = tabIndexById('arrivals')
+  if (index < 0) return
   try {
     if (n > 0) {
       uni.setTabBarBadge({
-        index: ARRIVAL_TAB_INDEX,
+        index,
         text: n > 99 ? '99+' : String(n),
       })
     } else {
-      uni.removeTabBarBadge({ index: ARRIVAL_TAB_INDEX })
+      uni.removeTabBarBadge({ index })
     }
   } catch (_) {
     /* ignore */

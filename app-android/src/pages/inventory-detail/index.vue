@@ -1,5 +1,5 @@
 <template>
-  <view class="page">
+  <AppPage>
     <view v-if="loading && !stock" class="empty">{{ t('common.loading') }}</view>
 
     <template v-else-if="stock">
@@ -13,10 +13,11 @@
         />
         <view v-else class="hero-image placeholder" />
         <view class="hero-info">
-          <text class="code">{{ stock.product_detail?.code || '-' }}</text>
           <text class="name">{{ stock.product_detail?.name || '-' }}</text>
+          <text class="code">{{ stock.product_detail?.code || '-' }}</text>
           <text class="qty" :class="{ zero: (stock.quantity || 0) <= 0 }">
-            {{ t('inventory.quantity') }}: {{ stock.quantity ?? 0 }}
+            {{ stock.quantity ?? 0 }}
+            <text v-if="(stock.quantity || 0) <= 0" class="zero-label">{{ t('inventory.zeroStock') }}</text>
           </text>
           <view v-if="canOperate" class="hero-actions">
             <button class="mini-btn" size="mini" @click="onEdit">{{ t('common.edit') }}</button>
@@ -25,38 +26,44 @@
         </view>
       </view>
 
-      <view class="card">
-        <view class="row"><text class="label">{{ t('inventory.modelNo') }}</text><text class="value">{{ stock.model_no || '-' }}</text></view>
-        <view class="row"><text class="label">{{ t('inventory.spec') }}</text><text class="value">{{ stock.specification || '-' }}</text></view>
+      <view class="detail-tabs">
+        <text class="tab" :class="{ active: detailTab === 'overview' }" @click="detailTab = 'overview'">{{ t('inventory.tabOverview') }}</text>
+        <text class="tab" :class="{ active: detailTab === 'movements' }" @click="detailTab = 'movements'">{{ t('inventory.tabMovements') }}</text>
+        <text class="tab" :class="{ active: detailTab === 'profile' }" @click="detailTab = 'profile'">{{ t('inventory.tabProfile') }}</text>
+      </view>
+
+      <view v-if="detailTab === 'overview'" class="card">
         <view class="row"><text class="label">{{ t('inventory.shelf') }}</text><text class="value">{{ stock.shelf_location || '-' }}</text></view>
         <view class="row"><text class="label">{{ t('inventory.supplier') }}</text><text class="value">{{ stock.supplier_name || '-' }}</text></view>
+        <view v-if="canOperate">
+          <text class="section-title">{{ t('inventory.adjust') }}</text>
+          <view class="type-row">
+            <view class="type-btn" :class="{ active: movementType === 'in' }" @click="movementType = 'in'">
+              {{ t('inventory.stockIn') }}
+            </view>
+            <view class="type-btn" :class="{ active: movementType === 'out' }" @click="movementType = 'out'">
+              {{ t('inventory.stockOut') }}
+            </view>
+          </view>
+          <view class="field">
+            <text class="field-label">{{ t('inventory.adjustQuantity') }}</text>
+            <input v-model="adjustQty" class="field-input" type="number" />
+          </view>
+          <view class="field">
+            <text class="field-label">{{ t('inventory.adjustReason') }}</text>
+            <textarea v-model="adjustReason" class="field-textarea" maxlength="500" />
+          </view>
+          <text v-if="previewBalance != null" class="preview">
+            {{ t('inventory.adjustPreview') }}: {{ previewBalance }}
+          </text>
+          <button class="submit-btn" :loading="submitting" @click="submitAdjust">
+            {{ t('inventory.adjustSubmit') }}
+          </button>
+        </view>
+        <view v-else class="readonly-tip">{{ t('inventory.readonlyHint') }}</view>
       </view>
 
-      <view v-if="canOperate" class="card">
-        <text class="section-title">{{ t('inventory.adjust') }}</text>
-        <view class="type-row">
-          <view class="type-btn" :class="{ active: movementType === 'in' }" @click="movementType = 'in'">
-            {{ t('inventory.stockIn') }}
-          </view>
-          <view class="type-btn" :class="{ active: movementType === 'out' }" @click="movementType = 'out'">
-            {{ t('inventory.stockOut') }}
-          </view>
-        </view>
-        <view class="field">
-          <text class="field-label">{{ t('inventory.adjustQuantity') }}</text>
-          <input v-model="adjustQty" class="field-input" type="number" />
-        </view>
-        <view class="field">
-          <text class="field-label">{{ t('inventory.adjustReason') }}</text>
-          <textarea v-model="adjustReason" class="field-textarea" maxlength="500" />
-        </view>
-        <button class="submit-btn" :loading="submitting" @click="submitAdjust">
-          {{ t('inventory.adjustSubmit') }}
-        </button>
-      </view>
-      <view v-else class="card readonly-tip">{{ t('inventory.readonlyHint') }}</view>
-
-      <view class="card">
+      <view v-else-if="detailTab === 'movements'" class="card">
         <text class="section-title">{{ t('inventory.movements') }}</text>
         <view v-if="!movements.length && !movementsLoading" class="empty-inline">{{ t('inventory.movementsEmpty') }}</view>
         <view v-for="item in movements" :key="item.id" class="movement-row">
@@ -73,6 +80,13 @@
         </view>
         <view v-if="movementsLoading" class="empty-inline">{{ t('common.loadingMore') }}</view>
         <view v-else-if="!movementsHasMore && movements.length" class="empty-inline">{{ t('common.noMore') }}</view>
+      </view>
+
+      <view v-else class="card">
+        <view class="row"><text class="label">{{ t('inventory.modelNo') }}</text><text class="value">{{ stock.model_no || '-' }}</text></view>
+        <view class="row"><text class="label">{{ t('inventory.spec') }}</text><text class="value">{{ stock.specification || '-' }}</text></view>
+        <view class="row"><text class="label">{{ t('inventory.shelf') }}</text><text class="value">{{ stock.shelf_location || '-' }}</text></view>
+        <view class="row"><text class="label">{{ t('inventory.supplier') }}</text><text class="value">{{ stock.supplier_name || '-' }}</text></view>
       </view>
     </template>
 
@@ -98,7 +112,7 @@
         </view>
       </view>
     </view>
-  </view>
+  </AppPage>
 </template>
 
 <script setup>
@@ -111,6 +125,7 @@ import {
   inventoryDetailApi,
   inventoryMovementsApi,
 } from '../../api/index.js'
+import AppPage from '../../components/app/AppPage.vue'
 import { setNavTitle } from '../../i18n/index.js'
 import { getUser } from '../../stores/auth.js'
 import { canOperateInventory } from '../../utils/permissions.js'
@@ -120,6 +135,7 @@ const { t } = useI18n()
 const stockId = ref(0)
 const productId = ref(0)
 const stock = ref(null)
+const detailTab = ref('overview')
 const loading = ref(false)
 const submitting = ref(false)
 const movementType = ref('in')
@@ -135,6 +151,12 @@ const deleting = ref(false)
 
 const canOperate = computed(() => canOperateInventory(getUser()))
 const movementsHasMore = computed(() => movementsPage.value < movementsTotalPages.value)
+const previewBalance = computed(() => {
+  const qty = Number(adjustQty.value)
+  if (!Number.isInteger(qty) || qty < 1 || !stock.value) return null
+  const current = Number(stock.value.quantity) || 0
+  return movementType.value === 'out' ? current - qty : current + qty
+})
 
 function formatTime(value) {
   if (!value) return '-'
@@ -281,11 +303,34 @@ onReachBottom(() => {
 </script>
 
 <style scoped>
-.page {
-  min-height: 100vh;
-  padding: 24rpx 28rpx calc(40rpx + env(safe-area-inset-bottom));
-  background: #f4f6f8;
-  box-sizing: border-box;
+.detail-tabs {
+  display: flex;
+  background: #fff;
+  border-radius: 12rpx;
+  overflow: hidden;
+  margin-bottom: 16rpx;
+}
+.detail-tabs .tab {
+  flex: 1;
+  text-align: center;
+  padding: 22rpx 0;
+  font-size: 26rpx;
+  color: #667;
+}
+.detail-tabs .tab.active {
+  color: #126b62;
+  font-weight: 600;
+  border-bottom: 4rpx solid #126b62;
+}
+.preview {
+  display: block;
+  margin: 8rpx 0 16rpx;
+  font-size: 26rpx;
+  color: #126b62;
+}
+.zero-label {
+  margin-left: 12rpx;
+  font-size: 22rpx;
 }
 .card {
   background: #fff;

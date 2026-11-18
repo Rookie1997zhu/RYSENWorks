@@ -9,6 +9,17 @@ export function loginApi(username, password) {
   })
 }
 
+export function refreshTokenApi(refresh) {
+  return request({
+    url: '/auth/refresh/',
+    method: 'POST',
+    data: { refresh },
+    auth: false,
+    skipTracking: true,
+    skipAuthRefresh: true,
+  })
+}
+
 export function meApi() {
   return request({ url: '/auth/me/', method: 'GET' })
 }

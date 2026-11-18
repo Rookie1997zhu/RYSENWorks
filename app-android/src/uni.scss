@@ -14,11 +14,13 @@
 
 /* 颜色变量 */
 
-/* 行为相关颜色 */
-$uni-color-primary: #007aff;
-$uni-color-success: #4cd964;
-$uni-color-warning: #f0ad4e;
-$uni-color-error: #dd524d;
+@import './styles/tokens.scss';
+
+/* 行为相关颜色（对齐 RYSENWorks） */
+$uni-color-primary: #126b62;
+$uni-color-success: #155c51;
+$uni-color-warning: #865412;
+$uni-color-error: #b91c1c;
 
 /* 文字基本颜色 */
 $uni-text-color: #333; // 基本色

@@ -39,7 +39,7 @@
         />
         <button class="search-btn" size="mini" @click="onSearchConfirm">{{ t('common.search') }}</button>
       </view>
-      <view v-if="viewMode === 'lines'" class="toggle" @click="toggleChanged">
+      <view class="toggle" @click="toggleChanged">
         <text class="toggle-box" :class="{ on: changedOnly }">{{ changedOnly ? '✓' : '' }}</text>
         <text>{{ t('arrival.changedOnly') }}</text>
       </view>
@@ -68,29 +68,18 @@
 
       <template v-else>
         <view v-for="row in orders" :key="row.customer_order_no || 'blank'" class="card">
-          <view class="order-head" @click="toggleOrder(row)">
-            <view class="order-title">
-              <text
-                class="order-no"
-                :class="{ link: row.order_id }"
-                @click.stop="openOrder(row)"
-              >{{ row.customer_order_no || '—' }}</text>
-              <text v-if="!row.order_id" class="tag muted-tag">{{ t('arrival.unlinked') }}</text>
-              <button
-                v-if="canMarkComplete(row)"
-                class="complete-btn"
-                size="mini"
-                @click.stop="markComplete(row)"
-              >{{ t('arrival.markComplete') }}</button>
-              <text v-if="row.changed > 0" class="tag">{{ t('arrival.changedBadge', { count: row.changed }) }}</text>
-            </view>
-            <text class="progress">{{ t('arrival.progress', { complete: row.complete, total: row.total }) }}</text>
-            <text class="muted">
-              {{ t('arrival.partialCount', { count: row.partial }) }}
-              · {{ t('arrival.pendingCount', { count: row.pending }) }}
-              · {{ row.latest_plan_date || '—' }}
-            </text>
-          </view>
+          <ArrivalSummary
+            :row="row"
+            :can-complete="canMarkComplete(row)"
+            :progress-text="t('arrival.progress', { complete: row.complete, total: row.total })"
+            :partial-text="t('arrival.partialCount', { count: row.partial })"
+            :pending-text="t('arrival.pendingCount', { count: row.pending })"
+            :unlinked-label="t('arrival.unlinked')"
+            :complete-label="t('arrival.markComplete')"
+            @toggle="toggleOrder(row)"
+            @open-order="openOrder(row)"
+            @mark-complete="markComplete(row)"
+          />
           <view v-if="expandedKey === (row.customer_order_no || '')">
             <view v-if="orderLinesLoading === (row.customer_order_no || '')" class="muted pad">{{ t('common.loading') }}</view>
             <view
@@ -109,27 +98,22 @@
       <view v-if="loadingMore" class="footer">{{ t('common.loadingMore') }}</view>
       <view v-else-if="currentRows.length && !hasMore" class="footer">{{ t('common.noMore') }}</view>
 
-      <view v-if="previewVisible" class="mask">
-        <view class="dialog">
-          <text class="dialog-title">{{ t('arrival.previewTitle') }}</text>
-          <text class="dialog-line">{{ t('arrival.previewSheet', { sheet: preview.sheet_name, count: preview.row_count }) }}</text>
-          <text class="dialog-line">{{ t('arrival.previewCounts', preview) }}</text>
-          <text v-if="preview.sheet_changed" class="warn">
-            {{ t('arrival.sheetSwitch', { from: preview.previous_sheet_name, to: preview.sheet_name }) }}
-          </text>
-          <text v-if="preview.problem_count" class="muted">{{ t('arrival.problemCount', { count: preview.problem_count }) }}</text>
-          <text class="warn">{{ t('arrival.overwriteConfirm') }}</text>
-          <view v-for="(example, index) in preview.examples || []" :key="index" class="example">
-            <text>{{ example.customer_order_no }} · {{ example.part_name }}：{{ exampleText(example) }}</text>
-          </view>
-          <view class="dialog-actions">
-            <button size="mini" @click="previewVisible = false">{{ t('common.cancel') }}</button>
-            <button class="primary-btn" size="mini" :loading="committing" @click="confirmImport">
-              {{ t('arrival.confirmOverwrite') }}
-            </button>
-          </view>
-        </view>
-      </view>
+      <ImportPreview
+        :visible="previewVisible"
+        :preview="preview"
+        :committing="committing"
+        :title="t('arrival.previewTitle')"
+        :sheet-line="t('arrival.previewSheet', { sheet: preview.sheet_name, count: preview.row_count })"
+        :counts-line="t('arrival.previewCounts', preview)"
+        :sheet-switch-line="t('arrival.sheetSwitch', { from: preview.previous_sheet_name, to: preview.sheet_name })"
+        :problem-line="t('arrival.problemCount', { count: preview.problem_count })"
+        :overwrite-hint="t('arrival.overwriteConfirm')"
+        :cancel-label="t('common.cancel')"
+        :confirm-label="t('arrival.confirmOverwrite')"
+        :example-text-fn="exampleText"
+        @close="previewVisible = false"
+        @confirm="confirmImport"
+      />
     </template>
   </view>
 </template>
@@ -150,6 +134,7 @@ import {
   arrivalUnreadApi,
 } from '../../api/index.js'
 import { setNavTitle } from '../../i18n/index.js'
+import { pickSingleAndroidFile } from '../../services/androidFiles.js'
 import { getUser, isLoggedIn } from '../../stores/auth.js'
 import { arrivalUnreadCount, refreshArrivalUnread } from '../../utils/arrivalUnread.js'
 import {
@@ -158,6 +143,8 @@ import {
 } from '../../utils/formatArrivalAmount.js'
 import { can, isCustomer } from '../../utils/permissions.js'
 import ArrivalLine from './ArrivalLine.vue'
+import ArrivalSummary from '../../components/arrivals/ArrivalSummary.vue'
+import ImportPreview from '../../components/arrivals/ImportPreview.vue'
 
 const VIEW_KEY = 'arrival:view'
 const PAGE_SIZE = 20
@@ -314,13 +301,15 @@ async function loadLines(pageNum, append) {
 }
 
 async function loadOrders(pageNum, append) {
-  const res = await arrivalOrdersApi({
+  const params = {
     search: searchQuery.value,
     bucket: bucket.value,
     changed_after: highlightAfter.value,
     page: pageNum,
     page_size: PAGE_SIZE,
-  })
+  }
+  if (changedOnly.value) params.changed = '1'
+  const res = await arrivalOrdersApi(params)
   const data = res.data || {}
   const items = data.items || []
   orders.value = append ? orders.value.concat(items) : items
@@ -427,31 +416,34 @@ function openOrder(row) {
   uni.navigateTo({ url: `/pages/order-detail/index?id=${row.order_id}` })
 }
 
-function pickFile() {
-  uni.chooseMessageFile({
-    count: 1,
-    type: 'file',
-    extension: ['xlsx'],
-    success: async (res) => {
-      const file = res.tempFiles && res.tempFiles[0]
-      if (!file?.path) return
-      const name = file.name || file.path
-      if (!String(name).toLowerCase().endsWith('.xlsx')) {
-        uni.showToast({ title: t('arrival.xlsxOnly'), icon: 'none' })
-        return
-      }
-      previewing.value = true
-      try {
-        const uploaded = await arrivalPreviewApi(file.path)
-        preview.value = uploaded.data || {}
-        previewVisible.value = true
-      } catch (err) {
-        uni.showToast({ title: failMessage(err), icon: 'none' })
-      } finally {
-        previewing.value = false
-      }
-    },
-  })
+async function pickFile() {
+  try {
+    const file = await pickSingleAndroidFile({ kind: 'file', extension: ['xlsx'] })
+    if (!file?.path) return
+    const name = file.name || file.path
+    if (!String(name).toLowerCase().endsWith('.xlsx')) {
+      uni.showToast({ title: t('arrival.xlsxOnly'), icon: 'none' })
+      return
+    }
+    previewing.value = true
+    try {
+      const uploaded = await arrivalPreviewApi(file.path)
+      preview.value = uploaded.data || {}
+      previewVisible.value = true
+    } catch (err) {
+      uni.showToast({ title: failMessage(err), icon: 'none' })
+    } finally {
+      previewing.value = false
+    }
+  } catch (err) {
+    if (err?.code === 'CANCELLED') return
+    uni.showToast({
+      title: err?.code === 'PICK_UNSUPPORTED' || err?.code === 'PICK_FAILED'
+        ? t('attachments.chooseFileFailed')
+        : failMessage(err),
+      icon: 'none',
+    })
+  }
 }
 
 function confirmImport() {

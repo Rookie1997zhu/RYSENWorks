@@ -1,6 +1,8 @@
-# Easy ERP 安卓 App（uni-app）
+# RYSENWorks 安卓 App（uni-app）
 
 独立于微信小程序（`miniapp/`）的安卓内部 APK 工程。对接生产环境 API：`https://www.rysenworks.com`。
+
+基线提交：`fe74b9ab`（含账号密码登录、`X-Client: android`、uniPush 设备注册）。
 
 ## 本地开发
 
@@ -16,37 +18,83 @@ npm run dev:app-android
 
 1. 在 [DCloud 开发者中心](https://dev.dcloud.net.cn/) 创建应用，将 AppID 填入 `src/manifest.json` 根级 `appid`
 2. 开通 **uniPush 2.0**，把服务端凭证配置到生产 `.env`（见仓库 `.env.example` 的 `UNIPUSH_*`）
-3. Android 包名建议：`com.rysenworks.erp`（在 HBuilderX 云打包界面填写；与推送应用配置保持一致）
-4. 使用自定义证书签名，妥善保管 keystore（内部分发，不上架应用市场）
+3. Android 包名：`com.rysenworks.erp`
+4. 使用自定义证书签名（内部分发）
 
 ## API 地址（硬约束）
 
-`src/config.js` 中 `API_BASE_URL` **必须**为：
+`src/config.js` 中 `API_BASE_URL` **必须**为 `https://www.rysenworks.com`。  
+请求形如 `https://www.rysenworks.com/api/...`。
 
-```text
-https://www.rysenworks.com
-```
+## 功能地图（16 页）
 
-请求形如 `https://www.rysenworks.com/api/...`。禁止 localhost / 内网 IP / 相对路径 `/api`。
+| 页面 | 路径 | 说明 |
+|---|---|---|
+| 登录 | `pages/login` | 账号密码；非 Tab |
+| 订单 | `pages/orders` | Tab；列表/筛选 |
+| 订单详情 | `pages/order-detail` | 概览/协作/资料 |
+| 订单表单 | `pages/order-form` | 新建/编辑 |
+| 排产 | `pages/schedule` | Tab |
+| 库存 | `pages/inventory` | Tab |
+| 库存详情/表单 | `inventory-detail` / `inventory-form` | |
+| 来料 | `pages/arrivals` | Tab（短名「来料」） |
+| BOM 列表/详情 | `bom-list` / `bom-detail` | |
+| 审批列表/表单/详情 | `approvals` 等 | 从「我的」进入 |
+| 通知 | `pages/notifications` | |
+| 我的 | `pages/profile` | Tab；语言/推送/审批入口 |
 
-## 登录
+客户角色：服务端限制订单范围；库存/来料/审批按现有权限隐藏。
 
-仅支持员工账号密码（`POST /api/auth/login/`），请求头 `X-Client: android`。
+## 阶段 1 验收路径
+
+1. 登录（RYSENWorks 品牌）→ 订单列表  
+2. 搜索/筛选 → 进入详情三分区（概览 / 协作 / 资料）  
+3. 协作留言；有权限时选文件上传附件  
+4. 返回列表：关键词、筛选、分页与滚动位置保留  
 
 ## 推送
 
-登录成功后注册 uniPush `clientid` 到 `POST /api/notifications/push-devices/`；登出时注销。点击通知打开订单详情。
-
-## 内部分发
-
-1. 云打包得到 APK 后放内网盘 / 企微
-2. 安装需允许「未知来源」或企业 MDM
-3. 勿将签名证书与 `UNIPUSH_*` 密钥提交公开仓库
+登录成功后注册 uniPush `clientid`；登出注销。点击通知打开订单详情。
 
 ## 真机冒烟清单
 
-1. 安装内部 APK，账号密码登录生产 `https://www.rysenworks.com`
-2. 订单列表可打开；个人中心「推送状态」在注册成功后为已开启
-3. 另用账号对订单留言/提及 → 安卓收到通知 → 点击进入订单详情
-4. 退出登录后该设备不再收到推送
-5. 确认未改动仓库内 `miniapp/` 目录
+1. 安装内部 APK，账号密码登录生产  
+2. 走完阶段 1 验收路径  
+3. 推送：留言/提及 → 安卓收到 → 进详情  
+4. 确认未改动 `miniapp/`  
+
+## 阶段 2 验收路径（开发冒烟）
+
+1. 来料：按订单/明细切换、「仅最近变化」两模式均带 `changed`、导入全屏预览确认  
+2. 排产：默认周议程，跨月周边界可见订单；可切月历；假日/休假展示  
+3. 库存：列表「名→编号→数量→货架→供应商」；详情概况/流水/资料；调整后才改本地数量  
+4. 消息：全部/未读/提到我/回复筛选；全部已读有反馈  
+5. 审批：员工仅「我的」；管理员/采购可见 todo/all；采购仅能决定 `supply_purchase`  
+6. 我的：工作/设置分组；提醒状态可重试/去设置；退出解绑并清缓存  
+7. 推送：未登录点推送 → 登录后回订单；热点击不重复压栈  
+
+分支建议：`feat/android-phase-2`（承接阶段 0+1）。
+
+## 阶段 3 · 设备与业务回归
+
+本阶段以**真机回归 + 阻断修复 + 记录归档**为主，不做扫码/离线/新推送事件/平板双栏等「本轮之后」能力。
+
+### 记录与结论
+
+- 可复核矩阵：[`docs/PHASE3_DEVICE_REGRESSION.md`](docs/PHASE3_DEVICE_REGRESSION.md)（用例 ID 对齐设计案 check-1～18）
+- **当前结论：未整体通过。** 仓库侧已完成矩阵模板与 `client=android` 统计兼容；真机 APK 用例均为「无法验证」，不得用 H5/模拟器代替通过。
+- 已知限制：
+  - `src/manifest.json` 的 `appid` 仍为空 → 云打包前须填 DCloud AppID，并开通 uniPush 2.0
+  - 推送冷/热启动、厂商通道依赖真机与服务端 `UNIPUSH_*`
+  - 生产写操作（来料导入、审批、库存调整）须用可控测试单，最小化脏数据
+
+### 打包注意
+
+1. API 仍为生产：`https://www.rysenworks.com`
+2. 包名：`com.rysenworks.erp`；版本以云打包填写为准（工程默认 `1.0.0` / `100`）
+3. 安装后按矩阵 A→E 勾选；P0/P1 只修 `app-android/`（统计枚举除外）
+4. 统计：App 上报 `client=android`；后端需已部署含 `BehaviorEvent.Client.ANDROID` 的版本，控制台按 client 维度与 miniapp 分列
+
+### 通过标准（回填矩阵后）
+
+阻断级全部通过；体验级无 P0/P1；剩余仅为已记录 P2/延期项；`miniapp/` 无改动。
