@@ -74,6 +74,23 @@ class IngestTests(TestCase):
         res = self._post([{"type": "action", "target": "x", "meta": {"blob": "a" * 3000}}])
         self.assertEqual(res.status_code, 400)
 
+    def test_android_client_accepted_and_not_mixed_as_miniapp(self):
+        self.client.force_authenticate(self.staff)
+        res = self._post(
+            [{"type": "pageview", "route": "/pages/orders/index"}],
+            client="android",
+        )
+        self.assertEqual(res.status_code, 201)
+        event = BehaviorEvent.objects.get()
+        self.assertEqual(event.client, BehaviorEvent.Client.ANDROID)
+        self.assertNotEqual(event.client, BehaviorEvent.Client.MINIAPP)
+
+    def test_unknown_client_rejected(self):
+        self.client.force_authenticate(self.staff)
+        res = self._post([{"type": "pageview", "route": "/orders"}], client="ios")
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual(BehaviorEvent.objects.count(), 0)
+
 
 class RollupTests(TestCase):
     def setUp(self):

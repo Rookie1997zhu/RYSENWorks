@@ -10,7 +10,7 @@ from apps.accounts.models import LoginLog
 logger = logging.getLogger(__name__)
 User = get_user_model()
 
-KNOWN_CLIENTS = {"web", "miniapp"}
+KNOWN_CLIENTS = {"web", "miniapp", "android"}
 
 
 def clientIp(request) -> str | None:

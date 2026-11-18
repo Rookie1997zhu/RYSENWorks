@@ -20,6 +20,7 @@ class BehaviorEvent(models.Model):
     class Client(models.TextChoices):
         WEB = "web", "Web"
         MINIAPP = "miniapp", "小程序"
+        ANDROID = "android", "安卓 App"
         SERVER = "server", "服务端"
 
     user = models.ForeignKey(

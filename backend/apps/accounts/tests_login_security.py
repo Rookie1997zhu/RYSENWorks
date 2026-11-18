@@ -30,6 +30,11 @@ class LoginLogTests(TestCase):
         self.assertEqual(log.ip, "203.0.113.7")
         self.assertEqual(log.client, "web")
 
+    def test_android_client_header_accepted(self):
+        res = self._login("pass123", HTTP_X_CLIENT="android")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(LoginLog.objects.get().client, "android")
+
     def test_failures_logged(self):
         for _ in range(3):
             self.assertEqual(self._login("wrong").status_code, 401)
