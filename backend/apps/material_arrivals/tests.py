@@ -1,4 +1,5 @@
 from datetime import date
+from decimal import Decimal
 from io import BytesIO
 from unittest.mock import patch
 
@@ -13,7 +14,7 @@ from apps.material_arrivals.models import ArrivalImport, ArrivalManualComplete, 
 from apps.orders.models import Order
 from apps.material_arrivals.parser import parse_workbook, select_sheet_name
 from apps.material_arrivals.parser import ArrivalImportError
-from apps.material_arrivals.services import commit_preview, diff_rows
+from apps.material_arrivals.services import commit_preview, diff_rows, prune_manual_completes
 
 User = get_user_model()
 
@@ -675,16 +676,144 @@ class ArrivalImportTests(TestCase):
         self.client.force_authenticate(self.warehouse)
         self.assertIn("RY-KEEP", order_nos("complete"))
 
-        turned_pending = workbook_bytes(
-            [material_sheet("2026年采购物料", [sample_row(order_no="RY-KEEP", name="保留", delivered=None)])]
-        )
-        preview = self._upload(self.admin, turned_pending)
-        confirmed = self._confirm(self.admin, preview.data["data"]["preview_token"])
-        self.assertEqual(confirmed.status_code, 200, confirmed.data)
-        self.assertFalse(ArrivalManualComplete.objects.exists())
+        # 系统已有交货时导入不会覆盖；用手改交货归零后再 prune 验证齐料标记清理
+        keep_row = ArrivalRow.objects.get(customer_order_no="RY-KEEP", part_name="保留")
         self.client.force_authenticate(self.warehouse)
+        cleared = self.client.patch(
+            f"/api/material-arrivals/{keep_row.id}/",
+            {"delta": -100},
+            format="json",
+        )
+        self.assertEqual(cleared.status_code, 200, cleared.data)
+        prune_manual_completes()
+        self.assertFalse(ArrivalManualComplete.objects.filter(norm_no="RY-KEEP").exists())
         self.assertIn("RY-KEEP", order_nos("unlinked"))
         self.assertNotIn("RY-KEEP", order_nos("complete"))
+
+
+class ArrivalImportPreserveDeliveredTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.admin = User.objects.create_user(username="pres-admin", password="pass", role="admin")
+        self.warehouse = User.objects.create_user(username="pres-wh", password="pass", role="warehouse")
+
+    def _upload(self, user, content, name="来料.xlsx"):
+        self.client.force_authenticate(user)
+        return self.client.post(
+            "/api/material-arrivals/imports/preview/",
+            {"file": _file(content, name)},
+            format="multipart",
+        )
+
+    def _confirm(self, user, token):
+        self.client.force_authenticate(user)
+        return self.client.post("/api/material-arrivals/imports/", {"preview_token": token}, format="json")
+
+    def test_blank_excel_delivered_keeps_system_qty_and_manual_at(self):
+        first = workbook_bytes(
+            [material_sheet("2026年采购物料", [sample_row(order_no="RY-PRES", name="垫片", ordered=100, delivered=0)])]
+        )
+        preview = self._upload(self.admin, first)
+        self._confirm(self.admin, preview.data["data"]["preview_token"])
+        row = ArrivalRow.objects.get(customer_order_no="RY-PRES", part_name="垫片")
+        self.client.force_authenticate(self.warehouse)
+        patched = self.client.patch(
+            f"/api/material-arrivals/{row.id}/",
+            {"delta": 100},
+            format="json",
+        )
+        self.assertEqual(patched.status_code, 200, patched.data)
+        row.refresh_from_db()
+        self.assertEqual(row.delivered_qty, Decimal("100.0000"))
+        self.assertEqual(row.status, ArrivalRow.Status.COMPLETE)
+        self.assertIsNotNone(row.manual_changed_at)
+        kept_at = row.manual_changed_at
+
+        blank = workbook_bytes(
+            [material_sheet("2026年采购物料", [sample_row(order_no="RY-PRES", name="垫片", ordered=100, delivered=None)])]
+        )
+        preview = self._upload(self.admin, blank)
+        self.assertEqual(preview.status_code, 200, preview.data)
+        self.assertEqual(preview.data["data"]["preserved_delivered_count"], 1)
+        self.assertEqual(preview.data["data"]["updated_count"], 0)
+        confirmed = self._confirm(self.admin, preview.data["data"]["preview_token"])
+        self.assertEqual(confirmed.status_code, 200, confirmed.data)
+        row = ArrivalRow.objects.get(customer_order_no="RY-PRES", part_name="垫片")
+        self.assertEqual(row.delivered_qty, Decimal("100.0000"))
+        self.assertEqual(row.status, ArrivalRow.Status.COMPLETE)
+        self.assertEqual(row.manual_changed_at, kept_at)
+
+    def test_excel_delivered_does_not_overwrite_system(self):
+        first = workbook_bytes(
+            [material_sheet("2026年采购物料", [sample_row(order_no="RY-OVR", name="螺母", ordered=100, delivered=100)])]
+        )
+        preview = self._upload(self.admin, first)
+        self._confirm(self.admin, preview.data["data"]["preview_token"])
+        row = ArrivalRow.objects.get(customer_order_no="RY-OVR", part_name="螺母")
+        self.client.force_authenticate(self.warehouse)
+        patched = self.client.patch(f"/api/material-arrivals/{row.id}/", {"delta": -50}, format="json")
+        self.assertEqual(patched.status_code, 200, patched.data)
+        row.refresh_from_db()
+        self.assertEqual(row.delivered_qty, Decimal("50.0000"))
+        self.assertIsNotNone(row.manual_changed_at)
+        kept_at = row.manual_changed_at
+
+        changed = workbook_bytes(
+            [material_sheet("2026年采购物料", [sample_row(order_no="RY-OVR", name="螺母", ordered=100, delivered=30)])]
+        )
+        preview = self._upload(self.admin, changed)
+        self.assertEqual(preview.status_code, 200, preview.data)
+        self.assertEqual(preview.data["data"]["preserved_delivered_count"], 1)
+        self.assertEqual(preview.data["data"]["updated_count"], 0)
+        confirmed = self._confirm(self.admin, preview.data["data"]["preview_token"])
+        self.assertEqual(confirmed.status_code, 200, confirmed.data)
+        row = ArrivalRow.objects.get(customer_order_no="RY-OVR", part_name="螺母")
+        self.assertEqual(row.delivered_qty, Decimal("50.0000"))
+        self.assertEqual(row.status, ArrivalRow.Status.PARTIAL)
+        self.assertEqual(row.manual_changed_at, kept_at)
+
+    def test_diff_rows_preserve_even_when_excel_has_qty(self):
+        old_rows = [
+            {
+                "customer_order_no": "RY-D",
+                "po_no": "1",
+                "part_name": "A",
+                "specification": "",
+                "unit_price": Decimal("1.000000"),
+                "order_date": date(2026, 1, 1),
+                "total_price": Decimal("100.000000"),
+                "order_qty": Decimal("100.0000"),
+                "delivered_qty": Decimal("80.0000"),
+                "delay_qty": Decimal("-20.0000"),
+                "plan_date": date(2026, 2, 1),
+                "supplier": "甲",
+                "status": "partial",
+                "manual_changed_at": timezone.now(),
+            }
+        ]
+        new_rows = [
+            {
+                "customer_order_no": "RY-D",
+                "po_no": "1",
+                "part_name": "A",
+                "specification": "",
+                "unit_price": Decimal("1.000000"),
+                "order_date": date(2026, 1, 1),
+                "total_price": Decimal("100.000000"),
+                "order_qty": Decimal("100.0000"),
+                "delivered_qty": Decimal("30.0000"),
+                "delay_qty": Decimal("70.0000"),
+                "plan_date": date(2026, 2, 1),
+                "supplier": "甲",
+                "status": "partial",
+            }
+        ]
+        result = diff_rows(old_rows, new_rows)
+        self.assertEqual(result["preserved_delivered_count"], 1)
+        self.assertEqual(result["updated_count"], 0)
+        self.assertEqual(new_rows[0]["delivered_qty"], Decimal("80.0000"))
+        self.assertEqual(new_rows[0]["status"], "partial")
+        self.assertEqual(new_rows[0]["delay_qty"], Decimal("-20.0000"))
 
 
 class ArrivalDeliveredQtyPatchTests(TestCase):

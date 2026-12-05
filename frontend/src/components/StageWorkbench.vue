@@ -39,10 +39,12 @@
     <ProductionReportPanel
       v-if="stage === 'production' && !auth.isCustomer"
       :order-id="orderId"
+      @changed="emit('changed')"
     />
     <QualityInspectionPanel
       v-if="stage === 'production' && !auth.isCustomer"
       :order-id="orderId"
+      @changed="emit('changed')"
     />
 
     <!-- 文件区：点击打开弹窗 -->
@@ -60,7 +62,7 @@
       v-if="canViewFiles"
       v-model="filesDialogVisible"
       :title="filesDialogTitle"
-      width="760px"
+      width="920px"
       class="files-dialog"
       destroy-on-close
     >
@@ -319,7 +321,7 @@ function onFilesChanged(payload) {
     onFilesLoaded(payload.summary)
   }
   refreshPurchasePoExtract()
-  emit('changed')
+  // 文件区变更只更新角标与采购提取，不向订单详情/列表冒泡，避免左侧整表刷新
 }
 
 function onBomChanged() {

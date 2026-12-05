@@ -243,6 +243,9 @@
     <el-dialog v-model="previewVisible" :title="t('arrival.previewTitle')" width="640px">
       <p>{{ t('arrival.previewSheet', { sheet: preview.sheet_name, count: preview.row_count }) }}</p>
       <p>{{ t('arrival.previewCounts', preview) }}</p>
+      <p v-if="preview.preserved_delivered_count" class="muted">
+        {{ t('arrival.preservedDelivered', { count: preview.preserved_delivered_count }) }}
+      </p>
       <p v-if="preview.sheet_changed" class="sheet-warn">
         {{ t('arrival.sheetSwitch', { from: preview.previous_sheet_name || '—', to: preview.sheet_name }) }}
       </p>

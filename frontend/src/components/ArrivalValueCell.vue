@@ -21,7 +21,10 @@ const oldText = computed(() => {
   if (!row?.is_changed || row.change_kind !== 'updated') return undefined
   const previous = row.previous_values || {}
   if (!Object.prototype.hasOwnProperty.call(previous, props.field)) return undefined
-  return display(previous[props.field])
+  const raw = previous[props.field]
+  // 旧值为空时不展示「—」，避免新增/高亮行交货数量下方多一条横杠
+  if (raw === null || raw === undefined || raw === '') return undefined
+  return display(raw)
 })
 
 function display(value) {

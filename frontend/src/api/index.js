@@ -232,6 +232,10 @@ export function orderAdvanceApi(id) {
   return http.post(`/orders/${id}/advance/`)
 }
 
+export function orderCompleteProductionApi(id) {
+  return http.post(`/orders/${id}/complete-production/`)
+}
+
 export function orderRollbackApi(id) {
   return http.post(`/orders/${id}/rollback/`)
 }
@@ -608,6 +612,12 @@ export function bomGenerateDocumentApi(id) {
   return http.post(`/boms/${id}/generate-document/`)
 }
 
+export function bomImportWorkbookApi(orderId, file) {
+  const form = new FormData()
+  form.append('file', file)
+  return http.post(`/orders/${orderId}/boms/import-document/`, form, uploadRequestConfig())
+}
+
 export function bomDocumentListApi(orderId) {
   return http.get(`/orders/${orderId}/bom-documents/`)
 }
@@ -644,6 +654,12 @@ export function proformaDeleteApi(id) {
 
 export function proformaGenerateDocumentApi(id) {
   return http.post(`/proforma-invoices/${id}/generate-document/`)
+}
+
+export function proformaImportDocumentApi(orderId, file) {
+  const form = new FormData()
+  form.append('file', file)
+  return http.post(`/orders/${orderId}/proformas/import-document/`, form, uploadRequestConfig())
 }
 
 export function proformaUploadImageApi(id, file) {

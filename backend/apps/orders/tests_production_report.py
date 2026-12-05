@@ -6,7 +6,13 @@ from django.test import TestCase
 from rest_framework.test import APIClient
 
 from apps.catalog.models import Customer
-from apps.orders.models import Order, OrderProductionReport, OrderQualityInspection
+from apps.material_arrivals.models import ArrivalRow
+from apps.orders.models import (
+    Order,
+    OrderProductionReport,
+    OrderQualityInspection,
+    OrderStageTransition,
+)
 from apps.orders.serializers import computeInspectionDefectRate
 from apps.orders.views import PRODUCTION_DEFECT_TEMPLATE_PATH, PRODUCTION_DEFECT_TEMPLATE_ZH_PATH
 
@@ -374,3 +380,164 @@ class OrderQualityInspectionApiTests(TestCase):
         self.assertEqual(computeInspectionDefectRate("finished", inspected, 5), round(5 / 100, 6))
         self.assertEqual(migration.legacyFinishedInspectedQty(0, 3), 3)
         self.assertEqual(computeInspectionDefectRate("incoming", 100, 5), round(5 / 100, 6))
+
+
+class ProductionActivityStageAdvanceTests(TestCase):
+    def setUp(self):
+        self.customer = Customer.objects.create(name="填报推进客户")
+        self.admin = User.objects.create_user(username="adv_admin", password="pass", role="admin")
+        self.production = User.objects.create_user(
+            username="adv_prod", password="pass", role="production"
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(self.production)
+
+    def _order(self, order_no, stage):
+        return Order.objects.create(
+            order_no=order_no,
+            customer=self.customer,
+            customer_seq=Order.objects.filter(customer=self.customer).count() + 1,
+            delivery_date=date.today() + timedelta(days=20),
+            start_date=date.today(),
+            created_by=self.admin,
+            current_stage=stage,
+        )
+
+    def test_production_report_advances_warehouse_to_production(self):
+        order = self._order("ADV-PR-1", Order.Stage.WAREHOUSE)
+        res = self.client.post(
+            f"/api/orders/{order.id}/production-reports/",
+            {"work_date": str(date.today()), "completed_qty": 5},
+            format="json",
+        )
+        self.assertEqual(res.status_code, 201, res.data)
+        order.refresh_from_db()
+        self.assertEqual(order.current_stage, Order.Stage.PRODUCTION)
+        self.assertEqual(
+            OrderStageTransition.objects.filter(
+                order=order,
+                to_stage=Order.Stage.PRODUCTION,
+                kind=OrderStageTransition.Kind.ADVANCE,
+            ).count(),
+            1,
+        )
+
+    def test_quality_inspection_advances_purchase_to_production(self):
+        order = self._order("ADV-QC-1", Order.Stage.PURCHASE)
+        res = self.client.post(
+            f"/api/orders/{order.id}/quality-inspections/",
+            {
+                "work_date": str(date.today()),
+                "kind": "finished",
+                "inspected_qty": 10,
+                "defect_qty": 0,
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, 201, res.data)
+        order.refresh_from_db()
+        self.assertEqual(order.current_stage, Order.Stage.PRODUCTION)
+
+    def test_report_on_production_does_not_duplicate_transition(self):
+        order = self._order("ADV-PR-2", Order.Stage.PRODUCTION)
+        before = OrderStageTransition.objects.filter(order=order).count()
+        res = self.client.post(
+            f"/api/orders/{order.id}/production-reports/",
+            {"work_date": str(date.today()), "completed_qty": 1},
+            format="json",
+        )
+        self.assertEqual(res.status_code, 201, res.data)
+        order.refresh_from_db()
+        self.assertEqual(order.current_stage, Order.Stage.PRODUCTION)
+        self.assertEqual(OrderStageTransition.objects.filter(order=order).count(), before)
+
+    def test_report_on_shipping_does_not_rollback(self):
+        order = self._order("ADV-PR-3", Order.Stage.SHIPPING)
+        res = self.client.post(
+            f"/api/orders/{order.id}/production-reports/",
+            {"work_date": str(date.today()), "completed_qty": 1},
+            format="json",
+        )
+        self.assertEqual(res.status_code, 201, res.data)
+        order.refresh_from_db()
+        self.assertEqual(order.current_stage, Order.Stage.SHIPPING)
+
+
+class ShortageInProductionFlagTests(TestCase):
+    def setUp(self):
+        self.customer = Customer.objects.create(name="缺料投产客户")
+        self.admin = User.objects.create_user(username="sip_admin", password="pass", role="admin")
+        self.client = APIClient()
+        self.client.force_authenticate(self.admin)
+        self.order = Order.objects.create(
+            order_no="SIP-001",
+            customer=self.customer,
+            customer_seq=1,
+            delivery_date=date.today() + timedelta(days=10),
+            start_date=date.today(),
+            created_by=self.admin,
+            current_stage=Order.Stage.PRODUCTION,
+        )
+
+    def _arrival(self, status, part_name="零件", row_no=1):
+        ArrivalRow.objects.create(
+            customer_order_no=self.order.order_no,
+            part_name=part_name,
+            status=status,
+            row_no=row_no,
+        )
+
+    def test_shortage_true_when_incomplete_and_both_activities(self):
+        self._arrival(ArrivalRow.Status.COMPLETE, "A", 1)
+        self._arrival(ArrivalRow.Status.PENDING, "B", 2)
+        OrderProductionReport.objects.create(
+            order=self.order,
+            work_date=date.today(),
+            completed_qty=1,
+            created_by=self.admin,
+        )
+        OrderQualityInspection.objects.create(
+            order=self.order,
+            work_date=date.today(),
+            kind=OrderQualityInspection.Kind.FINISHED,
+            inspected_qty=10,
+            defect_qty=0,
+            created_by=self.admin,
+        )
+        detail = self.client.get(f"/api/orders/{self.order.id}/")
+        self.assertEqual(detail.status_code, 200, detail.data)
+        self.assertTrue(detail.data["data"]["shortage_in_production"])
+
+    def test_shortage_false_when_arrivals_complete(self):
+        self._arrival(ArrivalRow.Status.COMPLETE, "A", 1)
+        self._arrival(ArrivalRow.Status.COMPLETE, "B", 2)
+        OrderProductionReport.objects.create(
+            order=self.order,
+            work_date=date.today(),
+            completed_qty=1,
+            created_by=self.admin,
+        )
+        OrderQualityInspection.objects.create(
+            order=self.order,
+            work_date=date.today(),
+            kind=OrderQualityInspection.Kind.FINISHED,
+            inspected_qty=10,
+            defect_qty=0,
+            created_by=self.admin,
+        )
+        detail = self.client.get(f"/api/orders/{self.order.id}/")
+        self.assertFalse(detail.data["data"]["shortage_in_production"])
+
+    def test_shortage_false_without_quality_or_without_arrivals(self):
+        OrderProductionReport.objects.create(
+            order=self.order,
+            work_date=date.today(),
+            completed_qty=1,
+            created_by=self.admin,
+        )
+        detail = self.client.get(f"/api/orders/{self.order.id}/")
+        self.assertFalse(detail.data["data"]["shortage_in_production"])
+
+        self._arrival(ArrivalRow.Status.PENDING, "A", 1)
+        detail2 = self.client.get(f"/api/orders/{self.order.id}/")
+        self.assertFalse(detail2.data["data"]["shortage_in_production"])

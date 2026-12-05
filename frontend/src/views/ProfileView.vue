@@ -1,5 +1,10 @@
 <template>
-  <div class="page">
+  <div v-if="pageError" class="page">
+    <h2 class="page-title">{{ t('profile.title') }}</h2>
+    <p class="muted">{{ pageError }}</p>
+    <el-button type="primary" @click="reloadPage">{{ t('common.refresh') }}</el-button>
+  </div>
+  <div v-else class="page">
     <h2 class="page-title">{{ t('profile.title') }}</h2>
 
     <div class="panel">
@@ -173,7 +178,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onErrorCaptured, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
@@ -192,6 +197,7 @@ const WORK_STAGES = ['order', 'purchase', 'warehouse', 'production', 'shipping']
 
 const { t } = useI18n()
 const auth = useAuthStore()
+const pageError = ref('')
 const savingProfile = ref(false)
 const savingAvatar = ref(false)
 const savingPassword = ref(false)
@@ -266,8 +272,21 @@ const passwordRules = computed(() => ({
 
 const roleLabel = computed(() => {
   const role = auth.user?.role
-  return role ? t(`roles.${role}`) : ''
+  if (!role) return ''
+  const key = `roles.${role}`
+  const label = t(key)
+  return label === key ? String(role) : label
 })
+
+onErrorCaptured((err) => {
+  pageError.value = err?.message || t('common.error')
+  return false
+})
+
+function reloadPage() {
+  pageError.value = ''
+  window.location.reload()
+}
 
 const profileLetter = computed(() => {
   const name = auth.user?.first_name || auth.user?.username || '?'

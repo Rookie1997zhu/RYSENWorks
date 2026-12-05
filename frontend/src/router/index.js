@@ -101,6 +101,7 @@ const router = createRouter({
         {
           path: 'profile',
           name: 'profile',
+          // 必须懒加载：同步 import 会经 ProfileView → api → http → router 形成循环依赖，组件为 undefined 导致白屏
           component: () => import('@/views/ProfileView.vue'),
         },
         { path: 'users', name: 'users', redirect: { name: 'console-users' } },

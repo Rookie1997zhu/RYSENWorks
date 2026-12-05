@@ -265,6 +265,18 @@
           <el-form-item :label="t('proforma.remark')" class="span-2">
             <el-input v-model="form.remark" type="textarea" :rows="2" :disabled="!canWrite" />
           </el-form-item>
+          <el-form-item :label="t('proforma.exchangeRate')">
+            <el-input v-model="form.exchange_rate" :disabled="!canWrite" />
+          </el-form-item>
+          <el-form-item :label="t('proforma.orderAmountKrw')">
+            <el-input v-model="form.order_amount_krw" :disabled="!canWrite" />
+          </el-form-item>
+          <el-form-item :label="t('proforma.freightNote')">
+            <el-input v-model="form.freight_note" :disabled="!canWrite" />
+          </el-form-item>
+          <el-form-item :label="t('proforma.freightAmount')">
+            <el-input v-model="form.freight_amount" :disabled="!canWrite" />
+          </el-form-item>
         </div>
       </el-form>
 
@@ -281,6 +293,16 @@
             <el-button type="success" :loading="generating" @click="generateDocument">
               {{ t('proforma.generateDocument') }}
             </el-button>
+            <el-button :loading="importing" @click="triggerImport">
+              {{ t('proforma.importDocument') }}
+            </el-button>
+            <input
+              ref="importInputRef"
+              class="pi-import-input"
+              type="file"
+              accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              @change="onImportFile"
+            />
           </div>
         </div>
       </template>
@@ -306,6 +328,7 @@ import {
   proformaDocumentDeleteApi,
   proformaDocumentListApi,
   proformaGenerateDocumentApi,
+  proformaImportDocumentApi,
   proformaListApi,
   proformaUpdateApi,
   proformaUploadImageApi,
@@ -333,6 +356,8 @@ const sharedOrderDetail = inject('orderDetail', null)
 const loading = ref(false)
 const saving = ref(false)
 const generating = ref(false)
+const importing = ref(false)
+const importInputRef = ref(null)
 const dialogVisible = ref(false)
 const sheetRef = ref(null)
 const pickerVisible = ref(false)
@@ -383,6 +408,10 @@ function blankForm() {
     offer_note: 'We take the pleasure in offering you as follows :',
     payment_terms: '1. Payment Terms : TT in Advance (정식 발주 50% / 출고 전 50%, EX-Work)',
     remark: '',
+    exchange_rate: '',
+    order_amount_krw: '',
+    freight_note: '',
+    freight_amount: '',
     status: 'draft',
     items: [],
     _gen: 'idle',
@@ -398,10 +427,12 @@ function blankItem(overrides = {}) {
     model_name: '',
     specification: '',
     end_customer: '',
+    source_line_no: '',
     quantity: '',
     unit_price: '',
     real_price: '',
     remark: '',
+    picture_text: '',
     total: '',
     total_real: '',
     profit: '',
@@ -845,10 +876,15 @@ function buildPayload(status) {
     offer_note: form.offer_note || '',
     payment_terms: form.payment_terms || '',
     remark: form.remark || '',
+    exchange_rate: form.exchange_rate === '' ? null : form.exchange_rate,
+    order_amount_krw: form.order_amount_krw === '' ? null : form.order_amount_krw,
+    freight_note: form.freight_note || '',
+    freight_amount: form.freight_amount === '' ? null : form.freight_amount,
     status: status || form.status || 'draft',
     items: form.items.map((row, idx) => ({
       id: row.id || undefined,
       line_no: idx + 1,
+      source_line_no: row.source_line_no || '',
       stock_item: row.stock_item || null,
       image_id: row.image_id ?? null,
       model_name: row.model_name || '',
@@ -859,6 +895,7 @@ function buildPayload(status) {
       unit_price: row.unit_price === '' || row.unit_price == null ? '0' : String(row.unit_price),
       real_price: row.real_price === '' || row.real_price == null ? '0' : String(row.real_price),
       remark: row.remark || '',
+      picture_text: row.picture_text || '',
     })),
   }
 }
@@ -990,6 +1027,35 @@ function startPoll() {
     },
     { maxTicks: 40 },
   )
+}
+
+
+function triggerImport() {
+  importInputRef.value?.click()
+}
+
+async function onImportFile(event) {
+  const file = event?.target?.files?.[0]
+  if (importInputRef.value) importInputRef.value.value = ''
+  if (!file) return
+  const name = (file.name || '').toLowerCase()
+  if (!name.endsWith('.xlsx')) {
+    ElMessage.error(t('proforma.importInvalidType'))
+    return
+  }
+  importing.value = true
+  try {
+    const res = await proformaImportDocumentApi(props.orderId, file)
+    ElMessage.success(t('proforma.importSuccess'))
+    applyProforma(res.data)
+    await loadList()
+    emit('changed')
+    if (!dialogVisible.value) dialogVisible.value = true
+  } catch (e) {
+    ElMessage.error(e?.message || t('proforma.importFailed'))
+  } finally {
+    importing.value = false
+  }
 }
 
 async function generateDocument() {
@@ -1199,4 +1265,5 @@ onBeforeUnmount(() => {
     grid-column: span 2;
   }
 }
+.pi-import-input { display: none; }
 </style>

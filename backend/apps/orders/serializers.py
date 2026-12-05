@@ -61,6 +61,7 @@ class StageAttachmentSerializer(serializers.ModelSerializer):
             "file_url",
             "preview_pdf_url",
             "original_name",
+            "file_size",
             "is_image",
             "display_zone",
             "conversion_status",
@@ -78,6 +79,7 @@ class StageAttachmentSerializer(serializers.ModelSerializer):
             "folder_id",
             "file_url",
             "preview_pdf_url",
+            "file_size",
             "is_image",
             "display_zone",
             "conversion_status",
@@ -288,6 +290,7 @@ class OrderListSerializer(serializers.ModelSerializer):
             "remark",
             "current_stage",
             "current_stage_label",
+            "order_type",
             "had_delivery_overdue",
             "delivery_offset_days",
             "border_tone",
@@ -368,10 +371,24 @@ class OrderSerializer(OrderListSerializer):
     customer_detail = CustomerSerializer(source="customer", read_only=True)
     end_customer_detail = EndCustomerSerializer(source="end_customer", read_only=True)
     delivery_changes = serializers.SerializerMethodField()
+    shortage_in_production = serializers.SerializerMethodField()
 
     class Meta(OrderListSerializer.Meta):
-        fields = OrderListSerializer.Meta.fields + ("image_html", "delivery_changes")
-        read_only_fields = OrderListSerializer.Meta.read_only_fields + ("image_html", "delivery_changes")
+        fields = OrderListSerializer.Meta.fields + (
+            "image_html",
+            "delivery_changes",
+            "shortage_in_production",
+        )
+        read_only_fields = OrderListSerializer.Meta.read_only_fields + (
+            "image_html",
+            "delivery_changes",
+            "shortage_in_production",
+        )
+
+    def get_shortage_in_production(self, obj):
+        from apps.orders.services import computeShortageInProduction
+
+        return computeShortageInProduction(obj)
 
     def get_unread_count(self, obj):
         if hasattr(obj, "_unread_count"):
@@ -454,11 +471,20 @@ class OrderWriteSerializer(serializers.ModelSerializer):
 class OrderCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = Order
-        fields = ("customer", "order_no", "name", "delivery_date", "end_customer", "requirement")
+        fields = (
+            "customer",
+            "order_no",
+            "name",
+            "delivery_date",
+            "end_customer",
+            "requirement",
+            "order_type",
+        )
         extra_kwargs = {
             "customer": {"required": True},
             "end_customer": {"required": False, "allow_null": True},
             "requirement": {"required": False, "allow_blank": True},
+            "order_type": {"required": False},
         }
 
     def validate_order_no(self, value):
@@ -485,6 +511,13 @@ class OrderCreateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("客户必选")
         return value
 
+    def validate_order_type(self, value):
+        value = (value or Order.OrderType.PRODUCTION).strip()
+        allowed = {choice.value for choice in Order.OrderType}
+        if value not in allowed:
+            raise serializers.ValidationError("订单类型不正确")
+        return value
+
     def validate(self, attrs):
         delivery_date = attrs.get("delivery_date")
         if delivery_date is not None:
@@ -494,11 +527,20 @@ class OrderCreateSerializer(serializers.ModelSerializer):
         customer = attrs.get("customer")
         if customer is not None:
             validate_end_customer_belongs(attrs.get("end_customer"), customer.pk)
+        order_type = attrs.get("order_type", Order.OrderType.PRODUCTION)
+        if order_type == Order.OrderType.SAMPLE:
+            from apps.orders.services import userCanSeeSampleOrders
+
+            request = self.context.get("request")
+            user = getattr(request, "user", None) if request is not None else None
+            if not userCanSeeSampleOrders(user):
+                raise serializers.ValidationError({"order_type": "无权创建样品单"})
         return attrs
 
     def create(self, validated_data):
         user = self.context["request"].user
         order_no = validated_data.pop("order_no")
+        validated_data.setdefault("order_type", Order.OrderType.PRODUCTION)
         with transaction.atomic():
             order = Order.objects.create(
                 created_by=user,

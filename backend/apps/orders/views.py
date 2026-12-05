@@ -84,7 +84,11 @@ from apps.orders.models import (
     StageComment,
     StageFolder,
 )
-from apps.orders.services import recordStageTransition, syncOrderStageFromUpload
+from apps.orders.services import (
+    recordStageTransition,
+    syncOrderStageFromProductionActivity,
+    syncOrderStageFromUpload,
+)
 from apps.orders.rich_media_urls import (
     extractFirstImageSrc,
     markOssObjectExists,
@@ -254,6 +258,10 @@ class OrderViewSet(viewsets.ModelViewSet):
                 scope_user = effectiveOwner(user)
         except Exception:
             scope_user = user
+        from apps.orders.services import applySampleOrderVisibility, excludeSampleOrders
+
+        qs = applySampleOrderVisibility(qs, scope_user if scope_user is not None else user)
+
         if user.is_authenticated:
             unread_user = scope_user if scope_user is not None else user
             unread_base = (
@@ -297,12 +305,33 @@ class OrderViewSet(viewsets.ModelViewSet):
             )
 
         stage = (self.request.query_params.get("stage") or "").strip()
-        if stage == "active":
-            qs = qs.exclude(current_stage=Order.Stage.DONE)
+        if stage == "sample_active":
+            qs = qs.filter(order_type=Order.OrderType.SAMPLE).exclude(
+                current_stage=Order.Stage.DONE
+            )
+        elif stage == "sample_done":
+            qs = qs.filter(
+                order_type=Order.OrderType.SAMPLE,
+                current_stage=Order.Stage.DONE,
+            )
+        elif stage == "active":
+            qs = excludeSampleOrders(qs).exclude(current_stage=Order.Stage.DONE)
         elif stage == "done":
-            qs = qs.filter(current_stage=Order.Stage.DONE)
+            qs = excludeSampleOrders(qs).filter(current_stage=Order.Stage.DONE)
+        elif stage == "ready":
+            from apps.material_arrivals.services import materialReadyOrderNorms, systemOrderNorm
+
+            # 生产完成（shipping）单独在 production_complete Tab，不再出现在已齐料
+            qs = excludeSampleOrders(qs).exclude(
+                current_stage__in=[Order.Stage.DONE, Order.Stage.SHIPPING]
+            )
+            qs = qs.annotate(_arrival_norm=systemOrderNorm()).filter(
+                _arrival_norm__in=materialReadyOrderNorms()
+            )
+        elif stage == "production_complete":
+            qs = excludeSampleOrders(qs).filter(current_stage=Order.Stage.SHIPPING)
         elif stage in Order.Stage.values:
-            qs = qs.filter(current_stage=stage)
+            qs = excludeSampleOrders(qs).filter(current_stage=stage)
 
         if isCustomerRole(scope_user):
             qs = (
@@ -500,8 +529,11 @@ class OrderViewSet(viewsets.ModelViewSet):
         """第 2 期工作台经营数字；非 Admin 不返回金额与审批块。"""
         if isCustomerRole(request.user):
             return fail("FORBIDDEN", "客户账号无法访问工作台汇总", request=request, status=403)
+        from apps.orders.services import excludeSampleOrders
+
         data = buildWorkspaceSummary(
-            base_qs=self.get_queryset(),
+            # 经营概览不含样品，避免生产指标被样品污染
+            base_qs=excludeSampleOrders(self.get_queryset()),
             user=request.user,
             today=timezone.localdate(),
         )
@@ -694,6 +726,51 @@ class OrderViewSet(viewsets.ModelViewSet):
         return ok(
             OrderSerializer(order, context=self.get_serializer_context()).data,
             message="订单已完成",
+            request=request,
+        )
+
+    @action(detail=True, methods=["post"], url_path="complete-production")
+    def complete_production(self, request, pk=None):
+        """生产阶段手动标记生产已完成，推进到出货。"""
+        order = self.get_object()
+        if order.current_stage != Order.Stage.PRODUCTION:
+            return fail(
+                "ORDER_COMPLETE_PRODUCTION_ONLY_FROM_PRODUCTION",
+                "仅生产阶段可标记生产已完成",
+                request=request,
+                status=400,
+            )
+        if not canUploadOrAdvance(request.user, Order.Stage.PRODUCTION):
+            return fail("AUTH_FORBIDDEN", "无权推进生产阶段", request=request, status=403)
+        prev_stage = order.current_stage
+        stage_labels = dict(Order.Stage.choices)
+        try:
+            with transaction.atomic():
+                order.advance()
+                recordStageTransition(
+                    order=order,
+                    from_stage=prev_stage,
+                    to_stage=order.current_stage,
+                    kind=OrderStageTransition.Kind.ADVANCE,
+                    actor=request.user,
+                )
+        except ValueError as exc:
+            return fail("ORDER_ADVANCE_FAILED", str(exc), request=request, status=400)
+        create_notification(
+            order=order,
+            stage=prev_stage,
+            event_type=Notification.EventType.ADVANCE,
+            actor=request.user,
+            summary=(
+                f"{request.user.username} 将订单从"
+                f"{stage_labels.get(prev_stage, prev_stage)}推进到"
+                f"{stage_labels.get(order.current_stage, order.current_stage)}"
+            ),
+        )
+        order = self.get_queryset().get(pk=order.pk)
+        return ok(
+            OrderSerializer(order, context=self.get_serializer_context()).data,
+            message="生产已完成",
             request=request,
         )
 
@@ -917,7 +994,11 @@ class StageAttachmentListCreateView(APIView):
         if not canViewStageFiles(request.user, stage):
             return fail("AUTH_FORBIDDEN", "无权查看该阶段文件", request=request, status=403)
         order = getOrderForUser(request.user, order_id)
-        qs = order.attachments.filter(stage=stage).select_related("uploaded_by", "reviewed_by")
+        # 与 Summary / 文件区一致：仅 panel；BOM / PI / Ordersheet 走各自专区接口
+        qs = order.attachments.filter(
+            stage=stage,
+            display_zone=StageAttachment.DisplayZone.PANEL,
+        ).select_related("uploaded_by", "reviewed_by")
         data = StageAttachmentSerializer(qs, many=True, context={"request": request}).data
         return ok(data, request=request)
 
@@ -962,12 +1043,18 @@ class StageAttachmentListCreateView(APIView):
             )
         )
         with transaction.atomic():
+            file_size = getattr(upload, "size", None)
+            try:
+                file_size = int(file_size) if file_size is not None else None
+            except (TypeError, ValueError):
+                file_size = None
             attachment = StageAttachment.objects.create(
                 order=order,
                 stage=stage,
                 folder=folder,
                 file=upload,
                 original_name=upload.name,
+                file_size=file_size,
                 is_image=is_image,
                 display_zone=zone,
                 conversion_status=conversion_status,
@@ -1537,6 +1624,8 @@ class OrderProductionReportListCreateView(APIView):
             completed_qty=data.get("completed_qty", 0),
             remark=data.get("remark", ""),
         )
+        locked = Order.objects.select_for_update().get(pk=order.pk)
+        syncOrderStageFromProductionActivity(order=locked, actor=request.user)
         report = OrderProductionReport.objects.select_related("created_by").get(pk=report.pk)
         return ok(
             OrderProductionReportSerializer(report).data,
@@ -1627,6 +1716,8 @@ class OrderQualityInspectionListCreateView(APIView):
             defect_qty=data.get("defect_qty", 0),
             remark=data.get("remark", ""),
         )
+        locked = Order.objects.select_for_update().get(pk=order.pk)
+        syncOrderStageFromProductionActivity(order=locked, actor=request.user)
         inspection = OrderQualityInspection.objects.select_related("created_by").get(pk=inspection.pk)
         return ok(
             OrderQualityInspectionSerializer(inspection).data,

@@ -93,7 +93,14 @@
       <div class="table-scroll">
         <el-table :data="users" v-loading="loading">
           <el-table-column prop="username" :label="t('users.username')" min-width="120" />
-          <el-table-column prop="first_name" :label="t('users.name')" min-width="100" />
+          <el-table-column :label="t('users.name')" min-width="140">
+            <template #default="{ row }">
+              <span>{{ row.first_name || '—' }}</span>
+              <el-button size="small" link type="primary" @click="openNameEdit(row)">
+                {{ t('common.edit') }}
+              </el-button>
+            </template>
+          </el-table-column>
           <el-table-column :label="t('users.role')" width="120">
             <template #default="{ row }">{{ t(`roles.${row.role}`) }}</template>
           </el-table-column>
@@ -241,6 +248,14 @@
         <el-button type="primary" :loading="hireSaving" @click="saveHireDate">{{ t('common.save') }}</el-button>
       </template>
     </el-dialog>
+
+    <el-dialog v-model="nameVisible" :title="t('users.name')" class="responsive-dialog" width="400px">
+      <el-input v-model="nameForm.first_name" :placeholder="t('users.name')" maxlength="150" clearable />
+      <template #footer>
+        <el-button @click="nameVisible = false">{{ t('common.cancel') }}</el-button>
+        <el-button type="primary" :loading="nameSaving" @click="saveName">{{ t('common.save') }}</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -327,6 +342,10 @@ const hireVisible = ref(false)
 const hireSaving = ref(false)
 const hireTargetId = ref(null)
 const hireForm = reactive({ hire_date: '' })
+const nameVisible = ref(false)
+const nameSaving = ref(false)
+const nameTargetId = ref(null)
+const nameForm = reactive({ first_name: '' })
 const resetForm = reactive({
   password: '',
 })
@@ -649,6 +668,26 @@ async function saveHireDate() {
     ElMessage.error(e?.message || t('common.error'))
   } finally {
     hireSaving.value = false
+  }
+}
+
+function openNameEdit(row) {
+  nameTargetId.value = row.id
+  nameForm.first_name = row.first_name || ''
+  nameVisible.value = true
+}
+
+async function saveName() {
+  nameSaving.value = true
+  try {
+    await userUpdateApi(nameTargetId.value, { first_name: (nameForm.first_name || '').trim() })
+    nameVisible.value = false
+    await load()
+    ElMessage.success(t('common.ok'))
+  } catch (e) {
+    ElMessage.error(e?.message || t('common.error'))
+  } finally {
+    nameSaving.value = false
   }
 }
 

@@ -1,4 +1,4 @@
-"""Copy shared fields from latest Ordersheet into new PI / Shipment once."""
+"""Copy shared fields between Ordersheet / PI / Shipment once on create."""
 from __future__ import annotations
 
 import logging
@@ -14,6 +14,18 @@ def latestOrdersheetFor(order):
 
     return (
         Ordersheet.objects.filter(order=order, items__isnull=False)
+        .prefetch_related("items", "items__image")
+        .distinct()
+        .order_by("-id")
+        .first()
+    )
+
+
+def latestProformaFor(order):
+    from apps.proformas.models import ProformaInvoice
+
+    return (
+        ProformaInvoice.objects.filter(order=order, items__isnull=False)
         .prefetch_related("items", "items__image")
         .distinct()
         .order_by("-id")
@@ -48,8 +60,17 @@ def copyImageFile(src_image, dest_model, **owner_kwargs):
         return None
 
 
+def _qtyWithSpare(src) -> Decimal:
+    qty = src.quantity or Decimal("0")
+    spare = src.spare_quantity or Decimal("0")
+    return qty + spare
+
+
 def proformaItemsFromOrdersheet(ordersheet, proforma):
-    """Return list of ProformaInvoiceItem field dicts (with image FK already created)."""
+    """Return list of ProformaInvoiceItem field dicts (with image FK already created).
+
+    Only maps product name, quantity(+spare), and product image. Spec is hand-filled.
+    """
     from apps.proformas.models import ProformaImage
 
     items = []
@@ -59,8 +80,8 @@ def proformaItemsFromOrdersheet(ordersheet, proforma):
             {
                 "line_no": idx,
                 "model_name": (src.description or "")[:200],
-                "specification": (src.model_no or "")[:200],
-                "quantity": src.quantity or Decimal("0"),
+                "specification": "",
+                "quantity": _qtyWithSpare(src),
                 "unit_price": Decimal("0"),
                 "real_price": Decimal("0"),
                 "image": image,
@@ -70,19 +91,47 @@ def proformaItemsFromOrdersheet(ordersheet, proforma):
 
 
 def shipmentItemsFromOrdersheet(ordersheet, shipment):
-    """Return list of ShipmentItem field dicts (with product_photo FK already created)."""
+    """Return list of ShipmentItem field dicts (with product_photo FK already created).
+
+    Maps product name, quantity(+spare), product image, and HS CODE.
+    """
     from apps.logistics.models import ShipmentPhoto
 
     items = []
     for idx, src in enumerate(ordersheet.items.all(), start=1):
         photo = copyImageFile(src.image, ShipmentPhoto, shipment=shipment)
-        qty = src.quantity or Decimal("0")
+        qty = _qtyWithSpare(src)
         items.append(
             {
                 "line_no": idx,
                 "description": (src.description or "")[:300],
                 "quantity": qty.quantize(Decimal("0.01")),
+                "hs_code": (getattr(src, "hs_code", None) or "")[:50],
                 "product_photo": photo,
+            }
+        )
+    return items
+
+
+def ordersheetItemsFromProforma(proforma, ordersheet):
+    """Return list of OrdersheetItem field dicts (with image FK already created).
+
+    Maps product name, quantity, and product image. Spare/HS/spec are hand-filled.
+    """
+    from apps.ordersheets.models import OrdersheetImage
+
+    items = []
+    for idx, src in enumerate(proforma.items.all(), start=1):
+        image = copyImageFile(src.image, OrdersheetImage, ordersheet=ordersheet)
+        items.append(
+            {
+                "line_no": idx,
+                "description": (src.model_name or "")[:300],
+                "model_no": "",
+                "quantity": src.quantity or Decimal("0"),
+                "spare_quantity": Decimal("0"),
+                "hs_code": "",
+                "image": image,
             }
         )
     return items

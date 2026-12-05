@@ -4,8 +4,8 @@
       <h2 class="page-title">{{ t('notification.title') }}</h2>
       <el-button @click="markAll">{{ t('notification.markAllRead') }}</el-button>
     </div>
-    <div class="panel">
-      <EmptyState v-if="items.length === 0" :text="t('notification.empty')" />
+    <div class="panel" v-loading="loading">
+      <EmptyState v-if="!loading && items.length === 0" :text="t('notification.empty')" />
       <div
         v-for="n in items"
         :key="n.id"
@@ -22,12 +22,22 @@
         <div class="summary">{{ n.summary }}</div>
         <div class="muted time">{{ formatTime(n.created_at) }}</div>
       </div>
+      <div v-if="pagination.count > 0" class="pager">
+        <el-pagination
+          v-model:current-page="page"
+          background
+          layout="total, prev, pager, next"
+          :page-size="PAGE_SIZE"
+          :total="pagination.count"
+          @current-change="onPageChange"
+        />
+      </div>
     </div>
   </div>
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
@@ -35,9 +45,16 @@ import { notificationListApi, notificationReadAllApi, notificationReadApi } from
 import { formatDateTime } from '@/utils/formatDateTime'
 import EmptyState from '@/components/EmptyState.vue'
 
+const PAGE_SIZE = 20
+
 const { t, locale } = useI18n()
 const router = useRouter()
 const items = ref([])
+const page = ref(1)
+const loading = ref(false)
+const pagination = reactive({
+  count: 0,
+})
 
 function formatTime(v) {
   return formatDateTime(v, locale.value)
@@ -58,18 +75,37 @@ function eventLabel(type) {
   return t('notification.upload')
 }
 
-async function load() {
+async function load({ page: targetPage } = {}) {
+  const nextPage = Number(targetPage) > 0 ? Number(targetPage) : page.value || 1
+  loading.value = true
   try {
-    const res = await notificationListApi()
-    items.value = res.data.items || res.data
+    const res = await notificationListApi({
+      page: nextPage,
+      page_size: PAGE_SIZE,
+    })
+    const payload = res.data || {}
+    items.value = Array.isArray(payload.items) ? payload.items : (Array.isArray(payload) ? payload : [])
+    page.value = nextPage
+    pagination.count = Number(payload.pagination?.count ?? items.value.length)
   } catch (e) {
     ElMessage.error(e?.message || t('common.loadFailed'))
+  } finally {
+    loading.value = false
   }
 }
 
+function onPageChange(next) {
+  load({ page: Number(next) || 1 })
+}
+
 async function markAll() {
-  await notificationReadAllApi()
-  await load()
+  try {
+    await notificationReadAllApi()
+    page.value = 1
+    await load({ page: 1 })
+  } catch (e) {
+    ElMessage.error(e?.message || t('common.error'))
+  }
 }
 
 async function open(n) {
@@ -84,7 +120,7 @@ async function open(n) {
   })
 }
 
-onMounted(load)
+onMounted(() => load({ page: 1 }))
 </script>
 
 <style scoped>
@@ -118,5 +154,10 @@ onMounted(load)
 .time {
   margin-top: 4px;
   font-size: 12px;
+}
+.pager {
+  margin-top: 12px;
+  display: flex;
+  justify-content: flex-end;
 }
 </style>

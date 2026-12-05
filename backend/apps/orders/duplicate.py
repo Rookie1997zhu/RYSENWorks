@@ -111,6 +111,7 @@ def _copyAttachments(*, source: Order, dest: Order, user, folder_map: dict[int, 
             stage=src.stage,
             folder=new_folder,
             original_name=src.original_name,
+            file_size=src.file_size,
             is_image=src.is_image,
             display_zone=src.display_zone,
             conversion_status=conversion_status,
@@ -132,6 +133,11 @@ def _copyAttachments(*, source: Order, dest: Order, user, folder_map: dict[int, 
                 dest_att.preview_pdf = None
                 if conversion_status == StageAttachment.ConversionStatus.DONE:
                     dest_att.conversion_status = StageAttachment.ConversionStatus.NOT_REQUIRED
+        if dest_att.file_size is None and dest_att.file:
+            try:
+                dest_att.file_size = dest_att.file.size
+            except Exception:
+                pass
         dest_att.save()
         copied += 1
     return copied
@@ -143,6 +149,7 @@ def duplicateOrder(*, source: Order, user, validated: dict) -> Order:
 
     Does not call syncOrderStageFromUpload — current_stage stays ORDER.
     """
+    order_type = validated.get("order_type") or source.order_type or Order.OrderType.PRODUCTION
     order = Order.objects.create(
         order_no=validated["order_no"],
         name=validated["name"],
@@ -155,6 +162,7 @@ def duplicateOrder(*, source: Order, user, validated: dict) -> Order:
         remark=source.remark or "",
         image_html=source.image_html or "",
         current_stage=Order.Stage.ORDER,
+        order_type=order_type,
         start_date=timezone.localdate(),
         created_by=user,
     )

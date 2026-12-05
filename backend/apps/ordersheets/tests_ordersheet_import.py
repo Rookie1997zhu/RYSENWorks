@@ -134,11 +134,12 @@ class OrdersheetImportTests(TestCase):
             content,
             content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         )
-        res = self.client.post(
-            f"/api/ordersheets/{sheet.id}/import-document/",
-            {"file": upload},
-            format="multipart",
-        )
+        with self.captureOnCommitCallbacks(execute=True):
+            res = self.client.post(
+                f"/api/ordersheets/{sheet.id}/import-document/",
+                {"file": upload},
+                format="multipart",
+            )
         self.assertEqual(res.status_code, 200, res.data)
         self.assertEqual(res.data["code"], "OK")
         data = res.data["data"]
@@ -185,11 +186,12 @@ class OrdersheetImportTests(TestCase):
             content,
             content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         )
-        imported = self.client.post(
-            f"/api/ordersheets/{sheet.id}/import-document/",
-            {"file": upload},
-            format="multipart",
-        )
+        with self.captureOnCommitCallbacks(execute=True):
+            imported = self.client.post(
+                f"/api/ordersheets/{sheet.id}/import-document/",
+                {"file": upload},
+                format="multipart",
+            )
         self.assertEqual(imported.status_code, 200, imported.data)
 
         created = self.client.post(
@@ -201,8 +203,8 @@ class OrdersheetImportTests(TestCase):
         items = created.data["data"]["items"]
         self.assertEqual(len(items), 2)
         self.assertEqual(items[0]["model_name"], "Widget A")
-        self.assertEqual(items[0]["specification"], "WA-1")
-        self.assertEqual(Decimal(str(items[0]["quantity"])), Decimal("12"))
+        self.assertEqual(items[0].get("specification") or "", "")
+        self.assertEqual(Decimal(str(items[0]["quantity"])), Decimal("14"))
         self.assertEqual(items[1]["model_name"], "Widget B")
         self.assertTrue(ProformaInvoice.objects.filter(order=self.order).exists())
         mock_enqueue.assert_called()

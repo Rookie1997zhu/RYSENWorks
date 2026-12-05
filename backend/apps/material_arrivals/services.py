@@ -14,11 +14,12 @@ from django.db import transaction
 from django.db.models import Count, Q, Sum
 from django.db.models.functions import Trim, Upper
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 
 from apps.audit.models import AuditLog
 from apps.audit.services import recordAudit
 from apps.material_arrivals.models import ArrivalImport, ArrivalManualComplete, ArrivalReadState, ArrivalRow
-from apps.material_arrivals.parser import parse_workbook
+from apps.material_arrivals.parser import arrival_status, parse_workbook
 
 PREVIEW_TTL = 30 * 60
 COMPARE_FIELDS = (
@@ -70,6 +71,46 @@ def arrival_norm_stats(norm):
     if not stats["total"]:
         return None
     return stats
+
+
+def arrivalStatusForOrderNo(order_no):
+    """与 order-status 单号口径一致：无行则返回 None。"""
+    norm = normalizeOrderNo(order_no)
+    if not norm:
+        return None
+    stats = (
+        ArrivalRow.objects.annotate(norm_no=arrivalOrderNorm())
+        .filter(norm_no=norm)
+        .aggregate(
+            total=Count("id"),
+            complete=Count("id", filter=Q(status=ArrivalRow.Status.COMPLETE)),
+            partial=Count("id", filter=Q(status=ArrivalRow.Status.PARTIAL)),
+            pending=Count("id", filter=Q(status=ArrivalRow.Status.PENDING)),
+        )
+    )
+    if not stats["total"]:
+        return None
+    return {
+        "total": stats["total"],
+        "complete": stats["complete"],
+        "partial": stats["partial"],
+        "pending": stats["pending"],
+    }
+
+
+def materialReadyOrderNorms():
+    """已齐料的标准化订单号：有来料行且 partial=0、pending=0（与列表齐料角标一致）。"""
+    return (
+        ArrivalRow.objects.annotate(norm_no=arrivalOrderNorm())
+        .values("norm_no")
+        .annotate(
+            total=Count("id"),
+            partial=Count("id", filter=Q(status=ArrivalRow.Status.PARTIAL)),
+            pending=Count("id", filter=Q(status=ArrivalRow.Status.PENDING)),
+        )
+        .filter(total__gt=0, partial=0, pending=0)
+        .values_list("norm_no", flat=True)
+    )
 
 
 def order_norm_linked(norm) -> bool:
@@ -130,6 +171,36 @@ def _norm(value):
     return str(value)
 
 
+def _deliveredBlank(value) -> bool:
+    return _norm(value) is None
+
+
+def _asDecimal(value, places=4) -> Decimal | None:
+    if value is None or value == "":
+        return None
+    if isinstance(value, Decimal):
+        return value
+    return Decimal(str(value))
+
+
+def _mergePreservedDelivered(old: dict, new: dict) -> bool:
+    """系统已有交货时一律保留，导入表交货不覆盖；返回是否发生保留。"""
+    if _deliveredBlank(old.get("delivered_qty")):
+        new["manual_changed_at"] = None
+        return False
+    delivered = _asDecimal(old.get("delivered_qty"), 4)
+    order_qty = _asDecimal(new.get("order_qty"), 4)
+    new["delivered_qty"] = delivered
+    new["status"] = arrival_status(order_qty, delivered)
+    if order_qty is not None and delivered is not None:
+        new["delay_qty"] = (delivered - order_qty).quantize(Decimal("0.0001"))
+    else:
+        new["delay_qty"] = None
+    new["manual_changed_at"] = old.get("manual_changed_at")
+    new["delivered_preserved"] = True
+    return True
+
+
 def row_key(row) -> tuple:
     return (
         row.get("customer_order_no") or "",
@@ -175,18 +246,22 @@ def diff_rows(old_rows: list[dict], new_rows: list[dict]) -> dict:
     for row in new_rows:
         new_groups[row_key(row)].append(row)
 
-    added = updated = removed = 0
+    added = updated = removed = preserved_delivered_count = 0
     removed_rows = []
     for key in set(old_groups) | set(new_groups):
         olds = old_groups.get(key, [])
         news = new_groups.get(key, [])
         paired = min(len(olds), len(news))
         for index in range(paired):
+            if _mergePreservedDelivered(olds[index], news[index]):
+                preserved_delivered_count += 1
             if _same(olds[index], news[index]):
                 news[index]["changed"] = False
                 news[index]["previous_import_id"] = olds[index].get("changed_import_id")
                 news[index]["change_kind"] = olds[index].get("change_kind") or ""
                 news[index]["previous_values"] = olds[index].get("previous_values") or {}
+                if news[index].get("manual_changed_at") is None:
+                    news[index]["manual_changed_at"] = olds[index].get("manual_changed_at")
             else:
                 news[index]["changed"] = True
                 news[index]["previous_import_id"] = None
@@ -198,6 +273,7 @@ def diff_rows(old_rows: list[dict], new_rows: list[dict]) -> dict:
             extra["previous_import_id"] = None
             extra["change_kind"] = "added"
             extra["previous_values"] = {}
+            extra["manual_changed_at"] = None
             added += 1
         for leftover in olds[paired:]:
             removed += 1
@@ -208,6 +284,7 @@ def diff_rows(old_rows: list[dict], new_rows: list[dict]) -> dict:
         "updated_count": updated,
         "removed_count": removed,
         "changed_count": added + updated + removed,
+        "preserved_delivered_count": preserved_delivered_count,
         "removed_rows": removed_rows,
         "removed_truncated": removed > MAX_REMOVED_ROWS,
     }
@@ -242,9 +319,11 @@ def _current_rows() -> list[dict]:
                 "delay_qty": row.delay_qty,
                 "plan_date": row.plan_date,
                 "supplier": row.supplier,
+                "status": row.status,
                 "changed_import_id": row.changed_import_id,
                 "change_kind": row.change_kind,
                 "previous_values": row.previous_values or {},
+                "manual_changed_at": row.manual_changed_at,
             }
         )
     return rows
@@ -324,6 +403,19 @@ def _loads_decimal(value, places):
     return Decimal(str(value)).quantize(quant)
 
 
+def _loads_datetime(value):
+    if value is None or value == "":
+        return None
+    if isinstance(value, datetime):
+        return value
+    parsed = parse_datetime(str(value))
+    if parsed is None:
+        return None
+    if timezone.is_naive(parsed):
+        return timezone.make_aware(parsed, timezone.get_current_timezone())
+    return parsed
+
+
 def commit_preview(token: str, user, request) -> ArrivalImport:
     raw = cache.get(f"arrival-preview:{token}")
     content = cache.get(f"arrival-preview-file:{token}")
@@ -378,6 +470,7 @@ def commit_preview(token: str, user, request) -> ArrivalImport:
                     changed_import_id=record.pk if changed else row.get("previous_import_id"),
                     change_kind=row.get("change_kind") or "",
                     previous_values=row.get("previous_values") or {},
+                    manual_changed_at=_loads_datetime(row.get("manual_changed_at")),
                 )
             )
             if len(batch) >= 500:
@@ -424,6 +517,8 @@ def rowIsChanged(obj, seen_import_id=0, today_start=None) -> bool:
 
 
 def unread_count(user) -> int:
+    from apps.orders.services import excludeSampleArrivalRows
+
     state = ArrivalReadState.objects.filter(user=user).first()
     seen_id = state.last_seen_import_id if state else 0
     total = (
@@ -431,7 +526,10 @@ def unread_count(user) -> int:
     )
     import_unread = int(total or 0)
     today_start = localDayStart()
-    manual_qs = ArrivalRow.objects.filter(manual_changed_at__gte=today_start)
+    manual_qs = excludeSampleArrivalRows(
+        ArrivalRow.objects.filter(manual_changed_at__gte=today_start),
+        user,
+    )
     if state and state.seen_at:
         manual_qs = manual_qs.filter(manual_changed_at__gt=state.seen_at)
     return import_unread + manual_qs.count()

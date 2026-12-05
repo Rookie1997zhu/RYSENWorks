@@ -23,6 +23,7 @@ from apps.material_arrivals.parser import ArrivalImportError, arrival_status
 from apps.material_arrivals.services import (
     ArrivalManualCompleteError,
     arrivalOrderNorm,
+    arrivalStatusForOrderNo,
     build_preview,
     commit_preview,
     confirm_manual_complete,
@@ -301,32 +302,6 @@ def _seen_import_id(user):
     return state.last_seen_import_id if state else 0
 
 
-def arrivalStatusForOrderNo(order_no):
-    """与 order-status 单号口径一致：无行则返回 None。"""
-    norm = normalizeOrderNo(order_no)
-    if not norm:
-        return None
-    # 用 aggregate，避免 values().annotate().first() 在 Django 5.2 聚合校验报错
-    stats = (
-        ArrivalRow.objects.annotate(norm_no=arrivalOrderNorm())
-        .filter(norm_no=norm)
-        .aggregate(
-            total=Count("id"),
-            complete=Count("id", filter=Q(status=ArrivalRow.Status.COMPLETE)),
-            partial=Count("id", filter=Q(status=ArrivalRow.Status.PARTIAL)),
-            pending=Count("id", filter=Q(status=ArrivalRow.Status.PENDING)),
-        )
-    )
-    if not stats["total"]:
-        return None
-    return {
-        "total": stats["total"],
-        "complete": stats["complete"],
-        "partial": stats["partial"],
-        "pending": stats["pending"],
-    }
-
-
 class ArrivalListView(APIView):
     permission_classes = [IsAuthenticated, IsNotCustomerRole]
 
@@ -335,7 +310,9 @@ class ArrivalListView(APIView):
         if not query.is_valid():
             return fail("VALIDATION_ERROR", "查询参数不正确", errors=query.errors, request=request)
         params = query.validated_data
-        qs = ArrivalRow.objects.all()
+        from apps.orders.services import excludeSampleArrivalRows
+
+        qs = excludeSampleArrivalRows(ArrivalRow.objects.all(), request.user)
         search = params["search"].strip()
         if search:
             qs = qs.filter(
@@ -351,7 +328,8 @@ class ArrivalListView(APIView):
             )
         bucket = params.get("bucket") or ""
         if bucket:
-            grouped = filterOrderBucket(groupArrivalOrders(ArrivalRow.objects.all()), bucket)
+            bucket_base = excludeSampleArrivalRows(ArrivalRow.objects.all(), request.user)
+            grouped = filterOrderBucket(groupArrivalOrders(bucket_base), bucket)
             qs = qs.filter(customer_order_no__in=grouped.values("customer_order_no"))
         else:
             status = params["status"]
@@ -398,7 +376,9 @@ class ArrivalOrderSummaryView(APIView):
         if not query.is_valid():
             return fail("VALIDATION_ERROR", "查询参数不正确", errors=query.errors, request=request)
         params = query.validated_data
-        base = ArrivalRow.objects.all()
+        from apps.orders.services import excludeSampleArrivalRows
+
+        base = excludeSampleArrivalRows(ArrivalRow.objects.all(), request.user)
         search = params["search"].strip()
         if search:
             matched = base.filter(
@@ -408,7 +388,10 @@ class ArrivalOrderSummaryView(APIView):
                 | Q(specification__icontains=search)
                 | Q(supplier__icontains=search)
             ).values_list("customer_order_no", flat=True)
-            base = ArrivalRow.objects.filter(customer_order_no__in=matched)
+            base = excludeSampleArrivalRows(
+                ArrivalRow.objects.filter(customer_order_no__in=matched),
+                request.user,
+            )
         seen_id = _seen_import_id(request.user)
         highlight_after = params.get("changed_after")
         if highlight_after is None:

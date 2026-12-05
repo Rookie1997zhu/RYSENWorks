@@ -1,9 +1,10 @@
-"""Fill Proforma Invoice xlsx from ProformaInvoice data and attach to order stage."""
+"""Fill Proforma Invoice xlsx (HM-26-235 layout) and attach to order stage."""
 from __future__ import annotations
 
 import logging
 import re
 from copy import copy
+from datetime import date
 from io import BytesIO
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -25,40 +26,30 @@ TEMPLATE_DIR = Path(__file__).resolve().parent / "templates" / "xlsx"
 PI_TEMPLATE = "proforma_invoice.xlsx"
 
 FIRST_DATA_ROW = 17
-TOTAL_ROW_TEMPLATE = 18
-# Sample-relative footer offsets from Total row (after 1-row collapse of 5-item sample)
-REMARK_OFFSET = 2       # total+2 : free remark band (sample A24)
-PAYMENT_OFFSET = 4      # total+4 : payment terms (sample A26)
-REMARK_LABEL_OFFSET = 5 # total+5 : "2. Remark：" (sample A27)
-SIGN_OFFSET = 7         # total+7 : customer signature (sample A29)
-LAST_COL = 15
+TOTAL_ROW_TEMPLATE = 19
+PAYMENT_ROW_TEMPLATE = 25
+REMARK_ROW_TEMPLATE = 26
+SIGN_ROW_TEMPLATE = 28
+LAST_COL = 12
 
 IMAGE_COL_WIDTH_PX = 200
-IMAGE_MAX_HEIGHT_PX = 190
+IMAGE_MAX_HEIGHT_PX = 120
 IMAGE_MAX_COUNT = 100
-DEFAULT_ROW_HEIGHT = 160
+DEFAULT_ROW_HEIGHT = 90
 
-DEFAULT_LOGISTICS_NOTE = "국제물류 / 송금방식 확인중…"
-DEFAULT_OFFER_NOTE = "We take the pleasure in offering you as follows :"
+DEFAULT_OFFER_NOTE = "  We take the pleasure in offering you as follows :"
 DEFAULT_PAYMENT_TERMS = (
-    "1. Payment Terms : TT in Advance (정식 발주 50% / 출고 전 50%, EX-Work)"
+    "1. Payment Terms : TT in Advance (정식 발주, 50% /선적 전 잔금 50% 입금 )"
 )
 
 QTY_FMT = '_-* #,##0_-;\\-* #,##0_-;_-* "-"_-;_-@_-'
-PRICE_FMT = '_ [$¥-804]* #,##0.000_ ;_ [$¥-804]* \\-#,##0.000_ ;_ [$¥-804]* "-"??_ ;_ @_ '
-TOTAL_FMT = '_ [$¥-804]* #,##0.0_ ;_ [$¥-804]* \\-#,##0.0_ ;_ [$¥-804]* "-"??_ ;_ @_ '
-MONEY2_FMT = '_ [$¥-804]* #,##0.00_ ;_ [$¥-804]* \\-#,##0.00_ ;_ [$¥-804]* "-"??_ ;_ @_ '
-TOTAL_SUM_FMT = '_ [$¥-804]* #,##0_ ;_ [$¥-804]* \\-#,##0_ ;_ [$¥-804]* "-"??_ ;_ @_ '
-PCT_FMT = "0.000%"
+PRICE_FMT = '_ [$¥-804]* #,##0.00_ ;_ [$¥-804]* \\-#,##0.00_ ;_ [$¥-804]* "-"??_ ;_ @_ '
+PCT_FMT = "0.00%"
 
-# openpyxl omits xml:space on rich-text runs that have rPr; Excel then strips the newline
-# run in A1 (company EN + CN title). Match bare <t> only so already-preserved nodes stay intact.
 _TEXT_NODE_RE = re.compile(r"<t>([^<]*)</t>")
 
 
 def _restoreWhitespacePreserve(xlsx_bytes: bytes) -> bytes:
-    """Restore xml:space=\"preserve\" on text nodes that need leading/trailing whitespace."""
-
     def _fix(match):
         text = match.group(1)
         if text and text != text.strip():
@@ -89,35 +80,10 @@ def buildDocumentFilename(proforma: ProformaInvoice) -> str:
     return f"{order_no} {pi_no} {date_part}.xlsx"
 
 
-def buildLogisticsRichText(text: str):
-    """Match sample F8: blue 'prefix / ' + red remainder (Nanum Square 24 bold)."""
-    from openpyxl.cell.rich_text import CellRichText, TextBlock
-    from openpyxl.cell.text import InlineFont
-    from openpyxl.styles.colors import Color
-
-    raw = (text or "").strip() or DEFAULT_LOGISTICS_NOTE
-    # Prefer sample ellipsis character
-    raw = raw.replace("...", "…")
-    sep = " / "
-    if sep in raw:
-        left, right = raw.split(sep, 1)
-        left_part = f"{left}{sep}"
-        right_part = right
-    else:
-        left_part = raw
-        right_part = ""
-
-    red = InlineFont(
-        rFont="나눔스퀘어_ac",
-        charset=129,
-        family=3,
-        b=True,
-        sz=24.0,
-        color=Color(rgb="FFFF0000"),
-    )
-    if right_part:
-        return CellRichText(left_part, TextBlock(red, right_part))
-    return CellRichText(left_part)
+def _formatShipOut(d: date | None) -> str:
+    if not d:
+        return ""
+    return f"{d.strftime('%y')}.{d.strftime('%m')}.{d.strftime('%d')}"
 
 
 def _loadTemplate():
@@ -134,7 +100,6 @@ def _loadTemplate():
         wb.calculation.fullCalcOnLoad = True
     except Exception:
         pass
-    # Drop any leftover sample drawings so generated files never inherit ghost images.
     for ws in wb.worksheets:
         ws._images = []
         if hasattr(ws, "_drawing"):
@@ -143,7 +108,6 @@ def _loadTemplate():
 
 
 def _cleanCellText(value):
-    """Strip Excel-illegal control chars from plain strings."""
     if value is None or not isinstance(value, str):
         return value
     from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
@@ -178,7 +142,6 @@ def _merge(ws, ref: str):
 
 
 def _unmergeFromRow(ws, start_row: int):
-    """Remove merges that touch rows >= start_row. insert_rows leaves stale merges otherwise."""
     refs = [
         str(rng)
         for rng in list(ws.merged_cells.ranges)
@@ -212,11 +175,9 @@ def _copyRowStyle(ws, src_row: int, dest_row: int):
 
 
 def _ensureItemRows(ws, item_count: int) -> tuple[int, int]:
-    """Expand/shrink single prototype data row. Return (last_data_row, total_row)."""
     count = max(item_count, 1)
     extra = count - 1
     if extra > 0:
-        # Drop footer/data merges first so insert_rows cannot leave overlapping ghosts.
         _unmergeFromRow(ws, FIRST_DATA_ROW)
         ws.insert_rows(FIRST_DATA_ROW + 1, amount=extra)
         for offset in range(count):
@@ -225,14 +186,10 @@ def _ensureItemRows(ws, item_count: int) -> tuple[int, int]:
                 _copyRowStyle(ws, FIRST_DATA_ROW, dest)
                 ws.row_dimensions[dest].height = DEFAULT_ROW_HEIGHT
             _merge(ws, f"B{dest}:C{dest}")
-            for col, formula in (
-                (9, f"=H{dest}*G{dest}"),
-                (12, f"=K{dest}*G{dest}"),
-                (13, f"=H{dest}-K{dest}"),
-                (14, f"=M{dest}*G{dest}"),
-                (15, f'=IF(K{dest}=0,"",H{dest}/K{dest}-1)'),
-            ):
-                ws.cell(dest, col).value = formula
+            ws.cell(dest, 7).value = f"=F{dest}*E{dest}"
+            ws.cell(dest, 10).value = f"=I{dest}*E{dest}"
+            ws.cell(dest, 11).value = f"=(F{dest}-I{dest})*E{dest}"
+            ws.cell(dest, 12).value = f"=K{dest}/G{dest}"
     else:
         _merge(ws, f"B{FIRST_DATA_ROW}:C{FIRST_DATA_ROW}")
 
@@ -255,7 +212,6 @@ def _writeItemImages(ws, items, first_data_row: int) -> list[tuple[str, bool]]:
     written = 0
     for idx, item in enumerate(items):
         if written >= IMAGE_MAX_COUNT:
-            logger.warning("PI image limit %s reached, skipping remaining", IMAGE_MAX_COUNT)
             break
         file_field = _itemImageField(item)
         if not file_field:
@@ -269,14 +225,11 @@ def _writeItemImages(ws, items, first_data_row: int) -> list[tuple[str, bool]]:
         try:
             img = XLImage(path)
             w, h = float(img.width or 1), float(img.height or 1)
-            box_w, box_h = IMAGE_COL_WIDTH_PX, IMAGE_MAX_HEIGHT_PX
-            scale = min(box_w / w, box_h / h)
-            disp_w, disp_h = w * scale, h * scale
-            img.width = int(disp_w)
-            img.height = int(disp_h)
+            scale = min(IMAGE_COL_WIDTH_PX / w, IMAGE_MAX_HEIGHT_PX / h)
+            img.width = int(w * scale)
+            img.height = int(h * scale)
             row = first_data_row + idx
-            ws.add_image(img, f"E{row}")
-            # 明细行高固定为 DEFAULT_ROW_HEIGHT，贴图不压矮也不额外抬高
+            ws.add_image(img, f"D{row}")
             ws.row_dimensions[row].height = DEFAULT_ROW_HEIGHT
             written += 1
         except Exception:
@@ -293,111 +246,106 @@ def renderProformaWorkbook(proforma: ProformaInvoice) -> tuple[str, bytes]:
         ).all()
     )
     item_count = max(len(items), 1)
-
     last_data, total_row = _ensureItemRows(ws, item_count)
-    footer_shift = total_row - TOTAL_ROW_TEMPLATE
-    remark_row = TOTAL_ROW_TEMPLATE + REMARK_OFFSET + footer_shift
-    payment_row = TOTAL_ROW_TEMPLATE + PAYMENT_OFFSET + footer_shift
-    remark_label_row = TOTAL_ROW_TEMPLATE + REMARK_LABEL_OFFSET + footer_shift
-    sign_row = TOTAL_ROW_TEMPLATE + SIGN_OFFSET + footer_shift
+    shift = total_row - TOTAL_ROW_TEMPLATE
+    payment_row = PAYMENT_ROW_TEMPLATE + shift
+    remark_row = REMARK_ROW_TEMPLATE + shift
+    sign_row = SIGN_ROW_TEMPLATE + shift
 
-    # Header — only overwrite values; keep template fonts/borders
+    order = proforma.order if proforma.order_id else None
+
     _set(ws, "C8", proforma.pi_no or "")
     if proforma.issue_date:
         _set(ws, "C9", proforma.issue_date)
         ws["C9"].number_format = "[$-409]d/mmm/yyyy;@"
     else:
         _set(ws, "C9", None)
-    _set(ws, "C10", proforma.customer_name or "")
-    _set(ws, "C11", proforma.customer_contact or "")
-    _set(ws, "C12", formatTelFax(proforma.customer_phone, proforma.customer_fax))
-    _set(ws, "C13", proforma.customer_address or "")
 
-    logistics = (proforma.logistics_note or "").strip() or DEFAULT_LOGISTICS_NOTE
-    _set(ws, "F8", buildLogisticsRichText(logistics))
+    customer_name = proforma.customer_name or ""
+    if proforma.customer_contact:
+        customer_name = f"{customer_name} / (ATTN,TO) {proforma.customer_contact}".strip(" /")
+    _set(ws, "C10", customer_name)
+    _set(ws, "C11", formatTelFax(proforma.customer_phone, proforma.customer_fax))
+    _set(ws, "C12", proforma.customer_address or "")
+
+    _set(ws, "F8", order.order_no if order is not None else "")
+    _set(
+        ws,
+        "F9",
+        _formatShipOut(getattr(order, "delivery_date", None) if order is not None else None),
+    )
+    _set(ws, "F10", proforma.side_schedule_note or "")
+    _set(ws, "F11", proforma.side_owner_note or "")
+    _set(ws, "F12", proforma.side_payment_note or "")
+    _set(ws, "H9", proforma.side_shipping_note or "")
 
     offer = (proforma.offer_note or "").strip() or DEFAULT_OFFER_NOTE
-    _set(ws, "A14", offer)
+    _set(ws, "A14", offer if offer.startswith(" ") else f" {offer}")
 
-    # Items — write values onto prototype styles (do not reset fonts)
+    if proforma.exchange_rate is not None:
+        _set(ws, "H14", float(proforma.exchange_rate))
+
     for idx in range(item_count):
         row = FIRST_DATA_ROW + idx
         item = items[idx] if idx < len(items) else None
-        _set(ws, f"A{row}", idx + 1 if item else None)
         if item:
+            display_no = (item.source_line_no or "").strip() or str(idx + 1)
+            _set(ws, f"A{row}", display_no)
             _set(ws, f"B{row}", item.model_name or "")
-            _set(ws, f"D{row}", item.specification or "")
-            _set(ws, f"F{row}", item.end_customer or "")
-            _set(ws, f"G{row}", float(item.quantity or 0))
-            _set(ws, f"H{row}", float(item.unit_price or 0))
-            _set(ws, f"J{row}", item.remark or "")
-            _set(ws, f"K{row}", float(item.real_price or 0))
+            if item.picture_text:
+                _set(ws, f"D{row}", item.picture_text)
+            _set(ws, f"E{row}", float(item.quantity or 0))
+            _set(ws, f"F{row}", float(item.unit_price or 0))
+            _set(ws, f"H{row}", item.remark or "")
+            _set(ws, f"I{row}", float(item.real_price or 0))
         else:
-            for col in ("B", "D", "F", "G", "H", "J", "K"):
+            _set(ws, f"A{row}", None)
+            for col in ("B", "E", "F", "H", "I"):
                 _set(ws, f"{col}{row}", None)
-        # Keep number formats from prototype / sample
-        if not ws[f"G{row}"].number_format or ws[f"G{row}"].number_format == "General":
-            ws[f"G{row}"].number_format = QTY_FMT
-        if not ws[f"H{row}"].number_format or ws[f"H{row}"].number_format == "General":
-            ws[f"H{row}"].number_format = PRICE_FMT
-        ws[f"I{row}"].value = f"=H{row}*G{row}"
-        if not ws[f"I{row}"].number_format or ws[f"I{row}"].number_format == "General":
-            ws[f"I{row}"].number_format = TOTAL_FMT
-        if not ws[f"K{row}"].number_format or ws[f"K{row}"].number_format == "General":
-            ws[f"K{row}"].number_format = PRICE_FMT
-        ws[f"L{row}"].value = f"=K{row}*G{row}"
-        ws[f"L{row}"].number_format = MONEY2_FMT
-        ws[f"M{row}"].value = f"=H{row}-K{row}"
-        ws[f"M{row}"].number_format = MONEY2_FMT
-        ws[f"N{row}"].value = f"=M{row}*G{row}"
-        ws[f"N{row}"].number_format = MONEY2_FMT
-        ws[f"O{row}"].value = f'=IF(K{row}=0,"",H{row}/K{row}-1)'
-        ws[f"O{row}"].number_format = PCT_FMT
+        ws[f"G{row}"].value = f"=F{row}*E{row}"
+        ws[f"J{row}"].value = f"=I{row}*E{row}"
+        ws[f"K{row}"].value = f"=(F{row}-I{row})*E{row}"
+        ws[f"L{row}"].value = f"=K{row}/G{row}"
+        ws[f"E{row}"].number_format = QTY_FMT
+        ws[f"F{row}"].number_format = PRICE_FMT
+        ws[f"I{row}"].number_format = PRICE_FMT
         _merge(ws, f"B{row}:C{row}")
         ws.row_dimensions[row].height = DEFAULT_ROW_HEIGHT
 
-    # Totals (sample merge A{total}:F{total})
-    _set(ws, f"A{total_row}", "Total(￥)")
     end = last_data
+    _set(ws, f"A{total_row}", "Total(￥)")
+    _merge(ws, f"A{total_row}:C{total_row}")
+    _set(ws, f"E{total_row}", f"=SUM(E{FIRST_DATA_ROW}:E{end})")
     _set(ws, f"G{total_row}", f"=SUM(G{FIRST_DATA_ROW}:G{end})")
-    _set(ws, f"I{total_row}", f"=SUM(I{FIRST_DATA_ROW}:I{end})")
-    _set(ws, f"L{total_row}", f"=SUM(L{FIRST_DATA_ROW}:L{end})")
-    _set(ws, f"N{total_row}", f"=SUM(N{FIRST_DATA_ROW}:N{end})")
-    _set(ws, f"O{total_row}", f'=IF(I{total_row}=0,"",N{total_row}/I{total_row})')
-    ws[f"G{total_row}"].number_format = QTY_FMT
-    ws[f"I{total_row}"].number_format = TOTAL_SUM_FMT
-    ws[f"L{total_row}"].number_format = MONEY2_FMT
-    ws[f"N{total_row}"].number_format = MONEY2_FMT
-    ws[f"O{total_row}"].number_format = PCT_FMT
-    _merge(ws, f"A{total_row}:F{total_row}")
-    ws.row_dimensions[total_row].height = ws.row_dimensions[total_row].height or 35.5
+    _set(ws, f"H{total_row}", f"=G{total_row}*H14")
+    _set(ws, f"J{total_row}", f"=SUM(J{FIRST_DATA_ROW}:J{end})")
+    _set(ws, f"K{total_row}", f"=SUM(K{FIRST_DATA_ROW}:K{end})")
+    _set(ws, f"L{total_row}", f"=K{total_row}/G{total_row}")
 
-    # Remark band (sample red note area) — user remark content
-    remark = (proforma.remark or "").strip()
-    if remark:
-        _set(ws, f"A{remark_row}", remark)
-    _merge(ws, f"A{remark_row}:J{remark_row}")
+    order_amount_row = total_row + 1
+    freight_row = total_row + 2
+    margin_row = total_row + 3
+    profit_row = total_row + 4
+    if proforma.order_amount_krw is not None:
+        _set(ws, f"H{order_amount_row}", float(proforma.order_amount_krw))
+    _set(ws, f"G{freight_row}", proforma.freight_note or "")
+    if proforma.freight_amount is not None:
+        _set(ws, f"H{freight_row}", float(proforma.freight_amount))
+    _set(ws, f"H{margin_row}", f"=H{order_amount_row}/(H{total_row}+H{freight_row})-1")
+    _set(ws, f"H{profit_row}", f"=H{order_amount_row}-H{total_row}-H{freight_row}")
 
-    # Payment terms
     payment = (proforma.payment_terms or "").strip() or DEFAULT_PAYMENT_TERMS
     _set(ws, f"A{payment_row}", payment)
-    _set(ws, f"I{payment_row}", f"=I{total_row}/2")
-    ws[f"I{payment_row}"].number_format = MONEY2_FMT
-
-    # Keep "2. Remark：" label row from template (do not overwrite with free remark)
-    if not (ws[f"A{remark_label_row}"].value or "").strip():
-        _set(ws, f"A{remark_label_row}", "2. Remark：")
-
-    # Customer signature (left); company name stays on F{sign_row} from template
+    remark = (proforma.remark or "").strip()
+    _set(ws, f"A{remark_row}", f"2. Remark : {remark}".rstrip())
     _set(ws, f"A{sign_row}", proforma.customer_name or "")
 
-    # Print area: customer-visible A:J (K:O stay outside)
     last_print_row = max(sign_row + 5, total_row + 12)
     try:
         ws.print_area = None
     except Exception:
         pass
-    ws.print_area = f"A1:J{last_print_row}"
+    ws.print_area = f"A1:H{last_print_row}"
 
     temps = _writeItemImages(ws, items, FIRST_DATA_ROW)
     buf = BytesIO()
@@ -471,6 +419,7 @@ def generateAndAttachProformaDocument(proforma_id: int, user_id: int | None) -> 
                 order=proforma.order,
                 stage=Order.Stage.ORDER,
                 original_name=marked,
+                file_size=len(content) if content is not None else None,
                 is_image=False,
                 display_zone=StageAttachment.DisplayZone.PROFORMA,
                 conversion_status=StageAttachment.ConversionStatus.PENDING,

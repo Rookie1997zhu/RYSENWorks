@@ -14,6 +14,8 @@ from apps.common.response import fail, ok
 from apps.orders.access import getOrderForUser
 from apps.orders.models import Order, StageAttachment
 from apps.orders.serializers import StageAttachmentSerializer
+from apps.proformas.import_parser import MAX_IMPORT_BYTES, ProformaImportError
+from apps.proformas.import_service import applyProformaImport
 from apps.proformas.models import ProformaImage, ProformaInvoice
 from apps.proformas.serializers import ProformaInvoiceSerializer
 from apps.proformas.tasks import enqueue_proforma_document_generation
@@ -286,3 +288,56 @@ class ProformaDocumentDetailView(APIView):
             attachment.delete()
             scheduleStorageDeletesAfterCommit(storage_names)
         return ok({}, message="已删除", request=request)
+
+
+class ProformaImportDocumentView(APIView):
+    """Upload xlsx to create a new PI draft (does not overwrite existing)."""
+
+    permission_classes = [IsAuthenticated, RequirePermission]
+    permission_code = "pi.create"
+    parser_classes = [MultiPartParser, FormParser]
+
+    def post(self, request, order_id):
+        order = getOrderForUser(request.user, order_id)
+        uploaded = request.FILES.get("file")
+        if not uploaded:
+            return fail(
+                "VALIDATION_ERROR",
+                "请上传 Excel 文件",
+                errors={"file": ["必填"]},
+                request=request,
+                status=400,
+            )
+        name = (getattr(uploaded, "name", "") or "").lower()
+        if not name.endswith(".xlsx"):
+            return fail(
+                "PI_IMPORT_INVALID_TEMPLATE",
+                "仅支持 .xlsx 文件",
+                request=request,
+                status=400,
+            )
+        size = getattr(uploaded, "size", None)
+        if size is not None and size > MAX_IMPORT_BYTES:
+            return fail(
+                "PI_IMPORT_TOO_LARGE",
+                f"文件过大，上限 {MAX_IMPORT_BYTES // (1024 * 1024)}MB",
+                request=request,
+                status=400,
+            )
+        file_bytes = uploaded.read()
+        try:
+            result = applyProformaImport(
+                order=order, file_bytes=file_bytes, actor=request.user
+            )
+        except ProformaImportError as exc:
+            return fail(exc.code, exc.message, request=request, status=400)
+
+        proforma = result["proforma"]
+        data = ProformaInvoiceSerializer(proforma, context={"request": request}).data
+        data["warnings"] = result.get("warnings") or []
+        return ok(
+            data,
+            message="导入成功，已创建 PI 草稿并加入生成队列",
+            request=request,
+            status=201,
+        )

@@ -135,8 +135,11 @@
     >
       <el-form label-position="top" class="os-form" @submit.prevent>
         <div class="form-grid">
-          <el-form-item :label="t('ordersheet.customerDisplay')" class="span-2">
+          <el-form-item :label="t('ordersheet.customerDisplay')">
             <el-input v-model="form.customer_display" :disabled="!canWrite" />
+          </el-form-item>
+          <el-form-item :label="t('ordersheet.endCustomerDisplay')">
+            <el-input v-model="form.end_customer_display" :disabled="!canWrite" />
           </el-form-item>
           <el-form-item :label="t('ordersheet.orderDate')">
             <el-date-picker
@@ -156,7 +159,10 @@
               style="width: 100%"
             />
           </el-form-item>
-          <el-form-item :label="t('ordersheet.note')" class="span-2">
+          <el-form-item :label="t('ordersheet.exportMethod')">
+            <el-input v-model="form.export_method" :disabled="!canWrite" />
+          </el-form-item>
+          <el-form-item :label="t('ordersheet.note')">
             <el-input v-model="form.note" :disabled="!canWrite" />
           </el-form-item>
           <el-form-item :label="t('ordersheet.designIssue')" class="span-2">
@@ -289,8 +295,10 @@ const form = reactive(blankForm())
 function blankForm() {
   return {
     customer_display: '',
+    end_customer_display: '',
     order_date: '',
     export_date: '',
+    export_method: '',
     note: '',
     design_issue: '',
     status: 'draft',
@@ -306,6 +314,8 @@ function blankItem(extra = {}) {
     quantity: '',
     spare_quantity: '',
     note_link: '',
+    hs_code: '',
+    picture_text: '',
     image_id: null,
     image_url: '',
     ...extra,
@@ -344,7 +354,8 @@ const sheetColumns = computed(() => [
   { key: 'model_no', label: t('ordersheet.modelNo'), type: 'text', width: 140 },
   { key: 'quantity', label: t('ordersheet.quantity'), type: 'number', width: 100 },
   { key: 'spare_quantity', label: t('ordersheet.spareQuantity'), type: 'number', width: 100 },
-  { key: 'note_link', label: t('ordersheet.noteLink'), type: 'text', minWidth: 160 },
+  { key: 'note_link', label: t('ordersheet.noteLink'), type: 'text', minWidth: 140 },
+  { key: 'hs_code', label: t('ordersheet.hsCode'), type: 'text', width: 130 },
 ])
 
 function applySheet(data) {
@@ -352,8 +363,10 @@ function applySheet(data) {
   activeId.value = data?.id || null
   Object.assign(form, blankForm(), {
     customer_display: data?.customer_display || '',
+    end_customer_display: data?.end_customer_display || '',
     order_date: data?.order_date || '',
     export_date: data?.export_date || '',
+    export_method: data?.export_method || '',
     note: data?.note || '',
     design_issue: data?.design_issue || '',
     status: data?.status || 'draft',
@@ -365,6 +378,8 @@ function applySheet(data) {
         quantity: it.quantity == null ? '' : String(it.quantity),
         spare_quantity: it.spare_quantity == null ? '' : String(it.spare_quantity),
         note_link: it.note_link || '',
+        hs_code: it.hs_code || '',
+        picture_text: it.picture_text || '',
         image_id: it.image_id ?? null,
         image_url: it.image_url || '',
       }),
@@ -550,6 +565,7 @@ async function createBlank() {
   saving.value = true
   try {
     let customerDisplay = ''
+    let endCustomerDisplay = ''
     let orderDate = ''
     let exportDate = ''
     try {
@@ -565,17 +581,18 @@ async function createBlank() {
         (detail?.end_customer_detail?.name_en || '').trim() ||
         (detail?.end_customer_detail?.name_ko || '').trim() ||
         (detail?.end_customer_detail?.name || '').trim()
-      customerDisplay =
-        customerName && endName
-          ? `${customerName}(${endName})`
-          : customerName || endName
-      orderDate = detail?.start_date || ''
+      // Ordersheet 表头：客户与最终客户分列，不再拼成「客户(最终客户)」
+      customerDisplay = customerName
+      endCustomerDisplay = endName
+      // DATE 取订单创建日期（非开始日期）
+      orderDate = detail?.created_at ? String(detail.created_at).slice(0, 10) : ''
       exportDate = detail?.delivery_date || ''
     } catch {
       /* defaults left empty; backend fills */
     }
     const payload = {
       customer_display: customerDisplay,
+      end_customer_display: endCustomerDisplay,
       order_date: orderDate || null,
       export_date: exportDate || null,
       status: 'draft',
@@ -596,8 +613,10 @@ async function createBlank() {
 function buildPayload(status) {
   return {
     customer_display: form.customer_display || '',
+    end_customer_display: form.end_customer_display || '',
     order_date: form.order_date || null,
     export_date: form.export_date || null,
+    export_method: form.export_method || '',
     note: form.note || '',
     design_issue: form.design_issue || '',
     status: status || form.status || 'draft',
@@ -612,6 +631,8 @@ function buildPayload(status) {
           ? '0'
           : String(row.spare_quantity),
       note_link: row.note_link || '',
+      hs_code: row.hs_code || '',
+      picture_text: row.picture_text || '',
       image_id: row.image_id ?? null,
     })),
   }

@@ -213,6 +213,9 @@
           <el-button size="small" @click="pickerVisible = true">{{ t('bom.pickStock') }}</el-button>
           <el-button size="small" @click="addItemRow">{{ t('bom.addItem') }}</el-button>
           <el-button size="small" @click="addGroupRow">{{ t('bom.addGroup') }}</el-button>
+          <el-button size="small" @click="addProductRow">{{ t('bom.addProduct') }}</el-button>
+          <el-button size="small" :loading="workbookImporting" @click="triggerWorkbookImport">{{ t('bom.importWorkbook') }}</el-button>
+          <input ref="workbookImportInputRef" class="bom-workbook-import-input" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" @change="onWorkbookImportFile" />
         </div>
         <p v-if="canWrite" class="sheet-hint sheet-hint-full">{{ t('sheet.hint') }}</p>
       </template>
@@ -265,6 +268,7 @@ import {
   bomDocumentImportApi,
   bomDocumentListApi,
   bomGenerateDocumentApi,
+  bomImportWorkbookApi,
   bomListApi,
   bomUpdateApi,
   bomUploadImageApi,
@@ -292,6 +296,8 @@ const loading = ref(false)
 const saving = ref(false)
 const deleting = ref(false)
 const generating = ref(false)
+const workbookImporting = ref(false)
+const workbookImportInputRef = ref(null)
 const pollingBomIds = new Set()
 const importing = ref(false)
 let importInFlight = 0
@@ -363,6 +369,11 @@ function blankItem(overrides = {}) {
     image_id: null,
     image_url: '',
     part_name: '',
+    group_label: '',
+    level: 0,
+    type1: '',
+    type_note: '',
+    official_vendor: '',
     description: '',
     material_note: '',
     ref_no: '',
@@ -770,14 +781,22 @@ function buildPayload(status) {
       line_no: idx + 1,
       row_type: row.row_type || 'item',
       seq_no: row.seq_no || '',
+      group_label: row.group_label || '',
+      level: Number(row.level) || 0,
       stock_item: row.stock_item || null,
       image_id: row.image_id || null,
       part_name: row.part_name || '',
       description: row.description || '',
       material_note: row.material_note || '',
       ref_no: row.ref_no || '',
+      type1: row.type1 || '',
+      type_note: row.type_note || '',
+      official_vendor: row.official_vendor || '',
       quantity: row.row_type === 'group' ? 0 : toNum(row.quantity) ?? 0,
-      unit_price: row.row_type === 'group' ? 0 : toNum(row.unit_price) ?? 0,
+      unit_price:
+        row.row_type === 'group' || row.row_type === 'product'
+          ? 0
+          : toNum(row.unit_price) ?? 0,
       content_note: row.content_note || '',
       vendor_name: row.vendor_name || '',
       vendor_contact: row.vendor_contact || '',
@@ -822,8 +841,39 @@ function addGroupRow() {
   addSheetRows([blankItem({ row_type: 'group', part_name: t('bom.groupRow') })])
 }
 
+function addProductRow() {
+  addSheetRows([blankItem({ row_type: 'product', part_name: t('bom.productRow'), quantity: '' })])
+}
+
+function triggerWorkbookImport() {
+  workbookImportInputRef.value?.click()
+}
+
+async function onWorkbookImportFile(event) {
+  const file = event?.target?.files?.[0]
+  if (workbookImportInputRef.value) workbookImportInputRef.value.value = ''
+  if (!file) return
+  if (!(file.name || '').toLowerCase().endsWith('.xlsx')) {
+    ElMessage.error(t('bom.importInvalidType'))
+    return
+  }
+  workbookImporting.value = true
+  try {
+    const res = await bomImportWorkbookApi(props.orderId, file)
+    ElMessage.success(t('bom.importWorkbookSuccess'))
+    applyBom(res.data)
+    await loadList()
+    emit('changed')
+    if (!dialogVisible.value) dialogVisible.value = true
+  } catch (e) {
+    ElMessage.error(e?.message || t('bom.importFailed'))
+  } finally {
+    workbookImporting.value = false
+  }
+}
+
 function isGroupRow(row) {
-  return row?.row_type === 'group'
+  return row?.row_type === 'group' || row?.row_type === 'product'
 }
 
 const sheetColumns = computed(() => [
@@ -833,9 +883,12 @@ const sheetColumns = computed(() => [
   { key: 'description', label: t('bom.description'), type: 'text', minWidth: 180, multiline: true },
   { key: 'material_note', label: t('bom.materialNote'), type: 'text', minWidth: 132 },
   { key: 'ref_no', label: t('bom.refNo'), type: 'text', width: 108 },
+  { key: 'level', label: t('bom.level'), type: 'number', width: 72 },
+  { key: 'type1', label: t('bom.type1'), type: 'text', width: 100 },
+  { key: 'official_vendor', label: t('bom.officialVendor'), type: 'text', width: 120 },
   { key: 'quantity', label: t('bom.quantity'), type: 'number', width: 96 },
   { key: 'unit_price', label: t('bom.unitPrice'), type: 'number', width: 108 },
-  { key: 'amount', label: t('bom.amount'), type: 'computed', width: 108, display: (row) => (row.row_type === 'group' ? '' : row.amount || '') },
+  { key: 'amount', label: t('bom.amount'), type: 'computed', width: 108, display: (row) => (row.row_type === 'group' || row.row_type === 'product' ? '' : row.amount || '') },
   { key: 'content_note', label: t('bom.contentNote'), type: 'text', width: 108 },
   { key: 'vendor_name', label: t('bom.vendorName'), type: 'text', minWidth: 132 },
   { key: 'vendor_contact', label: t('bom.vendorContact'), type: 'text', width: 120 },
@@ -956,6 +1009,7 @@ watch(
     activeDocumentId.value = null
     documents.value = []
     loadList()
+    loadDocuments()
   },
   { immediate: true },
 )
@@ -1156,4 +1210,5 @@ onBeforeUnmount(() => {
     grid-template-columns: 1fr 1fr;
   }
 }
+.bom-workbook-import-input { display: none; }
 </style>

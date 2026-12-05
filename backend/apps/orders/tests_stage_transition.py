@@ -108,6 +108,21 @@ class StageTransitionWriteTests(TestCase):
             ],
         )
 
+    def test_complete_production_from_production_to_shipping(self):
+        order = self._createOrder(order_no="TR-PROD-1", current_stage=Order.Stage.PRODUCTION)
+        ok_res = self.client.post(f"/api/orders/{order.id}/complete-production/")
+        self.assertEqual(ok_res.status_code, 200, ok_res.data)
+        order.refresh_from_db()
+        self.assertEqual(order.current_stage, Order.Stage.SHIPPING)
+        last = OrderStageTransition.objects.filter(order=order).order_by("-id").first()
+        self.assertEqual(last.kind, OrderStageTransition.Kind.ADVANCE)
+        self.assertEqual(last.from_stage, Order.Stage.PRODUCTION)
+        self.assertEqual(last.to_stage, Order.Stage.SHIPPING)
+
+        rejected = self.client.post(f"/api/orders/{order.id}/complete-production/")
+        self.assertEqual(rejected.status_code, 400, rejected.data)
+        self.assertEqual(rejected.data["code"], "ORDER_COMPLETE_PRODUCTION_ONLY_FROM_PRODUCTION")
+
     def test_upload_advances_current_stage(self):
         order = self._createOrder(order_no="TR-UP-1", current_stage=Order.Stage.ORDER)
         res = self._upload(order.id, "purchase", "p.png")

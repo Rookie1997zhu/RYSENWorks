@@ -7,6 +7,7 @@ from apps.proformas.views import (
     ProformaDocumentListView,
     ProformaGenerateDocumentView,
     ProformaImageUploadView,
+    ProformaImportDocumentView,
 )
 
 urlpatterns = [
@@ -14,6 +15,11 @@ urlpatterns = [
         "orders/<int:order_id>/proforma-invoices/",
         OrderProformaListCreateView.as_view(),
         name="order-proforma-invoices",
+    ),
+    path(
+        "orders/<int:order_id>/proformas/import-document/",
+        ProformaImportDocumentView.as_view(),
+        name="proforma-import-document",
     ),
     path(
         "orders/<int:order_id>/proforma-documents/",

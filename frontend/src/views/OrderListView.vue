@@ -29,56 +29,75 @@
       </button>
     </div>
 
+    <div class="tabs-row">
+      <el-tabs v-model="query.tab" class="order-tabs">
+        <el-tab-pane :label="t('order.tabActive')" name="active" />
+        <el-tab-pane :label="t('order.tabMaterialReady')" name="ready" />
+        <el-tab-pane :label="t('order.tabProductionComplete')" name="production_complete" />
+        <el-tab-pane :label="t('order.tabDone')" name="done" />
+        <el-tab-pane
+          v-if="canSeeSampleOrders"
+          :label="t('order.tabSampleActive')"
+          name="sample_active"
+        />
+        <el-tab-pane
+          v-if="canSeeSampleOrders"
+          :label="t('order.tabSampleDone')"
+          name="sample_done"
+        />
+      </el-tabs>
+    </div>
+
     <div ref="splitRef" class="split" :class="{ open: !!selectedOrderId, resizing: isResizing }" :style="splitStyle">
       <div class="list-pane panel" :style="listPaneStyle">
-        <div class="tabs-row">
-          <el-tabs v-model="query.tab" class="order-tabs">
-            <el-tab-pane :label="t('order.tabActive')" name="active" />
-            <el-tab-pane :label="t('order.tabDone')" name="done" />
-          </el-tabs>
-          <div class="tabs-tools">
-            <el-select
-              v-model="listSortField"
-              class="sort-select"
-              :placeholder="t('order.sortBy')"
-              @change="onToolbarSortChange"
-            >
-              <el-option :label="t('order.sortOrderNo')" value="order_no" />
-              <el-option :label="t('order.sortDeliveryDate')" value="delivery_date" />
-            </el-select>
-            <el-select
-              v-model="listSortDir"
-              class="sort-dir-select"
-              @change="onToolbarSortDirChange"
-            >
-              <el-option :label="t('order.sortAsc')" value="ascending" />
-              <el-option :label="t('order.sortDesc')" value="descending" />
-            </el-select>
-            <SearchCapsule
-              v-model="listSearch"
-              :placeholder="t('common.search')"
-              :button-label="t('common.search')"
-              @search="onOrderSearch"
-            />
-            <el-button-group class="view-toggle">
-              <el-tooltip :content="t('order.viewList')" placement="top">
-                <el-button
-                  :type="listViewMode === 'table' ? 'primary' : 'default'"
-                  @click="setListViewMode('table')"
-                >
-                  <el-icon><List /></el-icon>
-                </el-button>
-              </el-tooltip>
-              <el-tooltip :content="t('order.viewCover')" placement="top">
-                <el-button
-                  :type="listViewMode === 'cover' ? 'primary' : 'default'"
-                  @click="setListViewMode('cover')"
-                >
-                  <el-icon><Grid /></el-icon>
-                </el-button>
-              </el-tooltip>
-            </el-button-group>
-          </div>
+        <div class="list-toolbar">
+          <el-switch
+            v-model="groupByCustomer"
+            class="group-by-customer-switch"
+            :active-text="t('order.groupByCustomer')"
+            @change="onGroupByCustomerChange"
+          />
+          <el-select
+            v-model="listSortField"
+            class="sort-select"
+            :placeholder="t('order.sortBy')"
+            @change="onToolbarSortChange"
+          >
+            <el-option :label="t('order.sortOrderNo')" value="order_no" />
+            <el-option :label="t('order.sortDeliveryDate')" value="delivery_date" />
+          </el-select>
+          <el-select
+            v-model="listSortDir"
+            class="sort-dir-select"
+            @change="onToolbarSortDirChange"
+          >
+            <el-option :label="t('order.sortAsc')" value="ascending" />
+            <el-option :label="t('order.sortDesc')" value="descending" />
+          </el-select>
+          <SearchCapsule
+            v-model="listSearch"
+            :placeholder="t('common.search')"
+            :button-label="t('common.search')"
+            @search="onOrderSearch"
+          />
+          <el-button-group class="view-toggle">
+            <el-tooltip :content="t('order.viewList')" placement="top">
+              <el-button
+                :type="listViewMode === 'table' ? 'primary' : 'default'"
+                @click="setListViewMode('table')"
+              >
+                <el-icon><List /></el-icon>
+              </el-button>
+            </el-tooltip>
+            <el-tooltip :content="t('order.viewCover')" placement="top">
+              <el-button
+                :type="listViewMode === 'cover' ? 'primary' : 'default'"
+                @click="setListViewMode('cover')"
+              >
+                <el-icon><Grid /></el-icon>
+              </el-button>
+            </el-tooltip>
+          </el-button-group>
         </div>
         <div class="table-scroll" v-loading="loading">
           <el-table
@@ -224,9 +243,6 @@
             </article>
           </div>
         </div>
-        <div ref="listSentinel" class="list-sentinel">
-          <span v-if="loadingMore" class="muted">{{ t('common.loading') }}</span>
-        </div>
       </div>
 
       <div
@@ -281,6 +297,12 @@
             size="inline"
             :text="t('order.customerEmptyHint')"
           />
+        </el-form-item>
+        <el-form-item v-if="canSeeSampleOrders && !editingId" :label="t('order.orderType')" prop="order_type">
+          <el-select v-model="form.order_type" style="width: 100%">
+            <el-option :label="t('order.typeProduction')" value="production" />
+            <el-option :label="t('order.typeSample')" value="sample" />
+          </el-select>
         </el-form-item>
         <el-form-item :label="t('order.endCustomer')">
           <el-select
@@ -349,8 +371,8 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">{{ t('common.cancel') }}</el-button>
-        <el-button type="primary" :loading="saving" @click="submitForm">{{ t('common.confirm') }}</el-button>
+        <el-button @click="dialogVisible = false" :disabled="saving">{{ t('common.cancel') }}</el-button>
+        <el-button type="primary" :loading="saving" :disabled="saving" @click="submitForm">{{ t('common.confirm') }}</el-button>
       </template>
     </el-dialog>
   </div>
@@ -387,6 +409,7 @@ import {
 const SPLIT_RATIO_KEY = 'erp.orderSplitRatio'
 const VIEW_MODE_KEY = 'erp.orderListViewMode'
 const SORT_KEY = 'erp.orderListSort'
+const GROUP_BY_CUSTOMER_KEY = 'erp.orderListGroupByCustomer'
 const ATTENTION_BANNER_DISMISS_KEY = 'erp.attention.banner.dismissed'
 const TOOLBAR_SORT_FIELDS = new Set(['order_no', 'delivery_date'])
 const ORDER_SORT_FIELDS = new Set([
@@ -411,8 +434,36 @@ function loadViewMode() {
   return 'table'
 }
 
+function loadGroupByCustomer() {
+  try {
+    const raw = localStorage.getItem(GROUP_BY_CUSTOMER_KEY)
+    if (raw === '0' || raw === 'false') return false
+    if (raw === '1' || raw === 'true') return true
+  } catch {
+    /* ignore */
+  }
+  return true
+}
+
+function persistGroupByCustomer(enabled) {
+  try {
+    localStorage.setItem(GROUP_BY_CUSTOMER_KEY, enabled ? '1' : '0')
+  } catch {
+    /* ignore */
+  }
+}
+
 function defaultOrderForField(field) {
   return field === 'delivery_date' ? 'descending' : 'ascending'
+}
+
+function stripCustomerOrdering(sortValue) {
+  const parts = String(sortValue || '')
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .filter((part) => part.replace(/^-/, '') !== 'customer')
+  return parts.join(',')
 }
 
 /** Migrate legacy JSON sort preference into ordering string once. */
@@ -445,29 +496,29 @@ migrateLegacySortStorage()
 
 const { t } = useI18n()
 const auth = useAuthStore()
+const canSeeSampleOrders = computed(() => auth.isAdmin || auth.isPurchase)
 const route = useRoute()
 const router = useRouter()
 const { state: query, patchReserved } = useListQuerySync({
   keys: {
     q: { type: 'string', default: '' },
-    tab: { type: 'enum', values: ['active', 'done'], default: 'active' },
+    tab: {
+      type: 'enum',
+      values: ['active', 'ready', 'production_complete', 'done', 'sample_active', 'sample_done'],
+      default: 'active',
+    },
     sort: { type: 'string', default: '', storageKey: SORT_KEY },
   },
   reservedKeys: ['order', 'stage', 'focusStage'],
 })
-const PAGE_SIZE = 20
+const FETCH_PAGE_SIZE = 100
 const orders = ref([])
 const arrivalStatusMap = ref({})
 const customers = ref([])
 const listSearch = ref(query.q || '')
 const listViewMode = ref(loadViewMode())
+const groupByCustomer = ref(loadGroupByCustomer())
 const orderTableRef = ref(null)
-const listSentinel = ref(null)
-const listPage = ref(1)
-const pagination = reactive({
-  count: 0,
-})
-let listObserver = null
 let listRequestId = 0
 function secondaryOrderingFromSort(sortValue) {
   const raw = String(sortValue || '')
@@ -476,10 +527,12 @@ function secondaryOrderingFromSort(sortValue) {
   return fromOrderingParam(secondary)
 }
 
-function buildCustomerGroupedOrdering(field, order) {
+function buildListOrdering(field, order, grouped = groupByCustomer.value) {
   const secondary = toOrderingParam(field, order, ORDER_SORT_FIELDS)
-  if (!secondary) return 'customer,-delivery_date'
-  return `customer,${secondary}`
+  if (!secondary) {
+    return grouped ? 'customer,-delivery_date' : '-delivery_date'
+  }
+  return grouped ? `customer,${secondary}` : secondary
 }
 
 const listSortField = computed({
@@ -490,7 +543,7 @@ const listSortField = computed({
   set(field) {
     const nextField = TOOLBAR_SORT_FIELDS.has(field) ? field : 'delivery_date'
     const { order } = secondaryOrderingFromSort(query.sort)
-    query.sort = buildCustomerGroupedOrdering(
+    query.sort = buildListOrdering(
       nextField,
       order === 'ascending' || order === 'descending' ? order : defaultOrderForField(nextField),
     )
@@ -505,11 +558,10 @@ const listSortDir = computed({
   },
   set(order) {
     const dir = order === 'ascending' ? 'ascending' : 'descending'
-    query.sort = buildCustomerGroupedOrdering(listSortField.value, dir)
+    query.sort = buildListOrdering(listSortField.value, dir)
   },
 })
 const loading = ref(false)
-const loadingMore = ref(false)
 const saving = ref(false)
 const dialogVisible = ref(false)
 const editingId = ref(null)
@@ -535,6 +587,7 @@ const form = reactive({
   customer: null,
   end_customer: null,
   requirement: '',
+  order_type: 'production',
   order_no: '',
   name: '',
   delivery_date: '',
@@ -675,7 +728,7 @@ function onOrderingCustomerChange() {
 function syncTableSortIndicator() {
   if (listViewMode.value !== 'table') return
   nextTick(() => {
-    const { prop, order } = fromOrderingParam(query.sort)
+    const { prop, order } = secondaryOrderingFromSort(query.sort)
     if (!prop || !order || !ORDER_SORT_FIELDS.has(prop)) {
       orderTableRef.value?.clearSort()
       return
@@ -692,13 +745,24 @@ function onToolbarSortDirChange(order) {
   listSortDir.value = order || 'descending'
 }
 
+function onGroupByCustomerChange(enabled) {
+  const next = Boolean(enabled)
+  groupByCustomer.value = next
+  persistGroupByCustomer(next)
+  const { prop, order } = secondaryOrderingFromSort(query.sort)
+  const field = TOOLBAR_SORT_FIELDS.has(prop) ? prop : 'delivery_date'
+  const dir = order === 'ascending' || order === 'descending' ? order : defaultOrderForField(field)
+  query.sort = buildListOrdering(field, dir, next)
+}
+
 function onSortChange({ prop, order }) {
   if (!order || !ORDER_SORT_FIELDS.has(prop)) return
   if (TOOLBAR_SORT_FIELDS.has(prop)) {
-    query.sort = buildCustomerGroupedOrdering(prop, order)
+    query.sort = buildListOrdering(prop, order)
     return
   }
-  query.sort = toOrderingParam(prop, order, ORDER_SORT_FIELDS)
+  const secondary = toOrderingParam(prop, order, ORDER_SORT_FIELDS)
+  query.sort = groupByCustomer.value && secondary ? `customer,${secondary}` : secondary
 }
 
 function onOrderSearch(searchQuery) {
@@ -765,7 +829,6 @@ onBeforeUnmount(() => {
   window.removeEventListener('mousemove', onResizeMove)
   window.removeEventListener('mouseup', onResizeEnd)
   window.removeEventListener('resize', updateSplitHeight)
-  if (listObserver) listObserver.disconnect()
 })
 
 watch(selectedOrderId, async () => {
@@ -774,7 +837,6 @@ watch(selectedOrderId, async () => {
 })
 
 let listQueryReady = false
-const hasMoreOrders = computed(() => orders.value.length < pagination.count)
 
 watch(
   () => [query.q, query.tab, query.sort],
@@ -786,25 +848,6 @@ watch(
   },
 )
 
-function maybeLoadMore() {
-  const el = listSentinel.value
-  if (!el || loading.value || loadingMore.value || !hasMoreOrders.value) return
-  const rect = el.getBoundingClientRect()
-  if (rect.top <= window.innerHeight + 120) load({ append: true })
-}
-
-function setupListObserver() {
-  if (listObserver) listObserver.disconnect()
-  if (!listSentinel.value) return
-  listObserver = new IntersectionObserver(
-    (entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) load({ append: true })
-    },
-    { root: null, rootMargin: '120px' },
-  )
-  listObserver.observe(listSentinel.value)
-}
-
 function arrivalBadge(row) {
   const item = arrivalStatusMap.value[row.order_no]
   if (!item) return null
@@ -813,70 +856,68 @@ function arrivalBadge(row) {
   return { kind: 'short', count: missing }
 }
 
-async function loadArrivalStatus(items, reset) {
+async function loadArrivalStatus(items) {
   if (auth.isCustomer) {
     arrivalStatusMap.value = {}
     return
   }
   const nos = [...new Set(items.map((row) => row.order_no).filter(Boolean))]
-  if (reset) arrivalStatusMap.value = {}
+  arrivalStatusMap.value = {}
   if (!nos.length) return
   try {
     const res = await arrivalOrderStatusApi(nos.join(','))
-    const next = res.data?.items || {}
-    arrivalStatusMap.value = reset ? next : { ...arrivalStatusMap.value, ...next }
+    arrivalStatusMap.value = res.data?.items || {}
   } catch {
     /* 来料状态查询失败时不打断订单列表 */
   }
 }
 
-async function load({ append = false } = {}) {
-  if (append && (loading.value || loadingMore.value || !hasMoreOrders.value)) return
+async function load() {
+  if (loading.value) return
   const requestId = ++listRequestId
-  const page = append ? listPage.value + 1 : 1
-  if (append) loadingMore.value = true
-  else loading.value = true
+  loading.value = true
   try {
-    const params = {
-      page,
-      page_size: PAGE_SIZE,
+    const baseParams = {
+      page_size: FETCH_PAGE_SIZE,
       stage: query.tab,
     }
     const q = (query.q || '').trim()
-    if (q) params.search = q
-    params.ordering = query.sort
-      ? (String(query.sort).includes('customer') ? query.sort : buildCustomerGroupedOrdering(
-          secondaryOrderingFromSort(query.sort).prop || 'delivery_date',
-          secondaryOrderingFromSort(query.sort).order || defaultOrderForField('delivery_date'),
-        ))
-      : 'customer,-delivery_date'
-    const res = await orderListApi(params)
-    if (requestId !== listRequestId) return
-    const payload = res.data || {}
-    const items = Array.isArray(payload.items) ? payload.items : (Array.isArray(payload) ? payload : [])
-    if (append) {
-      orders.value = orders.value.concat(items)
-      listPage.value = page
+    if (q) baseParams.search = q
+    if (query.sort) {
+      const secondary = stripCustomerOrdering(query.sort)
+      const { prop, order } = secondaryOrderingFromSort(secondary || query.sort)
+      const field = ORDER_SORT_FIELDS.has(prop) ? prop : 'delivery_date'
+      const dir = order === 'ascending' || order === 'descending' ? order : defaultOrderForField(field)
+      baseParams.ordering = buildListOrdering(field, dir)
     } else {
-      orders.value = items
-      listPage.value = 1
+      baseParams.ordering = buildListOrdering('delivery_date', defaultOrderForField('delivery_date'))
     }
-    await loadArrivalStatus(items, !append)
-    if (requestId !== listRequestId) return
-    if (append && !items.length) {
-      pagination.count = orders.value.length
-    } else {
+
+    const allItems = []
+    let page = 1
+    let total = Infinity
+    while (allItems.length < total) {
+      const res = await orderListApi({ ...baseParams, page })
+      if (requestId !== listRequestId) return
+      const payload = res.data || {}
+      const items = Array.isArray(payload.items)
+        ? payload.items
+        : (Array.isArray(payload) ? payload : [])
+      allItems.push(...items)
       const meta = payload.pagination || {}
-      pagination.count = Number(meta.count ?? orders.value.length)
+      total = Number(meta.count ?? allItems.length)
+      if (!items.length || items.length < FETCH_PAGE_SIZE) break
+      page += 1
     }
+
+    orders.value = allItems
+    await loadArrivalStatus(allItems)
   } catch (e) {
     if (requestId !== listRequestId) return
     ElMessage.error(e?.message || t('common.error'))
   } finally {
     if (requestId === listRequestId) {
       loading.value = false
-      loadingMore.value = false
-      nextTick(() => maybeLoadMore())
     }
   }
 }
@@ -892,6 +933,7 @@ function resetForm() {
   form.customer = null
   form.end_customer = null
   form.requirement = ''
+  form.order_type = 'production'
   form.order_no = ''
   form.name = ''
   form.delivery_date = ''
@@ -920,6 +962,7 @@ async function openDuplicate(row) {
   form.customer = row.customer
   form.end_customer = row.end_customer || null
   form.requirement = row.requirement || ''
+  form.order_type = row.order_type === 'sample' ? 'sample' : 'production'
   form.order_no = ''
   form.name = row.name || ''
   form.delivery_date = row.delivery_date || ''
@@ -941,6 +984,7 @@ async function openEdit(row) {
   form.customer = row.customer
   form.end_customer = row.end_customer || null
   form.requirement = row.requirement || ''
+  form.order_type = row.order_type === 'sample' ? 'sample' : 'production'
   form.order_no = row.order_no
   form.name = row.name || ''
   form.delivery_date = row.delivery_date
@@ -955,6 +999,7 @@ async function openEdit(row) {
 }
 
 function isCustomerGroupStart(row, rowIndex) {
+  if (!groupByCustomer.value) return false
   if (rowIndex <= 0) return true
   return orders.value[rowIndex - 1]?.customer !== row.customer
 }
@@ -1032,6 +1077,7 @@ function onDetailLoaded() {
 }
 
 async function submitForm() {
+  if (saving.value) return
   const isEdit = Boolean(editingId.value)
   const isDuplicate = Boolean(duplicateSourceId.value)
   try {
@@ -1060,6 +1106,7 @@ async function submitForm() {
         delivery_date: form.delivery_date,
         end_customer: form.end_customer || null,
         requirement: (form.requirement || '').trim(),
+        ...(canSeeSampleOrders.value ? { order_type: form.order_type || 'production' } : {}),
       }
   saving.value = true
   try {
@@ -1074,10 +1121,15 @@ async function submitForm() {
     } else if (isDuplicate) {
       const sourceId = duplicateSourceId.value
       const res = await orderDuplicateApi(sourceId, payload)
+      const created = res?.data
+      if (!created?.id) {
+        ElMessage.error(t('common.error'))
+        return
+      }
       dialogVisible.value = false
       ElMessage.success(t('order.duplicateSuccess'))
       await load()
-      await selectOrder(res.data)
+      await selectOrder(created)
     } else {
       const res = await orderCreateApi(payload)
       dialogVisible.value = false
@@ -1124,7 +1176,6 @@ onMounted(async () => {
   listQueryReady = true
   applyQuerySelection()
   await nextTick()
-  setupListObserver()
   syncTableSortIndicator()
   updateSplitHeight()
   if (selectedOrderId.value) {
@@ -1198,12 +1249,6 @@ onMounted(async () => {
   width: 150px;
   flex-shrink: 0;
 }
-.list-sentinel {
-  min-height: 24px;
-  margin-top: 8px;
-  text-align: center;
-  font-size: 13px;
-}
 .split {
   display: flex;
   gap: 0;
@@ -1220,13 +1265,21 @@ onMounted(async () => {
 .list-pane {
   flex: 1;
   min-width: 0;
-  overflow: auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: visible;
 }
 .split.open .list-pane {
   flex: 0 0 40%;
   max-width: 40%;
-  min-height: 0;
   height: 100%;
+  overflow: hidden;
+}
+.split.open .list-pane .table-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: auto;
   overflow-y: auto;
 }
 .split-resizer {
@@ -1306,38 +1359,53 @@ onMounted(async () => {
   font-size: 12px;
   font-weight: 600;
 }
-.order-tabs {
-  flex: 1;
-  min-width: 0;
-}
 .tabs-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  width: 100%;
   margin-bottom: 8px;
-  flex-wrap: wrap;
+  min-width: 0;
 }
-.tabs-tools {
+.order-tabs {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+.order-tabs :deep(.el-tabs__header) {
+  margin-bottom: 0;
+}
+.order-tabs :deep(.el-tabs__nav-wrap) {
+  overflow-x: auto;
+}
+.order-tabs :deep(.el-tabs__nav-wrap.is-scrollable) {
+  padding: 0;
+}
+.order-tabs :deep(.el-tabs__nav-prev),
+.order-tabs :deep(.el-tabs__nav-next) {
+  display: none;
+}
+.list-toolbar {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-left: auto;
+  margin-bottom: 8px;
   flex-wrap: wrap;
 }
 .view-toggle :deep(.el-button) {
   padding: 8px 10px;
 }
-.tabs-tools :deep(.search-capsule) {
+.list-toolbar :deep(.search-capsule) {
   flex-shrink: 0;
 }
 .cover-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 14px;
   padding: 4px 2px 12px;
 }
 .split.open .cover-grid {
-  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .cover-card {
   display: flex;
@@ -1429,14 +1497,18 @@ onMounted(async () => {
   font-size: 12px;
   line-height: 1.4;
 }
-.order-tabs {
-  margin-bottom: 8px;
-}
-.order-tabs :deep(.el-tabs__header) {
-  margin-bottom: 0;
-}
 .sort-dir-select {
   width: 100px;
+}
+.group-by-customer-switch {
+  flex-shrink: 0;
+}
+.group-by-customer-switch :deep(.el-switch__label) {
+  color: var(--erp-muted, #64748b);
+  font-size: 13px;
+}
+.group-by-customer-switch :deep(.el-switch__label.is-active) {
+  color: var(--erp-text, #0f172a);
 }
 :deep(.customer-group-start td) {
   border-top: 3px solid #334155 !important;
@@ -1512,6 +1584,10 @@ onMounted(async () => {
   .detail-pane {
     width: 100%;
     max-height: none;
+  }
+  .cover-grid,
+  .split.open .cover-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 

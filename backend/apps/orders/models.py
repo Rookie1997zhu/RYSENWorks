@@ -12,6 +12,10 @@ class Order(models.Model):
         SHIPPING = "shipping", "出货"
         DONE = "done", "完成"
 
+    class OrderType(models.TextChoices):
+        PRODUCTION = "production", "生产单"
+        SAMPLE = "sample", "样品单"
+
     STAGE_FLOW = [
         Stage.ORDER,
         Stage.PURCHASE,
@@ -46,6 +50,11 @@ class Order(models.Model):
     remark = models.TextField(blank=True, default="")
     image_html = models.TextField(blank=True, default="")
     current_stage = models.CharField(max_length=20, choices=Stage.choices, default=Stage.ORDER)
+    order_type = models.CharField(
+        max_length=20,
+        choices=OrderType.choices,
+        default=OrderType.PRODUCTION,
+    )
     # 曾逾期粘性标记：一旦交期逾期过则保留，供列表红框（含生产完成后）
     had_delivery_overdue = models.BooleanField(default=False)
     created_by = models.ForeignKey(
@@ -59,6 +68,7 @@ class Order(models.Model):
         indexes = [
             models.Index(fields=["-created_at"], name="orders_order_created_desc"),
             models.Index(fields=["delivery_date"], name="orders_order_delivery_date"),
+            models.Index(fields=["order_type", "current_stage"], name="orders_order_type_stage"),
         ]
         constraints = [
             models.UniqueConstraint(
@@ -188,6 +198,7 @@ class StageAttachment(models.Model):
     file = models.FileField(upload_to="stage_files/%Y/%m/")
     preview_pdf = models.FileField(upload_to="stage_previews/%Y/%m/", blank=True, null=True)
     original_name = models.CharField(max_length=255)
+    file_size = models.BigIntegerField(null=True, blank=True)
     is_image = models.BooleanField(default=False)
     display_zone = models.CharField(
         max_length=20, choices=DisplayZone.choices, default=DisplayZone.PANEL

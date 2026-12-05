@@ -49,6 +49,14 @@
               {{ t('order.closeDetail') }}
             </el-button>
             <el-button
+              v-if="order.current_stage === 'production' && auth.canUploadOrAdvance('production')"
+              type="primary"
+              @click="completeProduction"
+              :loading="completingProduction"
+            >
+              {{ t('order.completeProduction') }}
+            </el-button>
+            <el-button
               v-if="order.current_stage === 'shipping' && auth.canUploadOrAdvance('shipping')"
               type="primary"
               @click="advance"
@@ -304,6 +312,15 @@
           <span class="mark">{{ order.current_stage === 'done' ? '✓' : '○' }}</span>
           {{ t('order.stages.done') }}
         </span>
+        <el-tag
+          v-if="order.shortage_in_production"
+          class="shortage-tag"
+          type="warning"
+          effect="plain"
+          size="small"
+        >
+          {{ t('order.shortageInProduction') }}
+        </el-tag>
       </div>
 
       <OrderArrivalBlock v-if="!auth.isCustomer" :order-no="order.order_no" />
@@ -328,6 +345,7 @@ import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   orderAdvanceApi,
+  orderCompleteProductionApi,
   orderDeleteApi,
   orderDetailApi,
   orderImageContentApi,
@@ -364,6 +382,7 @@ const order = ref(null)
 provide('orderDetail', order)
 const loading = ref(false)
 const advancing = ref(false)
+const completingProduction = ref(false)
 const rollingBack = ref(false)
 const deleting = ref(false)
 const stageKeys = ['order', 'purchase', 'warehouse', 'production', 'shipping']
@@ -760,6 +779,26 @@ async function advance() {
   }
 }
 
+async function completeProduction() {
+  try {
+    await ElMessageBox.confirm(t('order.completeProductionConfirm'), t('order.completeProduction'))
+  } catch {
+    return
+  }
+  completingProduction.value = true
+  try {
+    const res = await orderCompleteProductionApi(order.value.id)
+    order.value = res.data
+    activeStage.value = order.value.current_stage || 'shipping'
+    ElMessage.success(t('order.completeProductionSuccess'))
+    emit('changed', { order: order.value, refreshList: true })
+  } catch (e) {
+    ElMessage.error(e?.message || t('order.completeProductionFailed'))
+  } finally {
+    completingProduction.value = false
+  }
+}
+
 async function rollback() {
   try {
     await ElMessageBox.confirm(t('order.rollbackConfirm'), t('order.rollback'))
@@ -991,6 +1030,10 @@ defineExpose({ reload: load })
 }
 .rich-readonly :deep(a) {
   color: var(--erp-accent);
+}
+.shortage-tag {
+  margin-left: 4px;
+  align-self: center;
 }
 .stage-chip {
   border: 1px solid var(--erp-border);

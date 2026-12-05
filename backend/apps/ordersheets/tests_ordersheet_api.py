@@ -13,7 +13,7 @@ from apps.catalog.models import Customer
 from apps.logistics.models import Shipment
 from apps.orders.models import Order
 from apps.ordersheets.models import Ordersheet, OrdersheetImage, OrdersheetItem
-from apps.proformas.models import ProformaInvoice, ProformaInvoiceItem
+from apps.proformas.models import ProformaImage, ProformaInvoice, ProformaInvoiceItem
 
 
 User = get_user_model()
@@ -139,8 +139,9 @@ class OrdersheetApiTests(TestCase):
         self.assertEqual(len(data["items"]), 1)
         item = data["items"][0]
         self.assertEqual(item["model_name"], "Battery Pack")
-        self.assertEqual(item["specification"], "900mAh")
-        self.assertEqual(Decimal(item["quantity"]), Decimal("35"))
+        self.assertEqual(item.get("specification") or "", "")
+        # quantity + spare_quantity
+        self.assertEqual(Decimal(item["quantity"]), Decimal("40"))
         self.assertEqual(Decimal(item["unit_price"]), Decimal("0"))
         self.assertTrue(item.get("image_url"))
         # spare / note_link must not appear on PI
@@ -192,7 +193,8 @@ class OrdersheetApiTests(TestCase):
         self.assertEqual(len(data["items"]), 1)
         item = data["items"][0]
         self.assertEqual(item["description"], "Stick Body")
-        self.assertEqual(Decimal(item["quantity"]), Decimal("35.00"))
+        # quantity + spare_quantity
+        self.assertEqual(Decimal(item["quantity"]), Decimal("38.00"))
         self.assertTrue(item.get("product_photo") or item.get("product_photo_url"))
         # art_no / model not carried
         self.assertFalse(item.get("art_no"))
@@ -217,6 +219,68 @@ class OrdersheetApiTests(TestCase):
         self.assertEqual(
             ProformaInvoiceItem.objects.filter(
                 proforma_id=res.json()["data"]["id"]
+            ).count(),
+            0,
+        )
+
+    def test_prefill_ordersheet_from_proforma(self):
+        pi = ProformaInvoice.objects.create(
+            order=self.order,
+            customer=self.customer,
+            created_by=self.admin,
+            pi_no="RE-PI-OS-PRE",
+            status="draft",
+        )
+        image = ProformaImage(proforma=pi, width=32, height=32)
+        image.file.save("pi.png", ContentFile(_png_bytes()), save=True)
+        ProformaInvoiceItem.objects.create(
+            proforma=pi,
+            line_no=1,
+            model_name="LED PART ACCESSORY",
+            specification="should-not-copy",
+            quantity=Decimal("5056"),
+            unit_price=Decimal("6.5"),
+            image=image,
+        )
+        ProformaInvoiceItem.objects.create(
+            proforma=pi,
+            line_no=2,
+            model_name="Micro Switch LONG",
+            quantity=Decimal("5050"),
+            unit_price=Decimal("4.35"),
+        )
+        url = reverse("order-ordersheets", kwargs={"order_id": self.order.id})
+        res = self.client.post(url, {"status": "draft", "items": []}, format="json")
+        self.assertEqual(res.status_code, 201, res.content)
+        data = res.json()["data"]
+        self.assertEqual(len(data["items"]), 2)
+        first = data["items"][0]
+        self.assertEqual(first["description"], "LED PART ACCESSORY")
+        self.assertEqual(Decimal(first["quantity"]), Decimal("5056"))
+        self.assertEqual(Decimal(first.get("spare_quantity") or 0), Decimal("0"))
+        self.assertEqual(first.get("hs_code") or "", "")
+        self.assertEqual(first.get("model_no") or "", "")
+        self.assertTrue(first.get("image_url"))
+
+        sheet = Ordersheet.objects.get(pk=data["id"])
+        item = sheet.items.order_by("line_no").first()
+        self.assertTrue(item.image_id)
+        self.assertTrue(item.image.file)
+        # deleting PI image must not break Ordersheet copy
+        image.file.delete(save=False)
+        image.delete()
+        item.refresh_from_db()
+        self.assertTrue(item.image_id)
+        self.assertTrue(item.image.file)
+
+    def test_create_ordersheet_without_proforma_empty(self):
+        url = reverse("order-ordersheets", kwargs={"order_id": self.order.id})
+        res = self.client.post(url, {"status": "draft", "items": []}, format="json")
+        self.assertEqual(res.status_code, 201, res.content)
+        self.assertEqual(res.json()["data"]["items"], [])
+        self.assertEqual(
+            OrdersheetItem.objects.filter(
+                ordersheet_id=res.json()["data"]["id"]
             ).count(),
             0,
         )

@@ -6,6 +6,7 @@ from apps.boms.views import (
     BomDocumentListCreateView,
     BomGenerateDocumentView,
     BomImageUploadView,
+    BomImportDocumentView,
     OrderBomListCreateView,
 )
 
@@ -14,6 +15,11 @@ urlpatterns = [
         "orders/<int:order_id>/boms/",
         OrderBomListCreateView.as_view(),
         name="order-boms",
+    ),
+    path(
+        "orders/<int:order_id>/boms/import-document/",
+        BomImportDocumentView.as_view(),
+        name="bom-import-document",
     ),
     path(
         "orders/<int:order_id>/bom-documents/",

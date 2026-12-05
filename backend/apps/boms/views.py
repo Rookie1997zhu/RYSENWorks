@@ -7,6 +7,8 @@ from rest_framework.views import APIView
 
 from apps.audit.models import AuditLog
 from apps.audit.services import recordAuditChanges, snapshot, snapshotRows
+from apps.boms.import_parser import MAX_IMPORT_BYTES, BomImportError
+from apps.boms.import_service import applyBomImport
 from apps.boms.models import Bom, BomImage
 from apps.boms.serializers import BomSerializer, compressUploadedImage
 from apps.boms.tasks import enqueue_bom_document_generation
@@ -347,3 +349,55 @@ class BomDocumentDetailView(APIView):
             attachment.delete()
             scheduleStorageDeletesAfterCommit(storage_names)
         return ok({}, message="已删除", request=request)
+
+
+class BomImportDocumentView(APIView):
+    """Upload xlsx to create a new BOM draft."""
+
+    permission_classes = [IsAuthenticated, RequirePermission]
+    permission_code = "bom.create"
+    parser_classes = [MultiPartParser, FormParser]
+
+    def post(self, request, order_id):
+        order = getOrderForUser(request.user, order_id)
+        uploaded = request.FILES.get("file")
+        if not uploaded:
+            return fail(
+                "VALIDATION_ERROR",
+                "请上传 Excel 文件",
+                errors={"file": ["必填"]},
+                request=request,
+                status=400,
+            )
+        name = (getattr(uploaded, "name", "") or "").lower()
+        if not name.endswith(".xlsx"):
+            return fail(
+                "BOM_IMPORT_INVALID_TEMPLATE",
+                "仅支持 .xlsx 文件",
+                request=request,
+                status=400,
+            )
+        size = getattr(uploaded, "size", None)
+        if size is not None and size > MAX_IMPORT_BYTES:
+            return fail(
+                "BOM_IMPORT_TOO_LARGE",
+                f"文件过大，上限 {MAX_IMPORT_BYTES // (1024 * 1024)}MB",
+                request=request,
+                status=400,
+            )
+        try:
+            result = applyBomImport(
+                order=order, file_bytes=uploaded.read(), actor=request.user
+            )
+        except BomImportError as exc:
+            return fail(exc.code, exc.message, request=request, status=400)
+
+        bom = result["bom"]
+        data = BomSerializer(bom, context={"request": request}).data
+        data["warnings"] = result.get("warnings") or []
+        return ok(
+            data,
+            message="导入成功，已创建 BOM 草稿并加入生成队列",
+            request=request,
+            status=201,
+        )

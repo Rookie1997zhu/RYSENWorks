@@ -17,7 +17,7 @@
       <el-tag v-if="reviewStatus" size="small" :type="statusType(reviewStatus)">{{ statusLabel }}</el-tag>
       <span v-if="metaText" class="muted meta-inline">{{ metaText }}</span>
     </div>
-    <div class="attachment-row-actions">
+    <div v-if="!hideActions" class="attachment-row-actions">
       <el-button size="small" plain :disabled="conversionInProgress" @click="openPreview">
         {{ t('order.preview') }}
       </el-button>
@@ -94,6 +94,7 @@ const props = defineProps({
   reviewStatus: { type: String, default: '' },
   metaText: { type: String, default: '' },
   rejectReason: { type: String, default: '' },
+  hideActions: { type: Boolean, default: false },
 })
 
 const { t } = useI18n()
@@ -222,6 +223,13 @@ async function onDownload() {
     downloading.value = false
   }
 }
+
+defineExpose({
+  openPreview,
+  onDownload,
+  downloading,
+  conversionInProgress,
+})
 </script>
 
 <style scoped>
@@ -251,25 +259,28 @@ async function onDownload() {
   margin-left: auto;
 }
 .file-name {
-  display: inline-flex;
-  align-items: baseline;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
   min-width: 0;
   max-width: 100%;
   flex: 1 1 auto;
   font-size: 14px;
   font-weight: 600;
   color: var(--erp-ink);
+  white-space: normal;
+  word-break: break-all;
+  line-height: 1.35;
 }
 .file-stem {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: inherit;
 }
 .file-ext {
-  flex-shrink: 0;
   color: var(--erp-muted, #6b7280);
   font-weight: 600;
+  white-space: inherit;
 }
 .thumb-sm {
   width: 40px;

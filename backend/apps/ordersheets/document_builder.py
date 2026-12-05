@@ -17,17 +17,17 @@ from apps.common.oss_storage import cleanupTempPath, materializeStorageFile, sch
 from apps.orders.models import Order, StageAttachment
 from apps.orders.tasks import enqueue_attachment_pdf_conversion
 from apps.ordersheets.models import Ordersheet
+from apps.ordersheets.serializers import defaultCustomerName, defaultEndCustomerName
 
 logger = logging.getLogger(__name__)
 
 TEMPLATE_DIR = Path(__file__).resolve().parent / "templates" / "xlsx"
 ORDERSHEET_TEMPLATE = "ordersheet_template.xlsx"
 
-FIRST_DATA_ROW = 5
-# After cleaning template (1 prototype row), Design Issue label is row 7, content 8-10
-DESIGN_LABEL_ROW_TEMPLATE = 7
-DESIGN_CONTENT_START_TEMPLATE = 8
-DESIGN_CONTENT_END_TEMPLATE = 10
+FIRST_DATA_ROW = 6
+SUM_ROW_TEMPLATE = 8
+DESIGN_LABEL_ROW_TEMPLATE = 9
+DESIGN_CONTENT_ROW_TEMPLATE = 10
 LAST_COL = 9
 
 IMAGE_COL_WIDTH_PX = 140
@@ -129,7 +129,7 @@ def _copyRowStyle(ws, src_row: int, dest_row: int):
 
 
 def _ensureItemRows(ws, item_count: int) -> tuple[int, int, int]:
-    """Expand prototype data row. Return (last_data_row, design_label_row, design_content_start)."""
+    """Expand prototype data row. Return (last_data_row, sum_row, design_label_row)."""
     count = max(item_count, 1)
     extra = count - 1
     if extra > 0:
@@ -140,73 +140,114 @@ def _ensureItemRows(ws, item_count: int) -> tuple[int, int, int]:
             if offset > 0:
                 _copyRowStyle(ws, FIRST_DATA_ROW, dest)
                 ws.row_dimensions[dest].height = DEFAULT_ROW_HEIGHT
-            _merge(ws, f"B{dest}:C{dest}")
-            _merge(ws, f"H{dest}:I{dest}")
+            _merge(ws, f"D{dest}:E{dest}")
     else:
-        _merge(ws, f"B{FIRST_DATA_ROW}:C{FIRST_DATA_ROW}")
-        _merge(ws, f"H{FIRST_DATA_ROW}:I{FIRST_DATA_ROW}")
+        _merge(ws, f"D{FIRST_DATA_ROW}:E{FIRST_DATA_ROW}")
 
     last_data = FIRST_DATA_ROW + count - 1
     shift = extra
+    sum_row = SUM_ROW_TEMPLATE + shift
     design_label = DESIGN_LABEL_ROW_TEMPLATE + shift
-    design_start = DESIGN_CONTENT_START_TEMPLATE + shift
-    design_end = DESIGN_CONTENT_END_TEMPLATE + shift
+    design_content = DESIGN_CONTENT_ROW_TEMPLATE + shift
     _merge(ws, f"A{design_label}:I{design_label}")
-    _merge(ws, f"A{design_start}:I{design_end}")
-    return last_data, design_label, design_start
+    _merge(ws, f"A{design_content}:I{design_content}")
+    return last_data, sum_row, design_label
+
+
+def _itemImages(item):
+    images = []
+    if getattr(item, "image_id", None) and item.image and item.image.file:
+        images.append(item.image)
+    for link in getattr(item, "extra_images", []).all() if hasattr(item, "extra_images") else []:
+        if link.image_id and link.image and link.image.file:
+            images.append(link.image)
+    return images
 
 
 def _writeItemImages(ws, items, first_data_row: int) -> list[tuple[str, bool]]:
     temps: list[tuple[str, bool]] = []
     written = 0
     for idx, item in enumerate(items):
-        if written >= IMAGE_MAX_COUNT:
-            break
-        if not getattr(item, "image_id", None) or not item.image or not item.image.file:
-            continue
-        try:
-            path, is_temp = materializeStorageFile(item.image.file)
-        except Exception:
-            logger.exception("materialize ordersheet image failed item=%s", item.id)
-            continue
-        temps.append((path, is_temp))
-        try:
-            img = XLImage(path)
-            w, h = float(img.width or 1), float(img.height or 1)
-            scale = min(IMAGE_COL_WIDTH_PX / w, IMAGE_MAX_HEIGHT_PX / h)
-            img.width = int(w * scale)
-            img.height = int(h * scale)
-            row = first_data_row + idx
-            ws.add_image(img, f"D{row}")
-            ws.row_dimensions[row].height = DEFAULT_ROW_HEIGHT
-            written += 1
-        except Exception:
-            logger.exception("embed ordersheet image failed item=%s", item.id)
+        for image in _itemImages(item):
+            if written >= IMAGE_MAX_COUNT:
+                break
+            try:
+                path, is_temp = materializeStorageFile(image.file)
+            except Exception:
+                logger.exception("materialize ordersheet image failed item=%s", item.id)
+                continue
+            temps.append((path, is_temp))
+            try:
+                img = XLImage(path)
+                w, h = float(img.width or 1), float(img.height or 1)
+                scale = min(IMAGE_COL_WIDTH_PX / w, IMAGE_MAX_HEIGHT_PX / h)
+                img.width = int(w * scale)
+                img.height = int(h * scale)
+                row = first_data_row + idx
+                ws.add_image(img, f"C{row}")
+                ws.row_dimensions[row].height = DEFAULT_ROW_HEIGHT
+                written += 1
+            except Exception:
+                logger.exception("embed ordersheet image failed item=%s", item.id)
     return temps
+
+
+def _headerCustomer(ordersheet: Ordersheet) -> str:
+    if (ordersheet.customer_display or "").strip():
+        return ordersheet.customer_display
+    order = getattr(ordersheet, "order", None)
+    return defaultCustomerName(order) if order is not None else ""
+
+
+def _headerEndCustomer(ordersheet: Ordersheet) -> str:
+    if (ordersheet.end_customer_display or "").strip():
+        return ordersheet.end_customer_display
+    order = getattr(ordersheet, "order", None)
+    return defaultEndCustomerName(order) if order is not None else ""
+
+
+def _headerOrderDate(ordersheet: Ordersheet):
+    if ordersheet.order_date:
+        return ordersheet.order_date
+    order = getattr(ordersheet, "order", None)
+    if order and getattr(order, "created_at", None):
+        return timezone.localtime(order.created_at).date()
+    return timezone.localdate()
+
+
+def _headerExportDate(ordersheet: Ordersheet):
+    if ordersheet.export_date:
+        return ordersheet.export_date
+    order = getattr(ordersheet, "order", None)
+    return getattr(order, "delivery_date", None) if order is not None else None
 
 
 def renderOrdersheetWorkbook(ordersheet: Ordersheet) -> tuple[str, bytes]:
     wb = _loadTemplate()
     ws = wb.active
-    items = list(ordersheet.items.select_related("image").all())
+    items = list(
+        ordersheet.items.select_related("image").prefetch_related("extra_images__image").all()
+    )
     item_count = max(len(items), 1)
 
-    last_data, design_label, design_start = _ensureItemRows(ws, item_count)
+    last_data, sum_row, design_label = _ensureItemRows(ws, item_count)
+    design_content = design_label + 1
 
-    _set(ws, "D2", ordersheet.customer_display or "")
-    _set(ws, "E2", ordersheet.order.order_no if ordersheet.order_id else "")
-    if ordersheet.order_date:
-        _set(ws, "F2", ordersheet.order_date)
-        ws["F2"].number_format = "yyyy-mm-dd"
-    else:
-        _set(ws, "F2", None)
-    if ordersheet.export_date:
-        _set(ws, "G2", ordersheet.export_date)
+    order = ordersheet.order if ordersheet.order_id else None
+    _set(ws, "A2", _headerCustomer(ordersheet))
+    _set(ws, "C2", _headerEndCustomer(ordersheet))
+    _set(ws, "D2", order.order_no if order is not None else "")
+    order_date = _headerOrderDate(ordersheet)
+    _set(ws, "F2", order_date)
+    ws["F2"].number_format = "yyyy-mm-dd"
+    export_date = _headerExportDate(ordersheet)
+    if export_date:
+        _set(ws, "G2", export_date)
         ws["G2"].number_format = "yyyy-mm-dd"
     else:
         _set(ws, "G2", None)
-    _set(ws, "H2", ordersheet.note or "")
-    _merge(ws, "H2:I2")
+    _set(ws, "H2", ordersheet.export_method or "")
+    _set(ws, "I2", ordersheet.note or "")
 
     for idx in range(item_count):
         row = FIRST_DATA_ROW + idx
@@ -214,28 +255,30 @@ def renderOrdersheetWorkbook(ordersheet: Ordersheet) -> tuple[str, bytes]:
         _set(ws, f"A{row}", idx + 1 if item else None)
         if item:
             _set(ws, f"B{row}", item.description or "")
-            _set(ws, f"E{row}", item.model_no or "")
+            if item.picture_text:
+                _set(ws, f"C{row}", item.picture_text)
+            _set(ws, f"D{row}", item.model_no or "")
             _set(ws, f"F{row}", float(item.quantity or 0) or None)
             spare = float(item.spare_quantity or 0)
             _set(ws, f"G{row}", spare if spare else None)
             _set(ws, f"H{row}", item.note_link or "")
+            _set(ws, f"I{row}", item.hs_code or "")
         else:
-            for col in ("B", "E", "F", "G", "H"):
+            for col in ("B", "C", "D", "F", "G", "H", "I"):
                 _set(ws, f"{col}{row}", None)
-        _merge(ws, f"B{row}:C{row}")
-        _merge(ws, f"H{row}:I{row}")
+        _merge(ws, f"D{row}:E{row}")
         ws.row_dimensions[row].height = DEFAULT_ROW_HEIGHT
 
+    _set(ws, f"G{sum_row}", f"=SUM(F{FIRST_DATA_ROW}:G{last_data})")
     if not (ws[f"A{design_label}"].value or "").strip():
         _set(ws, f"A{design_label}", "Design Issue")
-    _set(ws, f"A{design_start}", ordersheet.design_issue or "")
+    _set(ws, f"A{design_content}", ordersheet.design_issue or "")
 
-    last_print = design_start + 2
     try:
         ws.print_area = None
     except Exception:
         pass
-    ws.print_area = f"A1:I{last_print}"
+    ws.print_area = f"A1:I{design_content}"
 
     temps = _writeItemImages(ws, items, FIRST_DATA_ROW)
     buf = BytesIO()
@@ -276,7 +319,7 @@ def generateAndAttachOrdersheetDocument(
     User = get_user_model()
     ordersheet = (
         Ordersheet.objects.select_related("order", "order__customer", "order__end_customer")
-        .prefetch_related("items", "items__image")
+        .prefetch_related("items", "items__image", "items__extra_images__image")
         .filter(pk=ordersheet_id)
         .first()
     )
@@ -311,6 +354,7 @@ def generateAndAttachOrdersheetDocument(
                 order=ordersheet.order,
                 stage=Order.Stage.ORDER,
                 original_name=marked,
+                file_size=len(content) if content is not None else None,
                 is_image=False,
                 display_zone=StageAttachment.DisplayZone.ORDERSHEET,
                 conversion_status=StageAttachment.ConversionStatus.PENDING,
