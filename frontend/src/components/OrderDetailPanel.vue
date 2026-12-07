@@ -23,28 +23,26 @@
         </div>
         <div class="meta-actions">
           <div class="meta-action-buttons">
-            <el-dropdown
-              v-if="order && !loading"
-              trigger="click"
-              :disabled="deleting || rollingBack"
-              @command="onMoreCommand"
+            <el-button
+              v-if="order && !loading && auth.canManageOrders"
+              @click="emit('request-duplicate', order)"
             >
-              <el-button :loading="deleting || rollingBack">{{ t('common.more') }}</el-button>
-              <template #dropdown>
-                <el-dropdown-menu>
-                  <el-dropdown-item v-if="auth.canManageOrders" command="duplicate">
-                    {{ t('order.duplicate') }}
-                  </el-dropdown-item>
-                  <el-dropdown-item command="print">{{ t('order.print') }}</el-dropdown-item>
-                  <el-dropdown-item v-if="canRollbackOrder" command="rollback">
-                    {{ isSampleOrder ? t('order.sampleRollback') : t('order.rollback') }}
-                  </el-dropdown-item>
-                  <el-dropdown-item v-if="auth.canDeleteOrders" divided command="delete">
-                    <span class="danger-text">{{ t('order.delete') }}</span>
-                  </el-dropdown-item>
-                </el-dropdown-menu>
-              </template>
-            </el-dropdown>
+              {{ t('order.duplicate') }}
+            </el-button>
+            <el-button v-if="order && !loading" @click="printDetail">
+              {{ t('order.print') }}
+            </el-button>
+            <el-button v-if="canRollbackOrder" :loading="rollingBack" @click="rollback">
+              {{ isSampleOrder ? t('order.sampleRollback') : t('order.rollback') }}
+            </el-button>
+            <el-button
+              v-if="order && !loading && auth.canDeleteOrders"
+              type="danger"
+              :loading="deleting"
+              @click="deleteOrder"
+            >
+              {{ t('order.delete') }}
+            </el-button>
             <el-button v-if="showClose" @click="emit('close')">
               {{ t('order.closeDetail') }}
             </el-button>
@@ -432,12 +430,6 @@ const overdueLabel = computed(() => {
   return offset < 0 ? formatAttentionOffset(t, offset) : ''
 })
 
-function onMoreCommand(command) {
-  if (command === 'duplicate') emit('request-duplicate', order.value)
-  else if (command === 'print') printDetail()
-  else if (command === 'rollback') rollback()
-  else if (command === 'delete') deleteOrder()
-}
 const canManageSampleLifecycle = computed(() => auth.isAdmin || auth.isPurchase)
 // 共享给子面板（如出货单），避免它们重复请求同一份订单详情
 provide('orderDetail', order)
@@ -976,6 +968,9 @@ defineExpose({ reload: load })
   gap: 8px;
   flex-wrap: wrap;
   justify-content: flex-end;
+}
+.meta-action-buttons .el-button + .el-button {
+  margin-left: 0;
 }
 .meta-creator {
   margin: 0;
