@@ -1166,6 +1166,7 @@ export default {
     },
   },
   customers: {
+    totalCount: '共 {count} 家',
     title: '客户管理',
     create: '新建客户',
     edit: '编辑客户',

@@ -1163,6 +1163,7 @@ export default {
     },
   },
   customers: {
+    totalCount: '총 {count}곳',
     title: '고객 관리',
     create: '고객 등록',
     edit: '고객 수정',

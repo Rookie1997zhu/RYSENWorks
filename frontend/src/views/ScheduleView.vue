@@ -12,6 +12,7 @@
       </div>
     </div>
     <p v-if="auth.isCustomer" class="muted customer-schedule-hint">{{ t('schedule.customerReadonlyHint') }}</p>
+    <div class="panel schedule-panel">
     <div class="schedule-legend">
       <div class="legend-top">
         <span class="legend-hint muted">{{ t('schedule.legendHint') }}</span>
@@ -67,7 +68,6 @@
         </span>
       </div>
     </div>
-    <div class="panel schedule-panel">
       <FullCalendar ref="calendarRef" class="schedule-calendar" :options="calendarOptions" />
     </div>
 
@@ -462,9 +462,9 @@ function mapHolidaysToEvents(items) {
       start: dateKey,
       end: addOneDay(dateKey),
       allDay: true,
-      backgroundColor: isWorkday ? '#fff' : '#fbbf24',
-      borderColor: isWorkday ? HOLIDAY_WORKDAY_BORDER : '#d97706',
-      textColor: isWorkday ? HOLIDAY_WORKDAY_BORDER : '#78350f',
+      backgroundColor: isWorkday ? '#fff' : '#fdf0c8',
+      borderColor: isWorkday ? HOLIDAY_WORKDAY_BORDER : '#f3dc9a',
+      textColor: isWorkday ? HOLIDAY_WORKDAY_BORDER : '#7a5200',
       classNames: [isWorkday ? 'fc-holiday-workday' : 'fc-holiday-off-event'],
       extendedProps: {
         holidayId: h.id,
@@ -715,26 +715,22 @@ watch(locale, () => {
 }
 
 .schedule-legend {
-  margin-bottom: 12px;
-  padding: 12px 16px;
-  background: rgba(255, 255, 255, 0.92);
-  border: 1px solid var(--erp-border);
-  border-radius: 10px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--erp-border);
 }
 
 .legend-top {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 8px 20px;
   flex-wrap: wrap;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
 }
 
 .legend-hint {
   display: block;
-  margin: 0;
-  font-size: 13px;
+  margin: 0 auto 0 0;
+  font-size: 12px;
 }
 
 .span-toggle {
@@ -742,7 +738,7 @@ watch(locale, () => {
   align-items: center;
   gap: 8px;
   font-size: 13px;
-  color: var(--erp-ink, #1f2933);
+  color: var(--erp-ink);
   cursor: pointer;
   user-select: none;
 }
@@ -750,21 +746,22 @@ watch(locale, () => {
 .legend-items {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px 16px;
+  gap: 6px 18px;
 }
 
 .legend-item {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
-  color: var(--erp-ink, #1f2933);
+  font-size: 12px;
+  color: #4a5468;
 }
 
 .legend-swatch {
   display: inline-block;
-  width: 14px;
-  height: 14px;
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
   border-radius: 3px;
   flex-shrink: 0;
 }
@@ -809,7 +806,140 @@ watch(locale, () => {
 }
 
 .schedule-panel {
-  padding: 8px;
+  padding: 0;
+  overflow: hidden;
+}
+
+.schedule-header {
+  margin-bottom: 16px;
+}
+
+.schedule-calendar {
+  --fc-border-color: #eceef3;
+  --fc-button-bg-color: #fff;
+  --fc-button-border-color: #d6dae3;
+  --fc-button-text-color: var(--erp-ink);
+  --fc-button-hover-bg-color: var(--erp-accent-softer);
+  --fc-button-hover-border-color: #c3c9d6;
+  --fc-button-active-bg-color: var(--erp-accent);
+  --fc-button-active-border-color: var(--erp-accent);
+  --fc-today-bg-color: transparent;
+  --fc-neutral-bg-color: #f6f7fa;
+  --fc-event-border-color: transparent;
+  font-size: 13px;
+}
+
+:deep(.fc .fc-toolbar.fc-header-toolbar) {
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0;
+  padding: 14px 20px;
+}
+
+:deep(.fc .fc-toolbar-title) {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--erp-ink);
+}
+
+:deep(.fc .fc-button) {
+  padding: 6px 13px;
+  font-size: 13px;
+  font-weight: 500;
+  border-radius: 8px;
+  box-shadow: none !important;
+  text-shadow: none;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+
+:deep(.fc .fc-button-primary:hover) {
+  color: var(--erp-ink);
+}
+
+:deep(.fc .fc-button-primary:disabled) {
+  background: #f6f7fa;
+  border-color: #e4e7ee;
+  color: #848c9f;
+  opacity: 1;
+}
+
+:deep(.fc .fc-button-primary:not(:disabled).fc-button-active),
+:deep(.fc .fc-button-primary:not(:disabled):active) {
+  color: #fff;
+  font-weight: 600;
+}
+
+:deep(.fc .fc-button:focus-visible) {
+  outline: 2px solid var(--erp-accent);
+  outline-offset: 2px;
+}
+
+:deep(.fc .fc-button-group > .fc-button:not(:last-child)) {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+:deep(.fc .fc-button-group > .fc-button:not(:first-child)) {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+:deep(.fc .fc-scrollgrid) {
+  border-left: 0;
+  border-right: 0;
+  border-bottom: 0;
+}
+
+:deep(.fc .fc-scrollgrid td:last-of-type),
+:deep(.fc .fc-scrollgrid th:last-of-type) {
+  border-right: 0;
+}
+
+:deep(.fc .fc-col-header-cell) {
+  background: #f6f7fa;
+}
+
+:deep(.fc .fc-col-header-cell-cushion) {
+  padding: 9px 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #4a5468;
+}
+
+:deep(.fc .fc-daygrid-day-number) {
+  padding: 2px 6px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--erp-ink);
+}
+
+:deep(.fc .fc-day-other .fc-daygrid-day-top) {
+  opacity: 1;
+}
+
+:deep(.fc .fc-day-other .fc-daygrid-day-number) {
+  color: #848c9f;
+}
+
+:deep(.fc .fc-daygrid-event) {
+  border-radius: 6px;
+  padding: 1px 6px;
+  font-size: 12px;
+}
+
+:deep(.fc .fc-daygrid-block-event .fc-event-title) {
+  font-weight: 500;
+}
+
+:deep(.fc .fc-daygrid-more-link) {
+  padding: 1px 6px;
+  font-size: 12px;
+  color: var(--erp-muted);
+}
+
+:deep(.fc .fc-daygrid-more-link:hover) {
+  background: var(--erp-accent-softer);
+  color: var(--erp-accent);
 }
 
 /* 日期区高于事件色条，避免遮挡 */
@@ -821,11 +951,12 @@ watch(locale, () => {
   position: relative;
   z-index: 3;
   display: flex;
+  flex-direction: row;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: flex-start;
   gap: 4px;
-  padding: 2px 4px 0;
+  padding: 6px 6px 0;
   min-height: 1.6em;
   background: linear-gradient(to bottom, rgba(255, 255, 255, 0.92) 60%, rgba(255, 255, 255, 0));
   pointer-events: none;
@@ -844,8 +975,8 @@ watch(locale, () => {
 :deep(.holiday-cell-label) {
   display: inline-block;
   max-width: calc(100% - 28px);
-  padding: 0 5px;
-  border-radius: 3px;
+  padding: 1px 8px;
+  border-radius: 999px;
   font-size: 11px;
   font-weight: 600;
   line-height: 1.4;
@@ -853,13 +984,11 @@ watch(locale, () => {
   overflow: hidden;
   text-overflow: ellipsis;
   pointer-events: auto;
-  order: -1;
-  margin-right: auto;
 }
 
 :deep(.holiday-cell-label.is-off) {
-  background: #fde68a;
-  color: #92400e;
+  background: #fdf0c8;
+  color: #7a5200;
 }
 
 :deep(.holiday-cell-label.is-workday) {
@@ -878,7 +1007,7 @@ watch(locale, () => {
 
 /* 真正的休息日格子底色（与「今天」区分开） */
 :deep(.fc-daygrid-day.fc-day-holiday-off) {
-  background-color: rgba(253, 230, 138, 0.55) !important;
+  background-color: #fffaeb !important;
 }
 
 /* 今天改用蓝边，避免被误当成节假日黄底 */
@@ -889,14 +1018,15 @@ watch(locale, () => {
   background: var(--erp-accent, #0f766e);
   color: #fff;
   border-radius: var(--erp-radius-pill, 999px);
-  padding: 0 6px;
+  padding: 1px 8px;
+  font-weight: 700;
 }
 :deep(.fc-daygrid-day.fc-day-today.fc-day-holiday-off) {
-  background-color: rgba(253, 230, 138, 0.55) !important;
+  background-color: #fffaeb !important;
 }
 
 :deep(.fc-holiday-off.fc-bg-event) {
-  opacity: 0.55;
+  opacity: 0;
   z-index: 0 !important;
 }
 
