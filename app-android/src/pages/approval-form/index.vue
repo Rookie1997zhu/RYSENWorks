@@ -1,5 +1,5 @@
 <template>
-  <view class="page">
+  <AppPage composer>
     <view v-if="formType === 'leave' && balance" class="card">
       <text class="balance-title">{{ t('approval.balanceYear', { year: balance.year }) }}</text>
       <text v-if="!balance.hire_date" class="hint">{{ t('approval.missingHireDate') }}</text>
@@ -222,10 +222,12 @@
       <text class="link" @click="pickFile">{{ t('approval.upload') }}</text>
     </view>
 
-    <button class="submit" :loading="saving" :disabled="saving" @click="submit">
-      {{ editingId ? t('approval.editResubmit') : t('approval.submit') }}
-    </button>
-  </view>
+    <BottomActionBar>
+      <AppButton variant="primary" block :loading="saving" :disabled="saving" @click="submit">
+        {{ editingId ? t('approval.editResubmit') : t('approval.submit') }}
+      </AppButton>
+    </BottomActionBar>
+  </AppPage>
 </template>
 
 <script setup>
@@ -241,6 +243,9 @@ import {
   approvalUpdateApi,
   leaveBalanceApi,
 } from '../../api/index.js'
+import AppButton from '../../components/app/AppButton.vue'
+import AppPage from '../../components/app/AppPage.vue'
+import BottomActionBar from '../../components/app/BottomActionBar.vue'
 import { setNavTitle } from '../../i18n/index.js'
 import { pickAndroidFiles } from '../../services/androidFiles.js'
 import { getUser, isLoggedIn } from '../../stores/auth.js'
@@ -725,25 +730,21 @@ onShow(() => {
 })
 </script>
 
-<style scoped>
-.page {
-  min-height: 100vh;
-  padding: 24rpx 28rpx calc(40rpx + env(safe-area-inset-bottom));
-  background: #f4f6f8;
-  box-sizing: border-box;
-}
+<style lang="scss" scoped>
+@import '../../styles/tokens.scss';
+
 .card,
 .field {
-  background: #fff;
-  border-radius: 14rpx;
-  padding: 20rpx 24rpx;
-  margin-bottom: 16rpx;
+  background: $rw-paper;
+  border-radius: $rw-radius-card;
+  padding: $rw-space-lg;
+  margin-bottom: $rw-space-md;
 }
 .balance-title,
 .label {
   display: block;
-  font-size: 26rpx;
-  color: #5a6f7a;
+  font-size: $rw-font-aux;
+  color: $rw-muted;
 }
 .balance-row,
 .halves,
@@ -816,12 +817,5 @@ onShow(() => {
   font-size: 26rpx;
   color: #222;
   word-break: break-all;
-}
-.submit {
-  margin-top: 12rpx;
-  background: #1a3a4a !important;
-  color: #fff !important;
-  border-radius: 14rpx !important;
-  font-size: 30rpx !important;
 }
 </style>

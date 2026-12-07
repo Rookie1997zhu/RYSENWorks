@@ -29,75 +29,74 @@
       </button>
     </div>
 
-    <div class="tabs-row">
-      <el-tabs v-model="query.tab" class="order-tabs">
-        <el-tab-pane :label="t('order.tabActive')" name="active" />
-        <el-tab-pane :label="t('order.tabMaterialReady')" name="ready" />
-        <el-tab-pane :label="t('order.tabProductionComplete')" name="production_complete" />
-        <el-tab-pane :label="t('order.tabDone')" name="done" />
-        <el-tab-pane
-          v-if="canSeeSampleOrders"
-          :label="t('order.tabSampleActive')"
-          name="sample_active"
-        />
-        <el-tab-pane
-          v-if="canSeeSampleOrders"
-          :label="t('order.tabSampleDone')"
-          name="sample_done"
-        />
-      </el-tabs>
-    </div>
-
     <div ref="splitRef" class="split" :class="{ open: !!selectedOrderId, resizing: isResizing }" :style="splitStyle">
       <div class="list-pane panel" :style="listPaneStyle">
-        <div class="list-toolbar">
-          <el-switch
-            v-model="groupByCustomer"
-            class="group-by-customer-switch"
-            :active-text="t('order.groupByCustomer')"
-            @change="onGroupByCustomerChange"
-          />
-          <el-select
-            v-model="listSortField"
-            class="sort-select"
-            :placeholder="t('order.sortBy')"
-            @change="onToolbarSortChange"
-          >
-            <el-option :label="t('order.sortOrderNo')" value="order_no" />
-            <el-option :label="t('order.sortDeliveryDate')" value="delivery_date" />
-          </el-select>
-          <el-select
-            v-model="listSortDir"
-            class="sort-dir-select"
-            @change="onToolbarSortDirChange"
-          >
-            <el-option :label="t('order.sortAsc')" value="ascending" />
-            <el-option :label="t('order.sortDesc')" value="descending" />
-          </el-select>
-          <SearchCapsule
-            v-model="listSearch"
-            :placeholder="t('common.search')"
-            :button-label="t('common.search')"
-            @search="onOrderSearch"
-          />
-          <el-button-group class="view-toggle">
-            <el-tooltip :content="t('order.viewList')" placement="top">
-              <el-button
-                :type="listViewMode === 'table' ? 'primary' : 'default'"
-                @click="setListViewMode('table')"
-              >
-                <el-icon><List /></el-icon>
-              </el-button>
-            </el-tooltip>
-            <el-tooltip :content="t('order.viewCover')" placement="top">
-              <el-button
-                :type="listViewMode === 'cover' ? 'primary' : 'default'"
-                @click="setListViewMode('cover')"
-              >
-                <el-icon><Grid /></el-icon>
-              </el-button>
-            </el-tooltip>
-          </el-button-group>
+        <div class="tabs-row">
+          <el-tabs v-model="query.tab" class="order-tabs">
+            <el-tab-pane :label="t('order.tabActive')" name="active" />
+            <el-tab-pane :label="t('order.tabMaterialReady')" name="ready" />
+            <el-tab-pane :label="t('order.tabProductionComplete')" name="production_complete" />
+            <el-tab-pane :label="t('order.tabDone')" name="done" />
+            <el-tab-pane
+              v-if="canSeeSampleOrders"
+              :label="t('order.tabSampleActive')"
+              name="sample_active"
+            />
+            <el-tab-pane
+              v-if="canSeeSampleOrders"
+              :label="t('order.tabSampleDone')"
+              name="sample_done"
+            />
+          </el-tabs>
+          <div class="tabs-tools">
+            <el-switch
+              v-model="groupByCustomer"
+              class="group-by-customer-switch"
+              :active-text="t('order.groupByCustomer')"
+              @change="onGroupByCustomerChange"
+            />
+            <el-select
+              v-model="listSortField"
+              class="sort-select"
+              :placeholder="t('order.sortBy')"
+              @change="onToolbarSortChange"
+            >
+              <el-option :label="t('order.sortOrderNo')" value="order_no" />
+              <el-option :label="t('order.sortDeliveryDate')" value="delivery_date" />
+            </el-select>
+            <el-select
+              v-model="listSortDir"
+              class="sort-dir-select"
+              @change="onToolbarSortDirChange"
+            >
+              <el-option :label="t('order.sortAsc')" value="ascending" />
+              <el-option :label="t('order.sortDesc')" value="descending" />
+            </el-select>
+            <SearchCapsule
+              v-model="listSearch"
+              :placeholder="t('common.search')"
+              :button-label="t('common.search')"
+              @search="onOrderSearch"
+            />
+            <el-button-group class="view-toggle">
+              <el-tooltip :content="t('order.viewList')" placement="top">
+                <el-button
+                  :type="listViewMode === 'table' ? 'primary' : 'default'"
+                  @click="setListViewMode('table')"
+                >
+                  <el-icon><List /></el-icon>
+                </el-button>
+              </el-tooltip>
+              <el-tooltip :content="t('order.viewCover')" placement="top">
+                <el-button
+                  :type="listViewMode === 'cover' ? 'primary' : 'default'"
+                  @click="setListViewMode('cover')"
+                >
+                  <el-icon><Grid /></el-icon>
+                </el-button>
+              </el-tooltip>
+            </el-button-group>
+          </div>
         </div>
         <div class="table-scroll" v-loading="loading">
           <el-table
@@ -243,6 +242,17 @@
             </article>
           </div>
         </div>
+        <div class="list-pager">
+          <el-pagination
+            v-model:current-page="listPage"
+            :page-size="PAGE_SIZE"
+            :total="pagination.count"
+            layout="total, prev, pager, next"
+            background
+            small
+            @current-change="onListPageChange"
+          />
+        </div>
       </div>
 
       <div
@@ -304,32 +314,34 @@
             <el-option :label="t('order.typeSample')" value="sample" />
           </el-select>
         </el-form-item>
-        <el-form-item :label="t('order.endCustomer')">
-          <el-select
-            v-model="form.end_customer"
-            filterable
-            clearable
-            style="width: 100%"
-            :placeholder="t('order.endCustomerPlaceholder')"
-            :disabled="!form.customer"
-          >
-            <el-option
-              v-for="ec in availableEndCustomers"
-              :key="ec.id"
-              :label="ec.name"
-              :value="ec.id"
+        <template v-if="!isSampleForm">
+          <el-form-item :label="t('order.endCustomer')">
+            <el-select
+              v-model="form.end_customer"
+              filterable
+              clearable
+              style="width: 100%"
+              :placeholder="t('order.endCustomerPlaceholder')"
+              :disabled="!form.customer"
+            >
+              <el-option
+                v-for="ec in availableEndCustomers"
+                :key="ec.id"
+                :label="ec.name"
+                :value="ec.id"
+              />
+            </el-select>
+            <EmptyState
+              v-if="form.customer && !availableEndCustomers.length"
+              class="start-hint"
+              size="inline"
+              :text="t('order.endCustomerEmptyHint')"
             />
-          </el-select>
-          <EmptyState
-            v-if="form.customer && !availableEndCustomers.length"
-            class="start-hint"
-            size="inline"
-            :text="t('order.endCustomerEmptyHint')"
-          />
-        </el-form-item>
-        <el-form-item :label="t('order.requirement')">
-          <el-input v-model="form.requirement" type="textarea" :rows="2" />
-        </el-form-item>
+          </el-form-item>
+          <el-form-item :label="t('order.requirement')">
+            <el-input v-model="form.requirement" type="textarea" :rows="2" />
+          </el-form-item>
+        </template>
         <el-form-item v-if="editingId && !duplicateSourceId" :label="t('order.orderNo')" prop="order_no">
           <el-input
             v-model="form.order_no"
@@ -350,10 +362,43 @@
         <el-form-item :label="t('order.name')" prop="name">
           <el-input v-model="form.name" />
         </el-form-item>
-        <el-form-item :label="t('order.deliveryDate')" prop="delivery_date">
+        <el-form-item :label="isSampleForm ? t('order.sampleArrivalDate') : t('order.deliveryDate')" prop="delivery_date">
           <el-date-picker v-model="form.delivery_date" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
           <p v-if="!editingId" class="muted start-hint">{{ t('order.startDateAutoHint') }}</p>
         </el-form-item>
+        <template v-if="isSampleForm">
+          <el-form-item :label="t('order.sampleCost')">
+            <el-input-number
+              v-model="form.sample_cost"
+              :min="0"
+              :precision="2"
+              :controls="false"
+              style="width: 100%"
+            />
+          </el-form-item>
+          <el-form-item :label="t('order.sampleShippingFee')">
+            <el-input-number
+              v-model="form.sample_shipping_fee"
+              :min="0"
+              :precision="2"
+              :controls="false"
+              style="width: 100%"
+            />
+          </el-form-item>
+          <el-form-item v-if="!editingId" :label="t('order.samplePhotos')">
+            <el-upload
+              multiple
+              accept="image/*"
+              :auto-upload="false"
+              :file-list="samplePhotoFileList"
+              :on-change="onSamplePhotoChange"
+              :on-remove="onSamplePhotoRemove"
+            >
+              <el-button size="small">{{ t('order.samplePhotosPick') }}</el-button>
+            </el-upload>
+            <p class="muted start-hint">{{ t('order.samplePhotosHint') }}</p>
+          </el-form-item>
+        </template>
         <el-form-item
           v-if="deliveryDateChanged"
           :label="t('order.deliveryChange.reason')"
@@ -394,6 +439,7 @@ import {
   arrivalOrderStatusApi,
   orderListApi,
   orderUpdateApi,
+  stageUploadApi,
 } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 import OrderDetailPanel from '@/components/OrderDetailPanel.vue'
@@ -511,7 +557,7 @@ const { state: query, patchReserved } = useListQuerySync({
   },
   reservedKeys: ['order', 'stage', 'focusStage'],
 })
-const FETCH_PAGE_SIZE = 100
+const PAGE_SIZE = 10
 const orders = ref([])
 const arrivalStatusMap = ref({})
 const customers = ref([])
@@ -519,6 +565,10 @@ const listSearch = ref(query.q || '')
 const listViewMode = ref(loadViewMode())
 const groupByCustomer = ref(loadGroupByCustomer())
 const orderTableRef = ref(null)
+const listPage = ref(1)
+const pagination = reactive({
+  count: 0,
+})
 let listRequestId = 0
 function secondaryOrderingFromSort(sortValue) {
   const raw = String(sortValue || '')
@@ -592,7 +642,15 @@ const form = reactive({
   name: '',
   delivery_date: '',
   delivery_change_reason: '',
+  sample_cost: null,
+  sample_shipping_fee: null,
+  sample_currency: 'CNY',
 })
+const samplePhotoFiles = ref([])
+const samplePhotoFileList = ref([])
+const isSampleForm = computed(
+  () => canSeeSampleOrders.value && form.order_type === 'sample',
+)
 const originalDeliveryDate = ref('')
 const deliveryDateChanged = computed(() => {
   if (!editingId.value) return false
@@ -843,10 +901,15 @@ watch(
   () => {
     listSearch.value = query.q || ''
     if (!listQueryReady) return
+    listPage.value = 1
     load()
     syncTableSortIndicator()
   },
 )
+
+function onListPageChange(page) {
+  load({ page: Number(page) || 1 })
+}
 
 function arrivalBadge(row) {
   const item = arrivalStatusMap.value[row.order_no]
@@ -872,46 +935,38 @@ async function loadArrivalStatus(items) {
   }
 }
 
-async function load() {
+async function load({ page } = {}) {
   if (loading.value) return
   const requestId = ++listRequestId
+  const targetPage = Number(page) > 0 ? Number(page) : listPage.value || 1
   loading.value = true
   try {
-    const baseParams = {
-      page_size: FETCH_PAGE_SIZE,
+    const params = {
+      page: targetPage,
+      page_size: PAGE_SIZE,
       stage: query.tab,
     }
     const q = (query.q || '').trim()
-    if (q) baseParams.search = q
+    if (q) params.search = q
     if (query.sort) {
       const secondary = stripCustomerOrdering(query.sort)
       const { prop, order } = secondaryOrderingFromSort(secondary || query.sort)
       const field = ORDER_SORT_FIELDS.has(prop) ? prop : 'delivery_date'
       const dir = order === 'ascending' || order === 'descending' ? order : defaultOrderForField(field)
-      baseParams.ordering = buildListOrdering(field, dir)
+      params.ordering = buildListOrdering(field, dir)
     } else {
-      baseParams.ordering = buildListOrdering('delivery_date', defaultOrderForField('delivery_date'))
+      params.ordering = buildListOrdering('delivery_date', defaultOrderForField('delivery_date'))
     }
-
-    const allItems = []
-    let page = 1
-    let total = Infinity
-    while (allItems.length < total) {
-      const res = await orderListApi({ ...baseParams, page })
-      if (requestId !== listRequestId) return
-      const payload = res.data || {}
-      const items = Array.isArray(payload.items)
-        ? payload.items
-        : (Array.isArray(payload) ? payload : [])
-      allItems.push(...items)
-      const meta = payload.pagination || {}
-      total = Number(meta.count ?? allItems.length)
-      if (!items.length || items.length < FETCH_PAGE_SIZE) break
-      page += 1
-    }
-
-    orders.value = allItems
-    await loadArrivalStatus(allItems)
+    const res = await orderListApi(params)
+    if (requestId !== listRequestId) return
+    const payload = res.data || {}
+    const items = Array.isArray(payload.items) ? payload.items : (Array.isArray(payload) ? payload : [])
+    orders.value = items
+    listPage.value = targetPage
+    await loadArrivalStatus(items)
+    if (requestId !== listRequestId) return
+    const meta = payload.pagination || {}
+    pagination.count = Number(meta.count ?? orders.value.length)
   } catch (e) {
     if (requestId !== listRequestId) return
     ElMessage.error(e?.message || t('common.error'))
@@ -938,7 +993,36 @@ function resetForm() {
   form.name = ''
   form.delivery_date = ''
   form.delivery_change_reason = ''
+  form.sample_cost = null
+  form.sample_shipping_fee = null
+  form.sample_currency = 'CNY'
+  samplePhotoFiles.value = []
+  samplePhotoFileList.value = []
   originalDeliveryDate.value = ''
+}
+
+function onSamplePhotoChange(_file, fileList) {
+  samplePhotoFileList.value = fileList
+  samplePhotoFiles.value = fileList.map((item) => item.raw).filter(Boolean)
+}
+
+function onSamplePhotoRemove(_file, fileList) {
+  samplePhotoFileList.value = fileList
+  samplePhotoFiles.value = fileList.map((item) => item.raw).filter(Boolean)
+}
+
+async function uploadSamplePhotos(orderId) {
+  const files = samplePhotoFiles.value.slice()
+  if (!orderId || !files.length) return { ok: true, failed: 0 }
+  let failed = 0
+  for (const file of files) {
+    try {
+      await stageUploadApi(orderId, 'order', file, 'panel')
+    } catch {
+      failed += 1
+    }
+  }
+  return { ok: failed === 0, failed }
 }
 
 async function openCreate() {
@@ -960,13 +1044,18 @@ async function openDuplicate(row) {
   duplicateSourceId.value = row.id
   editingCustomerName.value = ''
   form.customer = row.customer
-  form.end_customer = row.end_customer || null
-  form.requirement = row.requirement || ''
+  form.end_customer = row.order_type === 'sample' ? null : row.end_customer || null
+  form.requirement = row.order_type === 'sample' ? '' : row.requirement || ''
   form.order_type = row.order_type === 'sample' ? 'sample' : 'production'
   form.order_no = ''
   form.name = row.name || ''
   form.delivery_date = row.delivery_date || ''
   form.delivery_change_reason = ''
+  form.sample_cost = row.sample_cost != null ? Number(row.sample_cost) : null
+  form.sample_shipping_fee = row.sample_shipping_fee != null ? Number(row.sample_shipping_fee) : null
+  form.sample_currency = row.sample_currency || 'CNY'
+  samplePhotoFiles.value = []
+  samplePhotoFileList.value = []
   originalDeliveryDate.value = ''
   try {
     await ensureCustomersLoaded(true)
@@ -982,13 +1071,18 @@ async function openEdit(row) {
   duplicateSourceId.value = null
   editingCustomerName.value = row.customer_detail?.name || ''
   form.customer = row.customer
-  form.end_customer = row.end_customer || null
-  form.requirement = row.requirement || ''
+  form.end_customer = row.order_type === 'sample' ? null : row.end_customer || null
+  form.requirement = row.order_type === 'sample' ? '' : row.requirement || ''
   form.order_type = row.order_type === 'sample' ? 'sample' : 'production'
   form.order_no = row.order_no
   form.name = row.name || ''
   form.delivery_date = row.delivery_date
   form.delivery_change_reason = ''
+  form.sample_cost = row.sample_cost != null ? Number(row.sample_cost) : null
+  form.sample_shipping_fee = row.sample_shipping_fee != null ? Number(row.sample_shipping_fee) : null
+  form.sample_currency = row.sample_currency || 'CNY'
+  samplePhotoFiles.value = []
+  samplePhotoFileList.value = []
   originalDeliveryDate.value = row.delivery_date || ''
   try {
     await ensureCustomersLoaded(true)
@@ -1088,13 +1182,22 @@ async function submitForm() {
 
   const orderNo = form.order_no.trim()
 
+  const sampleMode = isSampleForm.value
+  const sampleFields = sampleMode
+    ? {
+        sample_cost: form.sample_cost,
+        sample_shipping_fee: form.sample_shipping_fee,
+        sample_currency: form.sample_currency || 'CNY',
+      }
+    : {}
   const payload = isEdit
     ? {
         order_no: orderNo,
         name: form.name.trim(),
         delivery_date: form.delivery_date,
-        end_customer: form.end_customer || null,
-        requirement: (form.requirement || '').trim(),
+        end_customer: sampleMode ? null : form.end_customer || null,
+        requirement: sampleMode ? '' : (form.requirement || '').trim(),
+        ...sampleFields,
         ...(deliveryDateChanged.value
           ? { delivery_change_reason: form.delivery_change_reason.trim() }
           : {}),
@@ -1104,8 +1207,9 @@ async function submitForm() {
         order_no: orderNo,
         name: form.name.trim(),
         delivery_date: form.delivery_date,
-        end_customer: form.end_customer || null,
-        requirement: (form.requirement || '').trim(),
+        end_customer: sampleMode ? null : form.end_customer || null,
+        requirement: sampleMode ? '' : (form.requirement || '').trim(),
+        ...sampleFields,
         ...(canSeeSampleOrders.value ? { order_type: form.order_type || 'production' } : {}),
       }
   saving.value = true
@@ -1126,15 +1230,24 @@ async function submitForm() {
         ElMessage.error(t('common.error'))
         return
       }
+      const uploadResult = sampleMode ? await uploadSamplePhotos(created.id) : { ok: true }
       dialogVisible.value = false
       ElMessage.success(t('order.duplicateSuccess'))
+      if (!uploadResult.ok) {
+        ElMessage.warning(t('order.samplePhotosUploadPartial'))
+      }
       await load()
       await selectOrder(created)
     } else {
       const res = await orderCreateApi(payload)
+      const created = res.data
+      const uploadResult = sampleMode ? await uploadSamplePhotos(created?.id) : { ok: true }
       dialogVisible.value = false
+      if (!uploadResult.ok) {
+        ElMessage.warning(t('order.samplePhotosUploadPartial'))
+      }
       await load()
-      await selectOrder(res.data)
+      await selectOrder(created)
     }
   } catch (e) {
     const msg = e?.errors?.order_no?.[0] || e?.errors?.customer?.[0] || e?.message || t('common.error')
@@ -1172,7 +1285,7 @@ watch(
 
 onMounted(async () => {
   window.addEventListener('resize', updateSplitHeight)
-  await Promise.all([load(), loadAttentionBanner()])
+  await Promise.all([load({ page: 1 }), loadAttentionBanner()])
   listQueryReady = true
   applyQuerySelection()
   await nextTick()
@@ -1249,6 +1362,11 @@ onMounted(async () => {
   width: 150px;
   flex-shrink: 0;
 }
+.list-pager {
+  margin-top: 12px;
+  display: flex;
+  justify-content: flex-end;
+}
 .split {
   display: flex;
   gap: 0;
@@ -1265,21 +1383,13 @@ onMounted(async () => {
 .list-pane {
   flex: 1;
   min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: visible;
+  overflow: auto;
 }
 .split.open .list-pane {
   flex: 0 0 40%;
   max-width: 40%;
-  height: 100%;
-  overflow: hidden;
-}
-.split.open .list-pane .table-scroll {
-  flex: 1 1 auto;
   min-height: 0;
-  overflow-x: auto;
+  height: 100%;
   overflow-y: auto;
 }
 .split-resizer {
@@ -1359,43 +1469,28 @@ onMounted(async () => {
   font-size: 12px;
   font-weight: 600;
 }
-.tabs-row {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  margin-bottom: 8px;
-  min-width: 0;
-}
 .order-tabs {
   flex: 1;
   min-width: 0;
-  margin-bottom: 0;
 }
-.order-tabs :deep(.el-tabs__header) {
-  margin-bottom: 0;
+.tabs-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
 }
-.order-tabs :deep(.el-tabs__nav-wrap) {
-  overflow-x: auto;
-}
-.order-tabs :deep(.el-tabs__nav-wrap.is-scrollable) {
-  padding: 0;
-}
-.order-tabs :deep(.el-tabs__nav-prev),
-.order-tabs :deep(.el-tabs__nav-next) {
-  display: none;
-}
-.list-toolbar {
-  flex: 0 0 auto;
+.tabs-tools {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-bottom: 8px;
+  margin-left: auto;
   flex-wrap: wrap;
 }
 .view-toggle :deep(.el-button) {
   padding: 8px 10px;
 }
-.list-toolbar :deep(.search-capsule) {
+.tabs-tools :deep(.search-capsule) {
   flex-shrink: 0;
 }
 .cover-grid {
@@ -1496,6 +1591,12 @@ onMounted(async () => {
   margin: 6px 0 0;
   font-size: 12px;
   line-height: 1.4;
+}
+.order-tabs {
+  margin-bottom: 8px;
+}
+.order-tabs :deep(.el-tabs__header) {
+  margin-bottom: 0;
 }
 .sort-dir-select {
   width: 100px;

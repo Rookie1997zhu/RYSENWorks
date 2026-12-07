@@ -9,8 +9,16 @@ from apps.audit.models import AuditLog
 from apps.audit.services import recordAuditChanges, snapshot, snapshotRows
 from apps.boms.import_parser import MAX_IMPORT_BYTES, BomImportError
 from apps.boms.import_service import applyBomImport
-from apps.boms.models import Bom, BomImage
-from apps.boms.serializers import BomSerializer, compressUploadedImage
+from apps.boms.models import Bom, BomImage, BomSmartImport
+from apps.boms.serializers import BomSerializer, BomSmartImportSerializer, compressUploadedImage
+from apps.boms.smart_extract import BomSmartExtractError
+from apps.boms.smart_import_service import (
+    cancelBomSmartImport,
+    confirmBomSmartImport,
+    createBomSmartImport,
+    retryBomSmartImport,
+    updateBomSmartImportPreview,
+)
 from apps.boms.tasks import enqueue_bom_document_generation
 from apps.common.gotenberg_convert import is_convertible_filename
 from apps.common.oss_storage import scheduleStorageDeletesAfterCommit
@@ -386,8 +394,19 @@ class BomImportDocumentView(APIView):
                 status=400,
             )
         try:
+            file_bytes = uploaded.read()
+            from apps.boms.import_parser import detectBomWorkbookKind
+
+            kind = detectBomWorkbookKind(file_bytes)
+            if kind != "standard":
+                return fail(
+                    "BOM_IMPORT_NONSTANDARD",
+                    "表格格式与标准 BOM 模板不一致，请使用智能导入",
+                    request=request,
+                    status=400,
+                )
             result = applyBomImport(
-                order=order, file_bytes=uploaded.read(), actor=request.user
+                order=order, file_bytes=file_bytes, actor=request.user
             )
         except BomImportError as exc:
             return fail(exc.code, exc.message, request=request, status=400)
@@ -400,4 +419,144 @@ class BomImportDocumentView(APIView):
             message="导入成功，已创建 BOM 草稿并加入生成队列",
             request=request,
             status=201,
+        )
+
+
+def _smartImportForOrder(order, import_id: int) -> BomSmartImport | None:
+    return BomSmartImport.objects.filter(order=order, pk=import_id).first()
+
+
+class BomSmartImportListCreateView(APIView):
+    """Upload xlsx/pdf for smart BOM extract, or list jobs for an order."""
+
+    permission_classes = [IsAuthenticated, RequirePermission]
+    permission_map = {"GET": "bom.create", "POST": "bom.create"}
+    parser_classes = [MultiPartParser, FormParser]
+
+    def get(self, request, order_id):
+        order = getOrderForUser(request.user, order_id)
+        qs = BomSmartImport.objects.filter(order=order).order_by("-id")[:50]
+        data = BomSmartImportSerializer(qs, many=True).data
+        return ok(data, request=request)
+
+    def post(self, request, order_id):
+        order = getOrderForUser(request.user, order_id)
+        uploaded = request.FILES.get("file")
+        if not uploaded:
+            return fail(
+                "VALIDATION_ERROR",
+                "请上传 .xlsx 或 .pdf 文件",
+                errors={"file": ["必填"]},
+                request=request,
+                status=400,
+            )
+        size = getattr(uploaded, "size", None)
+        if size is not None and size > MAX_IMPORT_BYTES:
+            return fail(
+                "BOM_IMPORT_TOO_LARGE",
+                f"文件过大，上限 {MAX_IMPORT_BYTES // (1024 * 1024)}MB",
+                request=request,
+                status=400,
+            )
+        try:
+            job = createBomSmartImport(
+                order=order, uploaded=uploaded, actor=request.user
+            )
+        except BomSmartExtractError as exc:
+            return fail(exc.code, exc.message, request=request, status=400)
+        return ok(
+            BomSmartImportSerializer(job).data,
+            message="已上传，正在识别",
+            request=request,
+            status=201,
+        )
+
+
+class BomSmartImportDetailView(APIView):
+    permission_classes = [IsAuthenticated, RequirePermission]
+    permission_code = "bom.create"
+
+    def get(self, request, order_id, import_id):
+        order = getOrderForUser(request.user, order_id)
+        job = _smartImportForOrder(order, import_id)
+        if job is None:
+            return fail("NOT_FOUND", "导入任务不存在", request=request, status=404)
+        return ok(BomSmartImportSerializer(job).data, request=request)
+
+    def patch(self, request, order_id, import_id):
+        order = getOrderForUser(request.user, order_id)
+        job = _smartImportForOrder(order, import_id)
+        if job is None:
+            return fail("NOT_FOUND", "导入任务不存在", request=request, status=404)
+        preview = request.data.get("preview")
+        if not isinstance(preview, dict):
+            return fail(
+                "VALIDATION_ERROR",
+                "preview 必须为对象",
+                request=request,
+                status=400,
+            )
+        try:
+            job = updateBomSmartImportPreview(job=job, preview=preview)
+        except BomSmartExtractError as exc:
+            return fail(exc.code, exc.message, request=request, status=400)
+        return ok(BomSmartImportSerializer(job).data, message="预览已更新", request=request)
+
+
+class BomSmartImportConfirmView(APIView):
+    permission_classes = [IsAuthenticated, RequirePermission]
+    permission_code = "bom.create"
+
+    def post(self, request, order_id, import_id):
+        order = getOrderForUser(request.user, order_id)
+        job = _smartImportForOrder(order, import_id)
+        if job is None:
+            return fail("NOT_FOUND", "导入任务不存在", request=request, status=404)
+        try:
+            bom = confirmBomSmartImport(job=job, actor=request.user)
+        except BomSmartExtractError as exc:
+            return fail(exc.code, exc.message, request=request, status=400)
+        data = BomSerializer(bom, context={"request": request}).data
+        data["smart_import_id"] = import_id
+        return ok(
+            data,
+            message="已确认并创建 BOM 草稿",
+            request=request,
+            status=201,
+        )
+
+
+class BomSmartImportCancelView(APIView):
+    permission_classes = [IsAuthenticated, RequirePermission]
+    permission_code = "bom.create"
+
+    def post(self, request, order_id, import_id):
+        order = getOrderForUser(request.user, order_id)
+        job = _smartImportForOrder(order, import_id)
+        if job is None:
+            return fail("NOT_FOUND", "导入任务不存在", request=request, status=404)
+        try:
+            job = cancelBomSmartImport(job=job)
+        except BomSmartExtractError as exc:
+            return fail(exc.code, exc.message, request=request, status=400)
+        return ok(BomSmartImportSerializer(job).data, message="已取消", request=request)
+
+
+class BomSmartImportRetryView(APIView):
+    permission_classes = [IsAuthenticated, RequirePermission]
+    permission_code = "bom.create"
+
+    def post(self, request, order_id, import_id):
+        order = getOrderForUser(request.user, order_id)
+        job = _smartImportForOrder(order, import_id)
+        if job is None:
+            return fail("NOT_FOUND", "导入任务不存在", request=request, status=404)
+        try:
+            job = retryBomSmartImport(job=job)
+        except BomSmartExtractError as exc:
+            return fail(exc.code, exc.message, request=request, status=400)
+        return ok(
+            BomSmartImportSerializer(job).data,
+            message="已重新排队识别",
+            request=request,
         )

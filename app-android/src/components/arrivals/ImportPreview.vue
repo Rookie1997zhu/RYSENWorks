@@ -2,10 +2,10 @@
   <view v-if="visible" class="fullscreen">
     <view class="head">
       <text class="title">{{ title }}</text>
-      <text class="close" @click="$emit('close')">{{ cancelLabel }}</text>
+      <AppButton variant="text" size="mini" @click="$emit('close')">{{ cancelLabel }}</AppButton>
     </view>
     <scroll-view scroll-y class="body">
-      <text class="line">{{ sheetLine }}</text>
+      <SectionHeader :title="sheetLine" />
       <text class="line">{{ countsLine }}</text>
       <text v-if="preview.sheet_changed" class="warn">{{ sheetSwitchLine }}</text>
       <text v-if="preview.problem_count" class="muted">{{ problemLine }}</text>
@@ -15,13 +15,18 @@
       </view>
     </scroll-view>
     <view class="actions">
-      <button class="ghost" @click="$emit('close')">{{ cancelLabel }}</button>
-      <button class="primary" :loading="committing" @click="$emit('confirm')">{{ confirmLabel }}</button>
+      <AppButton variant="secondary" block class="action-btn" @click="$emit('close')">{{ cancelLabel }}</AppButton>
+      <AppButton variant="primary" block class="action-btn" :loading="committing" @click="$emit('confirm')">
+        {{ confirmLabel }}
+      </AppButton>
     </view>
   </view>
 </template>
 
 <script setup>
+import AppButton from '../app/AppButton.vue'
+import SectionHeader from '../app/SectionHeader.vue'
+
 defineProps({
   visible: { type: Boolean, default: false },
   preview: { type: Object, default: () => ({}) },
@@ -39,12 +44,14 @@ defineProps({
 defineEmits(['close', 'confirm'])
 </script>
 
-<style scoped>
+<style lang="scss" scoped>
+@import '../../styles/tokens.scss';
+
 .fullscreen {
   position: fixed;
   inset: 0;
   z-index: 2000;
-  background: #f4f6f8;
+  background: $rw-bg;
   display: flex;
   flex-direction: column;
 }
@@ -54,17 +61,13 @@ defineEmits(['close', 'confirm'])
   align-items: center;
   padding: 24rpx 28rpx;
   padding-top: calc(24rpx + env(safe-area-inset-top));
-  background: #fff;
-  border-bottom: 1px solid #eef2f4;
+  background: $rw-paper;
+  border-bottom: 1px solid $rw-line;
 }
 .title {
-  font-size: 32rpx;
+  font-size: $rw-font-section;
   font-weight: 700;
-  color: #1a3a4a;
-}
-.close {
-  font-size: 26rpx;
-  color: #126b62;
+  color: $rw-brand;
 }
 .body {
   flex: 1;
@@ -74,44 +77,37 @@ defineEmits(['close', 'confirm'])
 .line {
   display: block;
   margin-bottom: 12rpx;
-  font-size: 28rpx;
-  color: #334;
+  font-size: $rw-font-aux;
+  color: $rw-text;
 }
 .warn {
   display: block;
   margin: 16rpx 0;
-  font-size: 26rpx;
-  color: #a15c07;
+  font-size: $rw-font-aux;
+  color: $rw-warn;
 }
 .muted {
   display: block;
-  font-size: 24rpx;
-  color: #889;
+  font-size: $rw-font-chip;
+  color: $rw-muted;
   margin-bottom: 12rpx;
 }
 .example {
-  background: #fff;
-  border-radius: 12rpx;
+  background: $rw-paper;
+  border-radius: $rw-radius-control;
   padding: 16rpx 20rpx;
   margin-bottom: 12rpx;
-  font-size: 24rpx;
-  color: #334;
+  font-size: $rw-font-chip;
+  color: $rw-text;
 }
 .actions {
   display: flex;
-  gap: 16rpx;
+  gap: $rw-space-md;
   padding: 16rpx 28rpx calc(16rpx + env(safe-area-inset-bottom));
-  background: #fff;
-  border-top: 1px solid #eef2f4;
+  background: $rw-paper;
+  border-top: 1px solid $rw-line;
 }
-.ghost {
+.action-btn {
   flex: 1;
-  background: #eef3f6 !important;
-  color: #1a3a4a !important;
-}
-.primary {
-  flex: 1;
-  background: #126b62 !important;
-  color: #fff !important;
 }
 </style>

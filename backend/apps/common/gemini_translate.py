@@ -87,12 +87,17 @@ def _record_failure() -> None:
 
 
 def configuredGeminiModel(ai_config: dict | None = None):
-    """Console-configured key/model first, .env GEMINI_API_KEY as fallback."""
-    from apps.common.system_settings import aiConfig
+    """Gemini SDK model only. Prefer generateText/generateJson for provider-aware calls."""
+    from apps.common.ai_client import resolveAiConfig
 
-    config = ai_config or aiConfig()
-    if not config["api_key"]:
-        raise GeminiNotConfiguredError("Gemini API key not configured")
+    try:
+        config = resolveAiConfig(ai_config)
+    except Exception as exc:
+        raise GeminiNotConfiguredError("AI API key not configured") from exc
+    if (config.get("provider") or "").lower() != "gemini":
+        raise GeminiNotConfiguredError(
+            "Current AI provider is not Gemini; use apps.common.ai_client instead"
+        )
     import google.generativeai as genai
 
     genai.configure(api_key=config["api_key"])
@@ -102,9 +107,11 @@ def configuredGeminiModel(ai_config: dict | None = None):
 def translate_html(html: str, target_lang: str, *, user_id: int | None = None) -> str:
     from apps.common.system_settings import aiConfig
 
+    from apps.common.ai_client import AiNotConfiguredError, AiRequestError, generateText
+
     ai_config = aiConfig()
     if not ai_config["api_key"]:
-        raise GeminiNotConfiguredError("Gemini API key not configured")
+        raise GeminiNotConfiguredError("AI API key not configured")
 
     if target_lang not in LANG_MAP:
         raise ValueError(f"Unsupported target_lang: {target_lang}")
@@ -119,12 +126,10 @@ def translate_html(html: str, target_lang: str, *, user_id: int | None = None) -
     cache_key = _cache_key(html, target_lang)
     cached = cache.get(cache_key)
     if cached:
-        logger.info("Gemini translate cache hit target_lang=%s user_id=%s", target_lang, user_id)
+        logger.info("AI translate cache hit target_lang=%s user_id=%s", target_lang, user_id)
         return cached
 
     _check_circuit()
-
-    model = configuredGeminiModel(ai_config)
 
     target_name = LANG_MAP[target_lang]
     prompt = (
@@ -138,18 +143,14 @@ def translate_html(html: str, target_lang: str, *, user_id: int | None = None) -
         f"HTML:\n{html}"
     )
 
-    timeout = getattr(settings, "GEMINI_TRANSLATE_TIMEOUT", 8)
     started = time.perf_counter()
     try:
-        response = model.generate_content(prompt, request_options={"timeout": timeout})
-        text = (response.text or "").strip()
-        if text.startswith("```"):
-            text = re.sub(r"^```(?:html)?\s*", "", text)
-            text = re.sub(r"\s*```$", "", text)
+        text = generateText(prompt, ai_config=ai_config)
         translated = sanitize_html(text)
         elapsed_ms = int((time.perf_counter() - started) * 1000)
         logger.info(
-            "Gemini translate ok elapsed_ms=%s target_lang=%s user_id=%s chars=%s",
+            "AI translate ok provider=%s elapsed_ms=%s target_lang=%s user_id=%s chars=%s",
+            ai_config.get("provider"),
             elapsed_ms,
             target_lang,
             user_id,
@@ -161,10 +162,12 @@ def translate_html(html: str, target_lang: str, *, user_id: int | None = None) -
         return translated
     except GeminiRateLimitError:
         raise
-    except Exception as exc:
+    except AiNotConfiguredError as exc:
+        raise GeminiNotConfiguredError(str(exc)) from exc
+    except (AiRequestError, Exception) as exc:
         elapsed_ms = int((time.perf_counter() - started) * 1000)
         logger.exception(
-            "Gemini translate failed elapsed_ms=%s target_lang=%s user_id=%s: %s",
+            "AI translate failed elapsed_ms=%s target_lang=%s user_id=%s: %s",
             elapsed_ms,
             target_lang,
             user_id,
@@ -208,9 +211,11 @@ def translate_fields(fields: dict, target_lang: str, *, user_id: int | None = No
     if not cleaned:
         return {}
 
+    from apps.common.ai_client import AiNotConfiguredError, AiRequestError, generateText
+
     ai_config = aiConfig()
     if not ai_config["api_key"]:
-        raise GeminiNotConfiguredError("Gemini API key not configured")
+        raise GeminiNotConfiguredError("AI API key not configured")
     if target_lang not in LANG_MAP:
         raise ValueError(f"Unsupported target_lang: {target_lang}")
 
@@ -224,11 +229,10 @@ def translate_fields(fields: dict, target_lang: str, *, user_id: int | None = No
     cache_key = _fields_cache_key(cleaned, target_lang)
     cached = cache.get(cache_key)
     if isinstance(cached, dict):
-        logger.info("Gemini field translate cache hit target_lang=%s user_id=%s", target_lang, user_id)
+        logger.info("AI field translate cache hit target_lang=%s user_id=%s", target_lang, user_id)
         return cached
 
     _check_circuit()
-    model = configuredGeminiModel(ai_config)
     target_name = LANG_MAP[target_lang]
     payload = json.dumps(cleaned, ensure_ascii=False)
     prompt = (
@@ -242,14 +246,14 @@ def translate_fields(fields: dict, target_lang: str, *, user_id: int | None = No
         f"JSON:\n{payload}"
     )
 
-    timeout = getattr(settings, "GEMINI_TRANSLATE_TIMEOUT", 8)
     started = time.perf_counter()
     try:
-        response = model.generate_content(prompt, request_options={"timeout": timeout})
-        translated = _parse_translated_fields(getattr(response, "text", ""), cleaned)
+        raw = generateText(prompt, ai_config=ai_config)
+        translated = _parse_translated_fields(raw, cleaned)
         elapsed_ms = int((time.perf_counter() - started) * 1000)
         logger.info(
-            "Gemini field translate ok elapsed_ms=%s target_lang=%s user_id=%s fields=%s",
+            "AI field translate ok provider=%s elapsed_ms=%s target_lang=%s user_id=%s fields=%s",
+            ai_config.get("provider"),
             elapsed_ms,
             target_lang,
             user_id,
@@ -261,13 +265,15 @@ def translate_fields(fields: dict, target_lang: str, *, user_id: int | None = No
         return translated
     except GeminiRateLimitError:
         raise
+    except AiNotConfiguredError as exc:
+        raise GeminiNotConfiguredError(str(exc)) from exc
     except GeminiTranslateError:
         _record_failure()
         raise
-    except Exception as exc:
+    except (AiRequestError, Exception) as exc:
         elapsed_ms = int((time.perf_counter() - started) * 1000)
         logger.exception(
-            "Gemini field translate failed elapsed_ms=%s target_lang=%s user_id=%s: %s",
+            "AI field translate failed elapsed_ms=%s target_lang=%s user_id=%s: %s",
             elapsed_ms,
             target_lang,
             user_id,

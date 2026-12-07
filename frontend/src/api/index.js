@@ -618,6 +618,67 @@ export function bomImportWorkbookApi(orderId, file) {
   return http.post(`/orders/${orderId}/boms/import-document/`, form, uploadRequestConfig())
 }
 
+export function bomSmartImportListApi(orderId) {
+  return http.get(`/orders/${orderId}/boms/smart-imports/`)
+}
+
+export function bomSmartImportUploadApi(orderId, file) {
+  const form = new FormData()
+  form.append('file', file)
+  return http.post(`/orders/${orderId}/boms/smart-imports/`, form, uploadRequestConfig())
+}
+
+export function bomSmartImportDetailApi(orderId, importId) {
+  return http.get(`/orders/${orderId}/boms/smart-imports/${importId}/`)
+}
+
+export function bomSmartImportUpdateApi(orderId, importId, payload) {
+  return http.patch(`/orders/${orderId}/boms/smart-imports/${importId}/`, payload)
+}
+
+export function bomSmartImportConfirmApi(orderId, importId) {
+  return http.post(`/orders/${orderId}/boms/smart-imports/${importId}/confirm/`)
+}
+
+export function bomSmartImportCancelApi(orderId, importId) {
+  return http.post(`/orders/${orderId}/boms/smart-imports/${importId}/cancel/`)
+}
+
+export function documentSmartImportListApi(orderId, targetKind) {
+  return http.get(`/orders/${orderId}/document-smart-imports/`, { params: { target_kind: targetKind } })
+}
+
+export function documentSmartImportUploadApi(orderId, targetKind, file) {
+  const form = new FormData()
+  form.append('target_kind', targetKind)
+  form.append('file', file)
+  return http.post(`/orders/${orderId}/document-smart-imports/`, form, uploadRequestConfig())
+}
+
+export function documentSmartImportDetailApi(orderId, importId) {
+  return http.get(`/orders/${orderId}/document-smart-imports/${importId}/`)
+}
+
+export function documentSmartImportUpdateApi(orderId, importId, preview) {
+  return http.patch(`/orders/${orderId}/document-smart-imports/${importId}/`, { preview })
+}
+
+export function documentSmartImportConfirmApi(orderId, importId) {
+  return http.post(`/orders/${orderId}/document-smart-imports/${importId}/confirm/`)
+}
+
+export function documentSmartImportCancelApi(orderId, importId) {
+  return http.post(`/orders/${orderId}/document-smart-imports/${importId}/cancel/`)
+}
+
+export function documentSmartImportRetryApi(orderId, importId) {
+  return http.post(`/orders/${orderId}/document-smart-imports/${importId}/retry/`)
+}
+
+export function bomSmartImportRetryApi(orderId, importId) {
+  return http.post(`/orders/${orderId}/boms/smart-imports/${importId}/retry/`)
+}
+
 export function bomDocumentListApi(orderId) {
   return http.get(`/orders/${orderId}/bom-documents/`)
 }

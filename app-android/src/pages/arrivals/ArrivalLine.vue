@@ -1,43 +1,43 @@
 <template>
-  <view>
-    <view class="line-top">
-      <text class="no">{{ row.customer_order_no || '—' }}</text>
-      <text v-if="row.change_kind === 'added'" class="tag">{{ t('arrival.added') }}</text>
-      <text v-else-if="row.change_kind === 'updated'" class="tag">{{ t('arrival.updated') }}</text>
-      <text class="status" :class="row.status">{{ statusLabel(row.status) }}</text>
-    </view>
+  <view class="line">
     <text class="name">{{ row.part_name || '—' }}</text>
+    <view class="sub-row">
+      <text class="no">{{ row.customer_order_no || '—' }}</text>
+      <StatusChip :tone="statusTone(row.status)" :label="statusLabel(row.status)" />
+    </view>
     <text v-if="row.specification" class="spec">{{ row.specification }}</text>
+    <view class="tags" v-if="row.change_kind === 'added' || row.change_kind === 'updated'">
+      <StatusChip
+        :tone="row.change_kind === 'added' ? 'success' : 'warn'"
+        :label="row.change_kind === 'added' ? t('arrival.added') : t('arrival.updated')"
+      />
+    </view>
     <view class="pair">
-      <view>
+      <view class="qty-col">
         <text class="label">{{ t('arrival.orderQty') }}</text>
-        <text>{{ arrivalCellText(row, 'order_qty') }}</text>
-        <text v-if="arrivalOldText(row, 'order_qty')" class="old">{{ arrivalOldText(row, 'order_qty') }}</text>
+        <text class="qty">{{ arrivalCellText(row, 'order_qty') }}</text>
+        <text v-if="changeText(row, 'order_qty')" class="change">{{ changeText(row, 'order_qty') }}</text>
       </view>
-      <view class="delivered-block">
+      <view class="qty-col delivered-block">
         <text class="label">{{ t('arrival.deliveredQty') }}</text>
         <view class="delivered-row">
-          <text>{{ arrivalCellText(row, 'delivered_qty') }}</text>
+          <text class="qty">{{ arrivalCellText(row, 'delivered_qty') }}</text>
           <view v-if="canAdjust" class="adjust-btns">
-            <button
-              class="adj"
+            <AppButton
+              variant="secondary"
               size="mini"
               :disabled="adjusting"
               @click.stop="$emit('adjust', row, 'decrease')"
-            >
-              −
-            </button>
-            <button
-              class="adj"
+            >−</AppButton>
+            <AppButton
+              variant="secondary"
               size="mini"
               :disabled="adjusting"
               @click.stop="$emit('adjust', row, 'increase')"
-            >
-              +
-            </button>
+            >+</AppButton>
           </view>
         </view>
-        <text v-if="arrivalOldText(row, 'delivered_qty')" class="old">{{ arrivalOldText(row, 'delivered_qty') }}</text>
+        <text v-if="changeText(row, 'delivered_qty')" class="change">{{ changeText(row, 'delivered_qty') }}</text>
       </view>
     </view>
     <view class="meta">
@@ -45,14 +45,14 @@
       <text>{{ row.supplier || '—' }}</text>
     </view>
     <view v-if="showPrices && hasPrice" class="pair">
-      <view>
+      <view class="qty-col">
         <text class="label">{{ t('arrival.unitPrice') }}</text>
-        <text>{{ arrivalCellText(row, 'unit_price') }}</text>
+        <text class="qty">{{ arrivalCellText(row, 'unit_price') }}</text>
       </view>
-      <view>
+      <view class="qty-col">
         <text class="label">{{ t('arrival.totalPrice') }}</text>
-        <text>{{ arrivalCellText(row, 'total_price') }}</text>
-        <text v-if="arrivalOldText(row, 'total_price')" class="old">{{ arrivalOldText(row, 'total_price') }}</text>
+        <text class="qty">{{ arrivalCellText(row, 'total_price') }}</text>
+        <text v-if="changeText(row, 'total_price')" class="change">{{ changeText(row, 'total_price') }}</text>
       </view>
     </view>
   </view>
@@ -61,6 +61,8 @@
 <script setup>
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import AppButton from '../../components/app/AppButton.vue'
+import StatusChip from '../../components/app/StatusChip.vue'
 import { arrivalCellText, arrivalOldText } from '../../utils/formatArrivalAmount.js'
 
 const props = defineProps({
@@ -81,47 +83,94 @@ function statusLabel(value) {
   if (value === 'partial') return t('arrival.statusPartial')
   return t('arrival.statusPending')
 }
+
+function statusTone(value) {
+  if (value === 'complete') return 'success'
+  if (value === 'partial') return 'warn'
+  return 'neutral'
+}
+
+function changeText(row, field) {
+  const oldVal = arrivalOldText(row, field)
+  if (!oldVal) return ''
+  return `${oldVal} → ${arrivalCellText(row, field)}`
+}
 </script>
 
-<style scoped>
-.line-top { display: flex; align-items: center; gap: 8rpx; }
-.no { font-size: 26rpx; font-weight: 600; color: #1a3a4a; }
-.name { display: block; margin-top: 6rpx; font-size: 28rpx; }
-.spec, .meta, .label { display: block; font-size: 24rpx; color: #7a8a94; }
-.meta { display: flex; justify-content: space-between; margin-top: 8rpx; }
-.pair { display: flex; gap: 24rpx; margin-top: 8rpx; font-size: 26rpx; }
-.delivered-block { flex: 1; }
+<style lang="scss" scoped>
+@import '../../styles/tokens.scss';
+
+.line {
+  min-width: 0;
+}
+.name {
+  display: block;
+  font-size: $rw-font-section;
+  font-weight: 600;
+  color: $rw-text;
+  line-height: 1.35;
+  word-break: break-word;
+}
+.sub-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $rw-space-sm;
+  margin-top: $rw-space-xs;
+}
+.no {
+  font-size: $rw-font-aux;
+  font-weight: 600;
+  color: $rw-brand;
+}
+.spec,
+.meta,
+.label {
+  display: block;
+  font-size: $rw-font-chip;
+  color: $rw-muted;
+}
+.tags {
+  margin-top: $rw-space-xs;
+}
+.meta {
+  display: flex;
+  justify-content: space-between;
+  margin-top: $rw-space-sm;
+}
+.pair {
+  display: flex;
+  gap: $rw-space-lg;
+  margin-top: $rw-space-sm;
+}
+.qty-col {
+  flex: 1;
+  min-width: 0;
+}
+.qty {
+  display: block;
+  font-size: $rw-font-body;
+  font-weight: 600;
+  color: $rw-text;
+}
+.change {
+  display: block;
+  margin-top: 4rpx;
+  font-size: $rw-font-chip;
+  color: $rw-warn;
+  font-weight: 600;
+}
+.delivered-block {
+  flex: 1;
+}
 .delivered-row {
   display: flex;
   align-items: center;
-  gap: 12rpx;
+  gap: $rw-space-sm;
   flex-wrap: wrap;
 }
 .adjust-btns {
   display: flex;
-  gap: 8rpx;
-}
-.adj {
-  min-width: 56rpx !important;
-  padding: 0 12rpx !important;
-  line-height: 1.6 !important;
-  background: #eef3f6 !important;
-  color: #1a3a4a !important;
-}
-.tag {
-  font-size: 20rpx;
-  color: #1a6f4a;
-  background: #e5f6ec;
-  padding: 2rpx 10rpx;
-  border-radius: 8rpx;
-}
-.status { margin-left: auto; font-size: 22rpx; color: #5a6f7a; }
-.status.complete { color: #1a7a45; }
-.status.partial { color: #a15c07; }
-.old {
-  display: block;
-  color: #98a;
-  font-size: 22rpx;
-  text-decoration: line-through;
+  gap: $rw-space-xs;
 }
 </style>

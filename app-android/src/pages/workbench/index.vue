@@ -24,7 +24,7 @@
       </view>
 
       <view class="section">
-        <text class="section-title">{{ t('workbench.todoTitle') }}</text>
+        <SectionHeader :title="t('workbench.todoTitle')" />
         <view v-if="loading && !filteredTodos.length" class="empty">{{ t('common.loading') }}</view>
         <PageState
           v-else-if="!filteredTodos.length"
@@ -39,7 +39,7 @@
         >
           <view class="todo-top">
             <text class="todo-no">{{ row.order_no || '—' }}</text>
-            <text class="level" :class="row.level">{{ levelLabel(row.level) }}</text>
+            <StatusChip :label="levelLabel(row.level)" :tone="levelTone(row.level)" />
           </view>
           <text class="todo-name">{{ row.title }}</text>
           <view class="todo-meta">
@@ -50,28 +50,24 @@
       </view>
 
       <view v-if="quickLinks.length" class="section">
-        <text class="section-title">{{ t('workbench.quickTitle') }}</text>
-        <view class="card">
-          <view
+        <SectionHeader :title="t('workbench.quickTitle')" />
+        <view class="entry-list">
+          <BusinessEntry
             v-for="link in quickLinks"
             :key="link.key"
-            class="row clickable"
+            :title="link.label"
+            :summary="link.badge"
             @click="link.go()"
-          >
-            <text class="label">{{ link.label }}</text>
-            <view class="entry-side">
-              <text v-if="link.badge" class="badge">{{ link.badge }}</text>
-              <text class="chevron">></text>
-            </view>
-          </view>
+          />
         </view>
       </view>
 
       <view class="section">
-        <view class="section-head">
-          <text class="section-title">{{ t('workbench.scheduleTitle') }}</text>
-          <text class="link" @click="goSchedule">{{ t('workbench.moreSchedule') }}</text>
-        </view>
+        <SectionHeader :title="t('workbench.scheduleTitle')">
+          <template #action>
+            <text class="link" @click="goSchedule">{{ t('workbench.moreSchedule') }}</text>
+          </template>
+        </SectionHeader>
         <view v-if="scheduleLoading && !scheduleDays.length" class="empty">{{ t('common.loading') }}</view>
         <PageState
           v-else-if="!scheduleDays.length"
@@ -112,7 +108,10 @@ import {
   orderScheduleApi,
 } from '../../api/index.js'
 import AppPage from '../../components/app/AppPage.vue'
+import BusinessEntry from '../../components/app/BusinessEntry.vue'
 import PageState from '../../components/app/PageState.vue'
+import SectionHeader from '../../components/app/SectionHeader.vue'
+import StatusChip from '../../components/app/StatusChip.vue'
 import { setNavTitle } from '../../i18n/index.js'
 import { getUser, isLoggedIn } from '../../stores/auth.js'
 import { isCustomer } from '../../utils/permissions.js'
@@ -292,6 +291,13 @@ function levelLabel(level) {
   return level || ''
 }
 
+function levelTone(level) {
+  if (level === 'overdue') return 'danger'
+  if (level === 'today') return 'warn'
+  if (level === 'soon') return 'success'
+  return 'neutral'
+}
+
 function openOrder(orderId) {
   if (!orderId) return
   uni.navigateTo({ url: `/pages/order-detail/index?id=${orderId}` })
@@ -410,157 +416,103 @@ onPullDownRefresh(() => {
 })
 </script>
 
-<style scoped>
+<style lang="scss" scoped>
+@import '../../styles/tokens.scss';
+
 .pad {
-  padding: 24rpx;
+  padding: $rw-space-lg;
 }
 .metrics {
   display: flex;
-  gap: 12rpx;
-  padding: 20rpx 20rpx 0;
+  gap: $rw-space-sm;
+  margin-bottom: $rw-space-md;
 }
 .metric {
   flex: 1;
-  background: #fff;
-  border-radius: 12rpx;
+  background: $rw-paper;
+  border-radius: $rw-radius-card;
   padding: 18rpx 8rpx;
   text-align: center;
   border: 2rpx solid transparent;
 }
 .metric.active {
-  border-color: #126b62;
+  border-color: $rw-accent;
 }
 .metric-value {
   display: block;
-  font-size: 34rpx;
+  font-size: $rw-font-section;
   font-weight: 700;
-  color: #1a3a4a;
+  color: $rw-brand;
 }
 .metric-label {
   display: block;
   margin-top: 6rpx;
-  font-size: 20rpx;
-  color: #667;
+  font-size: $rw-font-chip;
+  color: $rw-muted;
 }
-.tone-must .metric-value { color: #126b62; }
-.tone-danger .metric-value { color: #c45c4a; }
-.tone-warn .metric-value { color: #a15c07; }
-.tone-info .metric-value { color: #2a6f7a; }
+.tone-must .metric-value { color: $rw-accent; }
+.tone-danger .metric-value { color: $rw-danger; }
+.tone-warn .metric-value { color: $rw-warn; }
+.tone-info .metric-value { color: $rw-success; }
 .section {
-  padding: 20rpx 20rpx 0;
+  margin-bottom: $rw-space-lg;
 }
-.section-head {
+.entry-list {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 12rpx;
-}
-.section-title {
-  display: block;
-  font-size: 28rpx;
-  font-weight: 600;
-  color: #1a3a4a;
-  margin-bottom: 12rpx;
-}
-.section-head .section-title {
-  margin-bottom: 0;
+  flex-direction: column;
+  gap: $rw-space-sm;
 }
 .link {
-  font-size: 24rpx;
-  color: #126b62;
+  font-size: $rw-font-aux;
+  color: $rw-accent;
 }
 .card {
-  background: #fff;
-  border-radius: 12rpx;
-  padding: 20rpx 24rpx;
-  margin-bottom: 12rpx;
+  background: $rw-paper;
+  border-radius: $rw-radius-card;
+  padding: $rw-space-md $rw-space-lg;
+  margin-bottom: $rw-space-sm;
 }
 .todo-top,
 .todo-meta,
-.day-head,
-.row {
+.day-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 12rpx;
+  gap: $rw-space-sm;
 }
 .todo-no {
-  font-size: 24rpx;
+  font-size: $rw-font-aux;
   font-weight: 600;
-  color: #1a3a4a;
+  color: $rw-brand;
 }
 .todo-name {
   display: block;
-  margin-top: 8rpx;
-  font-size: 28rpx;
-  color: #222;
+  margin-top: $rw-space-xs;
+  font-size: $rw-font-body;
+  color: $rw-text;
 }
 .todo-meta {
-  margin-top: 8rpx;
-  font-size: 22rpx;
-  color: #889;
-}
-.level {
-  font-size: 20rpx;
-  padding: 2rpx 10rpx;
-  border-radius: 8rpx;
-  background: #eef2f5;
-  color: #667;
-}
-.level.overdue { background: #fceceb; color: #c45c4a; }
-.level.today { background: #fff5df; color: #a15c07; }
-.level.soon { background: #e7f3f1; color: #126b62; }
-.row {
-  padding: 22rpx 0;
-  border-bottom: 1px solid #eef2f5;
-}
-.row:last-child {
-  border-bottom: none;
-}
-.row.clickable:active {
-  opacity: 0.75;
-}
-.label {
-  font-size: 28rpx;
-  color: #1a3a4a;
-}
-.entry-side {
-  display: flex;
-  align-items: center;
-  gap: 10rpx;
-}
-.badge {
-  min-width: 36rpx;
-  padding: 0 10rpx;
-  height: 36rpx;
-  line-height: 36rpx;
-  text-align: center;
-  border-radius: 18rpx;
-  background: #c45c4a;
-  color: #fff;
-  font-size: 20rpx;
-}
-.chevron {
-  color: #889;
-  font-size: 28rpx;
+  margin-top: $rw-space-xs;
+  font-size: $rw-font-chip;
+  color: $rw-muted;
 }
 .day-date {
-  font-size: 26rpx;
+  font-size: $rw-font-aux;
   font-weight: 600;
-  color: #1a3a4a;
+  color: $rw-brand;
 }
 .day-count {
-  font-size: 22rpx;
-  color: #889;
+  font-size: $rw-font-chip;
+  color: $rw-muted;
 }
 .day-order {
-  padding: 16rpx 0;
-  border-top: 1px solid #eef2f5;
+  padding: $rw-space-md 0;
+  border-top: 1px solid $rw-line;
 }
 .empty {
   text-align: center;
-  padding: 32rpx;
-  color: #889;
-  font-size: 26rpx;
+  padding: $rw-space-xl;
+  color: $rw-muted;
+  font-size: $rw-font-aux;
 }
 </style>

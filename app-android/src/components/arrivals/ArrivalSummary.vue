@@ -4,16 +4,16 @@
       <text class="order-no" :class="{ link: row.order_id }" @click.stop="$emit('open-order')">
         {{ row.customer_order_no || '—' }}
       </text>
-      <text v-if="!row.order_id" class="tag muted">{{ unlinkedLabel }}</text>
+      <StatusChip v-if="!row.order_id" tone="neutral" :label="unlinkedLabel" />
       <ChangeBadge v-if="row.changed > 0" kind="updated" :count="row.changed" />
-      <button
+      <AppButton
         v-if="canComplete"
-        class="complete-btn"
+        variant="secondary"
         size="mini"
         @click.stop="$emit('mark-complete')"
       >
         {{ completeLabel }}
-      </button>
+      </AppButton>
     </view>
     <text class="progress">{{ progressText }}</text>
     <text class="meta">
@@ -23,10 +23,11 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import AppButton from '../app/AppButton.vue'
+import StatusChip from '../app/StatusChip.vue'
 import ChangeBadge from './ChangeBadge.vue'
 
-const props = defineProps({
+defineProps({
   row: { type: Object, required: true },
   canComplete: { type: Boolean, default: false },
   progressText: { type: String, default: '' },
@@ -38,7 +39,9 @@ const props = defineProps({
 defineEmits(['toggle', 'open-order', 'mark-complete'])
 </script>
 
-<style scoped>
+<style lang="scss" scoped>
+@import '../../styles/tokens.scss';
+
 .summary {
   padding: 8rpx 0;
 }
@@ -49,34 +52,23 @@ defineEmits(['toggle', 'open-order', 'mark-complete'])
   align-items: center;
 }
 .order-no {
-  font-size: 30rpx;
+  font-size: $rw-font-body;
   font-weight: 700;
-  color: #1a3a4a;
+  color: $rw-brand;
 }
 .order-no.link {
-  color: #126b62;
-}
-.tag.muted {
-  font-size: 22rpx;
-  color: #889;
-  background: #eef2f4;
-  padding: 2rpx 10rpx;
-  border-radius: 8rpx;
+  color: $rw-accent;
 }
 .progress {
   display: block;
   margin-top: 10rpx;
-  font-size: 26rpx;
-  color: #222;
+  font-size: $rw-font-aux;
+  color: $rw-text;
 }
 .meta {
   display: block;
   margin-top: 6rpx;
-  font-size: 24rpx;
-  color: #7a8a94;
-}
-.complete-btn {
-  background: #e6f4f2 !important;
-  color: #126b62 !important;
+  font-size: $rw-font-chip;
+  color: $rw-muted;
 }
 </style>

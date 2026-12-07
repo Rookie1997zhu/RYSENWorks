@@ -84,8 +84,8 @@ def maskSecret(secret: str) -> str:
 
 def _aiDefaults() -> dict:
     return {
-        "provider": "gemini",
-        "model": getattr(settings, "GEMINI_MODEL", "gemini-3.6-flash"),
+        "provider": "kimi",
+        "model": getattr(settings, "KIMI_MODEL", "kimi-k3"),
         "weekly_report_enabled": False,
         "weekly_report_weekday": 0,
     }
@@ -96,6 +96,16 @@ def aiConfig() -> dict:
     config = _aiDefaults()
     stored = _stored(AI_KEY)
     config.update({field: stored[field] for field in config if field in stored})
+    provider = (config.get("provider") or "kimi").strip().lower()
+    if provider not in ("kimi", "gemini"):
+        provider = "kimi"
+    config["provider"] = provider
+    if not (config.get("model") or "").strip():
+        config["model"] = (
+            getattr(settings, "KIMI_MODEL", "kimi-k3")
+            if provider == "kimi"
+            else getattr(settings, "GEMINI_MODEL", "gemini-3.6-flash")
+        )
     api_key = ""
     key_source = "none"
     key_invalid = False
@@ -105,8 +115,11 @@ def aiConfig() -> dict:
             api_key, key_source = decrypted, "console"
         else:
             key_invalid = True
-    if not api_key and getattr(settings, "GEMINI_API_KEY", ""):
-        api_key, key_source = settings.GEMINI_API_KEY, "env"
+    if not api_key:
+        if provider == "kimi" and getattr(settings, "KIMI_API_KEY", ""):
+            api_key, key_source = settings.KIMI_API_KEY, "env"
+        elif provider == "gemini" and getattr(settings, "GEMINI_API_KEY", ""):
+            api_key, key_source = settings.GEMINI_API_KEY, "env"
     config.update(api_key=api_key, key_source=key_source, key_invalid=key_invalid)
     return config
 

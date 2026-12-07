@@ -6,6 +6,9 @@
         <el-button v-if="canCreate" size="small" type="primary" @click="openDialog">
           {{ t('proforma.open') }}
         </el-button>
+        <el-button v-if="canCreate" size="small" @click="smartImportVisible = true">
+          {{ t('proforma.smartImport') }}
+        </el-button>
         <el-select
           v-if="proformas.length > 1"
           v-model="activeId"
@@ -293,22 +296,18 @@
             <el-button type="success" :loading="generating" @click="generateDocument">
               {{ t('proforma.generateDocument') }}
             </el-button>
-            <el-button :loading="importing" @click="triggerImport">
-              {{ t('proforma.importDocument') }}
-            </el-button>
-            <input
-              ref="importInputRef"
-              class="pi-import-input"
-              type="file"
-              accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-              @change="onImportFile"
-            />
           </div>
         </div>
       </template>
     </el-dialog>
 
     <StockItemPicker v-model="pickerVisible" @confirm="onPickStock" />
+    <DocumentSmartImportDialog
+      v-model="smartImportVisible"
+      :order-id="orderId"
+      target-kind="proforma"
+      @confirmed="onSmartConfirmed"
+    />
   </section>
 </template>
 
@@ -321,6 +320,7 @@ import EmptyState from '@/components/EmptyState.vue'
 import SheetFullscreen from '@/components/SheetFullscreen.vue'
 
 const UniverSheet = defineAsyncComponent(() => import('@/components/UniverSheet.vue'))
+const DocumentSmartImportDialog = defineAsyncComponent(() => import('@/components/DocumentSmartImportDialog.vue'))
 import {
   customerListApi,
   orderDetailApi,
@@ -328,7 +328,6 @@ import {
   proformaDocumentDeleteApi,
   proformaDocumentListApi,
   proformaGenerateDocumentApi,
-  proformaImportDocumentApi,
   proformaListApi,
   proformaUpdateApi,
   proformaUploadImageApi,
@@ -356,8 +355,7 @@ const sharedOrderDetail = inject('orderDetail', null)
 const loading = ref(false)
 const saving = ref(false)
 const generating = ref(false)
-const importing = ref(false)
-const importInputRef = ref(null)
+const smartImportVisible = ref(false)
 const dialogVisible = ref(false)
 const sheetRef = ref(null)
 const pickerVisible = ref(false)
@@ -1030,32 +1028,11 @@ function startPoll() {
 }
 
 
-function triggerImport() {
-  importInputRef.value?.click()
-}
-
-async function onImportFile(event) {
-  const file = event?.target?.files?.[0]
-  if (importInputRef.value) importInputRef.value.value = ''
-  if (!file) return
-  const name = (file.name || '').toLowerCase()
-  if (!name.endsWith('.xlsx')) {
-    ElMessage.error(t('proforma.importInvalidType'))
-    return
-  }
-  importing.value = true
-  try {
-    const res = await proformaImportDocumentApi(props.orderId, file)
-    ElMessage.success(t('proforma.importSuccess'))
-    applyProforma(res.data)
-    await loadList()
-    emit('changed')
-    if (!dialogVisible.value) dialogVisible.value = true
-  } catch (e) {
-    ElMessage.error(e?.message || t('proforma.importFailed'))
-  } finally {
-    importing.value = false
-  }
+async function onSmartConfirmed(result) {
+  await loadList()
+  const created = proformas.value.find((item) => item.id === result.result_proforma)
+  if (created) applyProforma(created)
+  emit('changed')
 }
 
 async function generateDocument() {

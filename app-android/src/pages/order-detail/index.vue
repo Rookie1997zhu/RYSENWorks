@@ -13,18 +13,18 @@
         <view
           class="detail-tab"
           :class="{ active: activeTab === 'overview' }"
-          @click="activeTab = 'overview'"
+          @click="switchDetailTab('overview')"
         >{{ t('orderDetail.tabOverview') }}</view>
         <view
           class="detail-tab"
           :class="{ active: activeTab === 'collaboration' }"
-          @click="activeTab = 'collaboration'"
+          @click="switchDetailTab('collaboration')"
         >{{ t('orderDetail.tabCollaboration') }}</view>
         <view
           v-if="canViewAttachmentsSection"
           class="detail-tab"
           :class="{ active: activeTab === 'files' }"
-          @click="activeTab = 'files'"
+          @click="switchDetailTab('files')"
         >{{ t('orderDetail.tabFiles') }}</view>
       </view>
 
@@ -35,7 +35,6 @@
         :stage-label-fn="stageLabel"
         :stage-mark-fn="stageMark"
         :chip-class-fn="chipClass"
-        :image-html="imageHtmlNormalized"
         :image-srcs="imageSrcs"
         :can-edit="canEditOrder"
         :can-delete="canDeleteOrder"
@@ -44,7 +43,10 @@
         :show-rollback="showRollbackBtn"
         :advancing="advancing"
         :rolling-back="rollingBack"
+        :show-arrival="showArrivalEntry"
         :show-bom="showBomEntry"
+        :show-report="showReportEntry"
+        :show-quality="showQualityEntry"
         :unnamed-label="t('orders.unnamed')"
         :start-date-label="t('orderDetail.startDate')"
         :delivery-label="t('orderDetail.delivery')"
@@ -52,18 +54,43 @@
         :delete-label="t('common.delete')"
         :advance-label="t('orderDetail.advance')"
         :rollback-label="t('orderDetail.rollback')"
-        :bom-title="t('bom.listTitle')"
         :images-label="t('orderDetail.images')"
         :no-images-label="t('orderDetail.noImages')"
+        :current-stage-label="t('orderDetail.currentStage')"
+        :next-stage-label="t('orderDetail.nextStage')"
+        :view-full-progress-label="t('orderDetail.viewFullProgress')"
+        :hide-full-progress-label="t('orderDetail.hideFullProgress')"
+        :entry-arrival-title="t('orderDetail.entryArrival')"
+        :entry-arrival-desc="t('orderDetail.entryArrivalDesc')"
+        :entry-bom-title="t('orderDetail.entryBom')"
+        :entry-bom-desc="t('orderDetail.entryBomDesc')"
+        :entry-report-title="t('orderDetail.entryReport')"
+        :entry-report-desc="t('orderDetail.entryReportDesc')"
+        :entry-quality-title="t('orderDetail.entryQuality')"
+        :entry-quality-desc="t('orderDetail.entryQualityDesc')"
         @edit="onEditOrder"
         @delete="onDeleteOrder"
         @advance="onAdvance"
         @rollback="onRollback"
+        @open-arrival="onOpenArrival"
         @open-bom="openBomList"
+        @open-report="overviewTool = 'report'"
+        @open-quality="overviewTool = 'quality'"
         @preview-images="onPreviewImages"
       >
         <template #arrival>
-          <OrderArrivalBlock v-if="!isCustomerUser" :order-no="order.order_no" />
+          <OrderArrivalBlock v-if="showArrivalEntry" ref="arrivalBlockRef" :order-no="order.order_no" />
+        </template>
+        <template #tool>
+          <view v-if="overviewTool === 'report' || overviewTool === 'quality'" class="overview-tool">
+            <view class="overview-tool-bar">
+              <AppButton variant="text" size="mini" @click="overviewTool = null">
+                {{ t('orderDetail.closePanel') }}
+              </AppButton>
+            </view>
+            <ProductionReportPanel v-if="overviewTool === 'report'" :order-id="order.id" />
+            <QualityInspectionPanel v-else :order-id="order.id" />
+          </view>
         </template>
       </OrderOverview>
 
@@ -87,14 +114,7 @@
         :normalize-html-fn="normalizeRichHtml"
         @search="onCommentSearch"
         @translate="toggleTranslation"
-      >
-        <template #panels>
-          <view v-if="!isCustomerUser" class="collab-panels">
-            <ProductionReportPanel :order-id="order.id" />
-            <QualityInspectionPanel :order-id="order.id" />
-          </view>
-        </template>
-      </OrderCollaboration>
+      />
 
       <OrderFiles
         v-else-if="activeTab === 'files' && canViewAttachmentsSection"
@@ -150,7 +170,7 @@
               {{ opt.label }}
             </view>
           </scroll-view>
-          <button class="sheet-cancel" size="mini" @click="closeMovePanel">{{ t('common.cancel') }}</button>
+          <AppButton variant="secondary" block @click="closeMovePanel">{{ t('common.cancel') }}</AppButton>
         </view>
       </view>
 
@@ -192,6 +212,7 @@ import {
   stageFolderListApi,
   stageFolderUpdateApi,
 } from '../../api/index.js'
+import AppButton from '../../components/app/AppButton.vue'
 import AppPage from '../../components/app/AppPage.vue'
 import PageState from '../../components/app/PageState.vue'
 import MessageComposer from '../../components/orders/MessageComposer.vue'
@@ -263,6 +284,11 @@ const canDeleteOrder = computed(() => can(currentUser.value, 'order.delete'))
 
 const canViewAttachmentsSection = computed(() => canViewAttachments(currentUser.value))
 const showBomEntry = computed(() => can(currentUser.value, 'bom.view'))
+const showArrivalEntry = computed(() => !isCustomerUser.value)
+const showReportEntry = computed(() => !isCustomerUser.value)
+const showQualityEntry = computed(() => !isCustomerUser.value)
+const overviewTool = ref(null)
+const arrivalBlockRef = ref(null)
 
 const showAdvanceBtn = computed(() => {
   const cur = order.value?.current_stage
@@ -276,7 +302,6 @@ const showRollbackBtn = computed(() => {
 
 const canUploadSelectedStage = computed(() => canUploadOrAdvance(userRole.value, selectedStage.value))
 
-const imageHtmlNormalized = computed(() => normalizeRichHtml(order.value?.image_html || ''))
 const imageSrcs = computed(() => extractImageSrcs(order.value?.image_html || ''))
 
 const stageFolders = computed(() => folderMap.value[selectedStage.value] || [])
@@ -337,6 +362,12 @@ const filteredComments = computed(() => {
     return text.includes(q) || author.includes(q)
   })
 })
+
+function switchDetailTab(tab) {
+  if (activeTab.value === tab) return
+  activeTab.value = tab
+  if (tab !== 'overview') overviewTool.value = null
+}
 
 function stageLabel(stage) {
   if (!stage) return '-'
@@ -955,6 +986,23 @@ function openBomList() {
   })
 }
 
+function onOpenArrival() {
+  const block = arrivalBlockRef.value
+  if (block && typeof block.openArrivals === 'function') {
+    block.openArrivals()
+    return
+  }
+  try {
+    uni.setStorageSync('arrival:pendingOpen', {
+      view: 'orders',
+      search: order.value?.order_no || '',
+    })
+  } catch {
+    /* ignore */
+  }
+  uni.switchTab({ url: '/pages/arrivals/index' })
+}
+
 function onEditOrder() {
   uni.navigateTo({ url: `/pages/order-form/index?mode=edit&id=${orderId.value}` })
 }
@@ -962,6 +1010,7 @@ function onEditOrder() {
 function clearOrdersCache() {
   try {
     uni.removeStorageSync('cache:orders:page1')
+    uni.removeStorageSync('cache:orders:page1:active:_')
   } catch {
     /* ignore */
   }
@@ -1094,33 +1143,44 @@ onShow(async () => {
 })
 </script>
 
-<style scoped>
+<style lang="scss" scoped>
+@import '../../styles/tokens.scss';
+
 .detail-tabs {
   display: flex;
-  background: #fff;
-  border-radius: 12rpx;
+  background: $rw-paper;
+  border-radius: $rw-radius-control;
   overflow: hidden;
-  margin-bottom: 8rpx;
+  margin-bottom: $rw-space-sm;
 }
 .detail-tab {
   flex: 1;
   text-align: center;
   padding: 22rpx 0;
-  font-size: 28rpx;
-  color: #667;
+  font-size: $rw-font-aux;
+  color: $rw-muted;
 }
 .detail-tab.active {
-  color: #126b62;
+  color: $rw-accent;
   font-weight: 600;
-  border-bottom: 4rpx solid #126b62;
+  border-bottom: 4rpx solid $rw-accent;
 }
-.collab-panels {
-  margin-bottom: 16rpx;
+.overview-tool {
+  margin-top: $rw-space-md;
+  padding: $rw-space-md;
+  background: $rw-paper;
+  border-radius: $rw-radius-card;
+}
+.overview-tool-bar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: $rw-space-sm;
 }
 .boot-loading {
   text-align: center;
   padding: 80rpx 24rpx;
-  color: #889;
+  color: $rw-muted;
+  font-size: $rw-font-aux;
 }
 .sheet-mask {
   position: fixed;
@@ -1132,28 +1192,25 @@ onShow(async () => {
 }
 .sheet {
   width: 100%;
-  background: #fff;
+  background: $rw-paper;
   border-radius: 24rpx 24rpx 0 0;
   padding: 28rpx 28rpx calc(28rpx + env(safe-area-inset-bottom));
   box-sizing: border-box;
 }
 .sheet-title {
   display: block;
-  font-size: 30rpx;
+  font-size: $rw-font-body;
   font-weight: 600;
-  margin-bottom: 16rpx;
-  color: #1a3a4a;
+  margin-bottom: $rw-space-md;
+  color: $rw-brand;
 }
 .sheet-list {
   max-height: 50vh;
 }
 .sheet-item {
   padding: 22rpx 8rpx;
-  border-bottom: 1px solid #eef2f4;
-  font-size: 28rpx;
-}
-.sheet-cancel {
-  margin-top: 16rpx;
-  width: 100%;
+  border-bottom: 1px solid $rw-line;
+  font-size: $rw-font-aux;
+  color: $rw-text;
 }
 </style>

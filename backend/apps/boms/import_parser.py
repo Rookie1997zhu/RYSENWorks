@@ -17,6 +17,15 @@ MAX_ITEM_ROWS = 2000
 IMAGE_MIN_BYTES = 256
 IMAGE_MAX_BYTES = 5 * 1024 * 1024
 FIRST_DATA_ROW = 4
+HEADER_ROW = 3
+
+# HM-26-235 / new template: row 3 headers (1-indexed columns)
+STANDARD_HEADERS = {
+    6: ("part", "品名"),
+    7: ("parameter", "spec", "规格", "参数", "description"),
+    13: ("q'ty", "qty", "数量", "数量(pcs)"),
+    14: ("unit price", "单价", "price"),
+}
 
 
 class BomImportError(Exception):
@@ -24,6 +33,46 @@ class BomImportError(Exception):
         self.code = code
         self.message = message
         super().__init__(message)
+
+
+def _headerMatches(value: str, aliases: tuple[str, ...]) -> bool:
+    text = (value or "").strip().lower().replace("\n", " ")
+    if not text:
+        return False
+    return any(alias in text for alias in aliases)
+
+
+def isStandardBomHeader(ws) -> bool:
+    """True only when key columns match the official BOM template."""
+    for col, aliases in STANDARD_HEADERS.items():
+        if not _headerMatches(_asText(ws.cell(HEADER_ROW, col).value), aliases):
+            return False
+    return True
+
+
+def detectBomWorkbookKind(file_bytes: bytes) -> str:
+    """Return 'standard' or 'heterogeneous' for xlsx bytes."""
+    if not file_bytes:
+        raise BomImportError("BOM_IMPORT_INVALID_TEMPLATE", "文件为空")
+    if len(file_bytes) > MAX_IMPORT_BYTES:
+        raise BomImportError(
+            "BOM_IMPORT_TOO_LARGE",
+            f"文件过大，上限 {MAX_IMPORT_BYTES // (1024 * 1024)}MB",
+        )
+    try:
+        wb = load_workbook(BytesIO(file_bytes), data_only=False, read_only=True)
+    except InvalidFileException as exc:
+        raise BomImportError("BOM_IMPORT_INVALID_TEMPLATE", "无法打开 Excel") from exc
+    except Exception as exc:
+        raise BomImportError("BOM_IMPORT_INVALID_TEMPLATE", "无法打开 Excel") from exc
+    try:
+        ws = wb.active
+        return "standard" if isStandardBomHeader(ws) else "heterogeneous"
+    finally:
+        try:
+            wb.close()
+        except Exception:
+            pass
 
 
 def _asText(value) -> str:
@@ -144,10 +193,11 @@ def parseBomWorkbook(file_bytes: bytes) -> dict:
     try:
         ws = wb.active
         wv = wb_values[ws.title]
-        header_part = _asText(ws["F3"].value).lower()
-        if "part" not in header_part and "品名" not in _asText(ws["F3"].value):
-            # soft check
-            pass
+        if not isStandardBomHeader(ws):
+            raise BomImportError(
+                "BOM_IMPORT_NONSTANDARD",
+                "表格格式与标准 BOM 模板不一致，请使用智能导入",
+            )
 
         header = {
             "title": _asText(ws["A1"].value)[:200],

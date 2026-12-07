@@ -11,46 +11,50 @@
         <text class="email">{{ user?.email || '-' }}</text>
       </view>
       <view class="avatar-actions">
-        <button class="avatar-btn" size="mini" @click="chooseAvatar">{{ t('profile.avatarChange') }}</button>
-        <button v-if="user?.avatar_url" class="avatar-btn danger" size="mini" @click="removeAvatar">
+        <AppButton variant="secondary" size="mini" @click="chooseAvatar">
+          {{ t('profile.avatarChange') }}
+        </AppButton>
+        <AppButton
+          v-if="user?.avatar_url"
+          variant="danger"
+          size="mini"
+          @click="removeAvatar"
+        >
           {{ t('profile.avatarRemove') }}
-        </button>
+        </AppButton>
       </view>
     </view>
 
     <view class="section">
-      <text class="section-title">{{ t('profile.workSection') }}</text>
-      <view class="card">
-        <view v-if="showWorkbench" class="row clickable" @click="onWorkbench">
-          <text class="label">{{ t('workbench.title') }}</text>
-          <view class="entry-side">
-            <text v-if="workbenchBadge" class="badge">{{ workbenchBadge }}</text>
-            <text class="value link">></text>
-          </view>
-        </view>
-        <view v-if="showCustomers" class="row clickable" @click="onCustomers">
-          <text class="label">{{ t('customers.title') }}</text>
-          <text class="value link">></text>
-        </view>
-        <view class="row clickable" @click="onNotifications">
-          <text class="label">{{ t('nav.notifications') }}</text>
-          <view class="entry-side">
-            <text v-if="notifyUnreadCount > 0" class="badge">{{ notifyUnreadLabel }}</text>
-            <text class="value link">></text>
-          </view>
-        </view>
-        <view v-if="showApprovals" class="row clickable" @click="onApprovals">
-          <text class="label">{{ t('approval.title') }}</text>
-          <view class="entry-side">
-            <text v-if="approvalTodo > 0" class="badge">{{ approvalTodoLabel }}</text>
-            <text class="value link">></text>
-          </view>
-        </view>
+      <SectionHeader :title="t('profile.workSection')" />
+      <view class="entry-list">
+        <BusinessEntry
+          v-if="showWorkbench"
+          :title="t('workbench.title')"
+          :summary="workbenchBadge"
+          @click="onWorkbench"
+        />
+        <BusinessEntry
+          v-if="showCustomers"
+          :title="t('customers.title')"
+          @click="onCustomers"
+        />
+        <BusinessEntry
+          :title="t('nav.notifications')"
+          :summary="notifyUnreadLabel"
+          @click="onNotifications"
+        />
+        <BusinessEntry
+          v-if="showApprovals"
+          :title="t('approval.title')"
+          :summary="approvalTodoLabel"
+          @click="onApprovals"
+        />
       </view>
     </view>
 
     <view class="section">
-      <text class="section-title">{{ t('profile.settingsSection') }}</text>
+      <SectionHeader :title="t('profile.settingsSection')" />
       <view class="card">
         <view class="row clickable" @click="onToggleLang">
           <text class="label">{{ t('profile.language') }}</text>
@@ -63,28 +67,28 @@
           <text class="value">{{ t(statusLabelKey) }}</text>
         </view>
         <view class="push-actions">
-          <button
+          <AppButton
             v-if="systemPermission === 'denied'"
-            class="push-btn"
+            variant="secondary"
             size="mini"
             @click="openSystemSettings"
           >
             {{ t('profile.pushOpenSettings') }}
-          </button>
-          <button
+          </AppButton>
+          <AppButton
             v-if="registerStatus === 'failed' || registerStatus === 'idle'"
-            class="push-btn"
+            variant="secondary"
             size="mini"
             :loading="registerStatus === 'loading'"
             @click="onRetryPush"
           >
             {{ t('profile.pushRetry') }}
-          </button>
+          </AppButton>
         </view>
       </view>
     </view>
 
-    <button class="logout-btn" @click="onLogout">{{ t('common.logout') }}</button>
+    <AppButton variant="danger" block @click="onLogout">{{ t('common.logout') }}</AppButton>
   </AppPage>
 </template>
 
@@ -100,7 +104,10 @@ import {
   notificationUnreadCountApi,
   orderAttentionApi,
 } from '../../api/index.js'
+import AppButton from '../../components/app/AppButton.vue'
 import AppPage from '../../components/app/AppPage.vue'
+import BusinessEntry from '../../components/app/BusinessEntry.vue'
+import SectionHeader from '../../components/app/SectionHeader.vue'
 import { useNotificationSettings } from '../../composables/useNotificationSettings.js'
 import { setNavTitle, syncTabBarLocale, toggleLocale } from '../../i18n/index.js'
 import { logoutAndReset } from '../../services/sessionLifecycle.js'
@@ -306,13 +313,16 @@ onShow(() => {
 })
 </script>
 
-<style scoped>
+<style lang="scss" scoped>
+@import '../../styles/tokens.scss';
+
 .hero {
   display: flex;
   flex-wrap: wrap;
-  gap: 20rpx;
+  gap: $rw-space-md;
   align-items: center;
-  margin-bottom: 20rpx;
+  margin-bottom: $rw-space-md;
+  padding: $rw-space-lg !important;
 }
 .avatar {
   width: 112rpx;
@@ -322,8 +332,8 @@ onShow(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #fff;
-  font-size: 40rpx;
+  color: $rw-paper;
+  font-size: $rw-font-title;
   font-weight: 700;
 }
 .avatar-img {
@@ -336,97 +346,62 @@ onShow(() => {
 }
 .username {
   display: block;
-  font-size: 34rpx;
+  font-size: $rw-font-section;
   font-weight: 700;
-  color: #1a3a4a;
+  color: $rw-brand;
   word-break: break-word;
 }
 .role,
 .email {
   display: block;
   margin-top: 6rpx;
-  font-size: 24rpx;
-  color: #7a8a94;
+  font-size: $rw-font-aux;
+  color: $rw-muted;
   word-break: break-word;
 }
 .avatar-actions {
   width: 100%;
   display: flex;
-  gap: 12rpx;
-}
-.avatar-btn {
-  background: #eef3f6 !important;
-  color: #1a3a4a !important;
-}
-.avatar-btn.danger {
-  color: #b91c1c !important;
+  gap: $rw-space-sm;
 }
 .section {
-  margin-bottom: 20rpx;
+  margin-bottom: $rw-space-md;
 }
-.section-title {
-  display: block;
-  margin: 8rpx 8rpx 12rpx;
-  font-size: 24rpx;
-  color: #889;
-  font-weight: 600;
+.entry-list {
+  display: flex;
+  flex-direction: column;
+  gap: $rw-space-sm;
 }
 .card {
-  background: #fff;
-  border-radius: 14rpx;
-  padding: 8rpx 24rpx;
+  background: $rw-paper;
+  border-radius: $rw-radius-card;
+  padding: $rw-space-xs $rw-space-lg;
 }
 .row {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 16rpx;
+  gap: $rw-space-md;
   padding: 28rpx 0;
-  border-bottom: 1px solid #eef2f4;
+  border-bottom: 1px solid $rw-line;
 }
 .row:last-child {
   border-bottom: none;
 }
 .label {
-  font-size: 28rpx;
-  color: #334;
+  font-size: $rw-font-body;
+  color: $rw-text;
 }
 .value {
-  font-size: 26rpx;
-  color: #7a8a94;
+  font-size: $rw-font-aux;
+  color: $rw-muted;
 }
 .value.link {
-  color: #126b62;
-}
-.entry-side {
-  display: flex;
-  align-items: center;
-  gap: 12rpx;
-}
-.badge {
-  min-width: 36rpx;
-  padding: 0 10rpx;
-  height: 36rpx;
-  line-height: 36rpx;
-  text-align: center;
-  background: #c45c4a;
-  color: #fff;
-  border-radius: 18rpx;
-  font-size: 22rpx;
+  color: $rw-accent;
 }
 .push-actions {
   display: flex;
-  gap: 12rpx;
-  padding-bottom: 20rpx;
-}
-.push-btn {
-  background: #e6f4f2 !important;
-  color: #126b62 !important;
-}
-.logout-btn {
-  margin-top: 40rpx;
-  background: #fde8e8 !important;
-  color: #b91c1c !important;
-  border-radius: 12rpx !important;
+  gap: $rw-space-sm;
+  padding-bottom: $rw-space-md;
 }
 </style>

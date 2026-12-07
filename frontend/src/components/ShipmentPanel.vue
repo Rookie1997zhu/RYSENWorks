@@ -6,6 +6,9 @@
         <el-button v-if="canCreate && !shipment" size="small" type="primary" :loading="saving" @click="createBlank">
           {{ t('shipment.create') }}
         </el-button>
+        <el-button v-if="canCreate" size="small" @click="smartImportVisible = true">
+          {{ t('shipment.smartImport') }}
+        </el-button>
         <el-select
           v-if="shipments.length > 1"
           v-model="activeId"
@@ -305,6 +308,12 @@
         </template>
       </DocumentEditorShell>
     </template>
+    <DocumentSmartImportDialog
+      v-model="smartImportVisible"
+      :order-id="orderId"
+      target-kind="shipment"
+      @confirmed="onSmartConfirmed"
+    />
   </section>
 </template>
 
@@ -327,6 +336,7 @@ import DocumentEditorShell from '@/components/DocumentEditorShell.vue'
 import EmptyState from '@/components/EmptyState.vue'
 
 const UniverSheet = defineAsyncComponent(() => import('@/components/UniverSheet.vue'))
+const DocumentSmartImportDialog = defineAsyncComponent(() => import('@/components/DocumentSmartImportDialog.vue'))
 import { registerPoll, unregisterPoll } from '@/utils/pollScheduler'
 
 const props = defineProps({
@@ -344,6 +354,7 @@ const canWrite = computed(() => canEdit.value || canCreate.value)
 
 const loading = ref(false)
 const saving = ref(false)
+const smartImportVisible = ref(false)
 const calculating = ref(false)
 const generating = ref(false)
 const shipments = ref([])
@@ -704,6 +715,13 @@ async function loadList() {
 function onSelectShipment(id) {
   const s = shipments.value.find((x) => x.id === id)
   if (s) applyShipment(s)
+}
+
+async function onSmartConfirmed(result) {
+  await loadList()
+  const created = shipments.value.find((item) => item.id === result.result_shipment)
+  if (created) applyShipment(created)
+  emit('changed')
 }
 
 function onModeChange() {

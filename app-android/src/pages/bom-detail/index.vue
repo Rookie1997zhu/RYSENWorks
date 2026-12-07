@@ -1,19 +1,19 @@
 <template>
-  <view class="page">
+  <AppPage>
     <view v-if="loading && !bom" class="empty">{{ t('common.loading') }}</view>
 
     <template v-else-if="bom">
       <view class="card">
         <view class="card-head">
           <text class="card-title">{{ bom.title || t('bom.listTitle') }}</text>
-          <button
+          <AppButton
             v-if="canWrite"
-            class="mini-btn"
+            variant="secondary"
             size="mini"
             @click="openHeaderSheet"
           >
             {{ t('bom.editHeader') }}
-          </button>
+          </AppButton>
         </view>
         <view class="row"><text class="label">{{ t('bom.version') }}</text><text class="value">{{ bom.version || '-' }}</text></view>
         <view class="row"><text class="label">{{ t('bom.docDate') }}</text><text class="value">{{ bom.doc_date || '-' }}</text></view>
@@ -40,14 +40,14 @@
       <view class="card">
         <view class="card-head">
           <text class="section-title">{{ t('bom.items') }}</text>
-          <button
+          <AppButton
             v-if="canWrite"
-            class="mini-btn"
+            variant="secondary"
             size="mini"
             @click="openItemSheet(-1)"
           >
             {{ t('bom.addItem') }}
-          </button>
+          </AppButton>
         </view>
         <view v-if="!items.length" class="empty-inline">{{ t('bom.itemsEmpty') }}</view>
         <view
@@ -78,8 +78,8 @@
             <text v-if="item.stock_item_detail" class="item-meta">{{ t('bom.stockLinked') }}: {{ item.stock_item_detail.code || item.stock_item_detail.name }}</text>
           </view>
           <view v-if="canWrite && item.row_type !== 'group'" class="item-actions">
-            <text class="action" @click="openItemSheet(index)">{{ t('common.edit') }}</text>
-            <text class="action danger" @click="onDeleteItem(index)">{{ t('common.delete') }}</text>
+            <AppButton variant="text" size="mini" @click="openItemSheet(index)">{{ t('common.edit') }}</AppButton>
+            <AppButton variant="danger" size="mini" @click="onDeleteItem(index)">{{ t('common.delete') }}</AppButton>
           </view>
         </view>
       </view>
@@ -89,15 +89,16 @@
           <text class="label">{{ genLabel(bom.generation_status) }}</text>
           <text v-if="bom.generation_error" class="value danger-text">{{ bom.generation_error }}</text>
         </view>
-        <button
+        <AppButton
           v-if="canWrite"
-          class="submit-btn"
+          variant="primary"
+          block
           :loading="generating"
           :disabled="generating || isGenerating"
           @click="onGenerate"
         >
           {{ t('bom.generate') }}
-        </button>
+        </AppButton>
       </view>
     </template>
 
@@ -109,38 +110,31 @@
           <text class="sheet-close" @click="closeHeaderSheet">{{ t('common.cancel') }}</text>
         </view>
         <scroll-view scroll-y class="sheet-body">
-          <view class="field">
-            <text class="field-label">{{ t('bom.title') }}</text>
+          <Field :label="t('bom.title')">
             <input v-model="headerForm.title" class="field-input" />
-          </view>
-          <view class="field">
-            <text class="field-label">{{ t('bom.version') }}</text>
+          </Field>
+          <Field :label="t('bom.version')">
             <input v-model="headerForm.version" class="field-input" />
-          </view>
-          <view class="field">
-            <text class="field-label">{{ t('bom.docDate') }}</text>
+          </Field>
+          <Field :label="t('bom.docDate')">
             <picker mode="date" :value="headerForm.doc_date" @change="onDocDateChange">
               <view class="field-input picker">{{ headerForm.doc_date || '-' }}</view>
             </picker>
-          </view>
-          <view class="field">
-            <text class="field-label">{{ t('bom.author') }}</text>
+          </Field>
+          <Field :label="t('bom.author')">
             <input v-model="headerForm.author" class="field-input" />
-          </view>
-          <view class="field">
-            <text class="field-label">{{ t('bom.planQuantity') }}</text>
+          </Field>
+          <Field :label="t('bom.planQuantity')">
             <input v-model="headerForm.plan_quantity" class="field-input" type="number" />
-          </view>
-          <view class="field">
-            <text class="field-label">{{ t('bom.salePrice') }}</text>
+          </Field>
+          <Field :label="t('bom.salePrice')">
             <input v-model="headerForm.sale_price" class="field-input" />
-          </view>
-          <view class="field">
-            <text class="field-label">{{ t('bom.exchangeRate') }}</text>
+          </Field>
+          <Field :label="t('bom.exchangeRate')">
             <input v-model="headerForm.exchange_rate" class="field-input" />
-          </view>
-          <view class="field">
-            <text class="field-label">{{ t('bom.status') }}</text>
+          </Field>
+          <view class="status-field">
+            <text class="status-label">{{ t('bom.status') }}</text>
             <view class="type-row">
               <view
                 class="type-btn"
@@ -158,14 +152,13 @@
               </view>
             </view>
           </view>
-          <view class="field">
-            <text class="field-label">{{ t('bom.remark') }}</text>
+          <Field :label="t('bom.remark')">
             <textarea v-model="headerForm.remark" class="field-textarea" maxlength="500" />
-          </view>
+          </Field>
         </scroll-view>
-        <button class="submit-btn" :loading="headerSaving" @click="submitHeader">
+        <AppButton variant="primary" block :loading="headerSaving" @click="submitHeader">
           {{ t('common.confirm') }}
-        </button>
+        </AppButton>
       </view>
     </view>
 
@@ -177,36 +170,28 @@
           <text class="sheet-close" @click="closeItemSheet">{{ t('common.cancel') }}</text>
         </view>
         <scroll-view scroll-y class="sheet-body">
-          <view class="field">
-            <text class="field-label">{{ t('bom.partName') }}</text>
+          <Field :label="t('bom.partName')">
             <input v-model="itemForm.part_name" class="field-input" />
-          </view>
-          <view class="field">
-            <text class="field-label">{{ t('bom.description') }}</text>
+          </Field>
+          <Field :label="t('bom.description')">
             <input v-model="itemForm.description" class="field-input" />
-          </view>
-          <view class="field">
-            <text class="field-label">{{ t('bom.materialNote') }}</text>
+          </Field>
+          <Field :label="t('bom.materialNote')">
             <input v-model="itemForm.material_note" class="field-input" />
-          </view>
-          <view class="field">
-            <text class="field-label">{{ t('bom.refNo') }}</text>
+          </Field>
+          <Field :label="t('bom.refNo')">
             <input v-model="itemForm.ref_no" class="field-input" />
-          </view>
-          <view class="field">
-            <text class="field-label">{{ t('bom.quantity') }}</text>
+          </Field>
+          <Field :label="t('bom.quantity')">
             <input v-model="itemForm.quantity" class="field-input" />
-          </view>
-          <view class="field">
-            <text class="field-label">{{ t('bom.unitPrice') }}</text>
+          </Field>
+          <Field :label="t('bom.unitPrice')">
             <input v-model="itemForm.unit_price" class="field-input" />
-          </view>
-          <view class="field">
-            <text class="field-label">{{ t('bom.remark') }}</text>
+          </Field>
+          <Field :label="t('bom.remark')">
             <textarea v-model="itemForm.remark" class="field-textarea" maxlength="500" />
-          </view>
-          <view class="field">
-            <text class="field-label">{{ t('bom.image') }}</text>
+          </Field>
+          <Field :label="t('bom.image')">
             <view class="image-row">
               <image
                 v-if="itemPreviewUrl"
@@ -215,23 +200,26 @@
                 mode="aspectFill"
                 @click="previewItemImage(itemPreviewUrl)"
               />
-              <button size="mini" :loading="imageUploading" @click="onPickImage">{{ t('bom.pickImage') }}</button>
-              <button
+              <AppButton variant="secondary" size="mini" :loading="imageUploading" @click="onPickImage">
+                {{ t('bom.pickImage') }}
+              </AppButton>
+              <AppButton
                 v-if="itemForm.image_id || itemPreviewUrl"
+                variant="text"
                 size="mini"
                 @click="onClearImage"
               >
                 {{ t('bom.clearImage') }}
-              </button>
+              </AppButton>
             </view>
-          </view>
+          </Field>
         </scroll-view>
-        <button class="submit-btn" :loading="itemSaving" @click="submitItem">
+        <AppButton variant="primary" block :loading="itemSaving" @click="submitItem">
           {{ t('common.confirm') }}
-        </button>
+        </AppButton>
       </view>
     </view>
-  </view>
+  </AppPage>
 </template>
 
 <script setup>
@@ -244,6 +232,9 @@ import {
   bomImageUploadApi,
   bomUpdateApi,
 } from '../../api/index.js'
+import AppButton from '../../components/app/AppButton.vue'
+import AppPage from '../../components/app/AppPage.vue'
+import Field from '../../components/app/Field.vue'
 import { setNavTitle } from '../../i18n/index.js'
 import { getUser, isLoggedIn } from '../../stores/auth.js'
 import { can, isCustomer } from '../../utils/permissions.js'
@@ -748,90 +739,79 @@ onUnload(() => {
 })
 </script>
 
-<style scoped>
-.page {
-  min-height: 100vh;
-  background: #f4f6f8;
-  padding: 24rpx;
-  padding-bottom: 48rpx;
-  box-sizing: border-box;
-}
+<style lang="scss" scoped>
+@import '../../styles/tokens.scss';
+
 .empty {
   text-align: center;
-  color: #7a8a94;
-  padding: 80rpx 24rpx;
-  font-size: 28rpx;
+  color: $rw-muted;
+  padding: 80rpx $rw-space-lg;
+  font-size: $rw-font-body;
 }
 .empty-inline {
   text-align: center;
-  color: #7a8a94;
-  padding: 24rpx 0;
-  font-size: 26rpx;
+  color: $rw-muted;
+  padding: $rw-space-lg 0;
+  font-size: $rw-font-aux;
 }
 .card {
-  background: #fff;
-  border-radius: 16rpx;
+  background: $rw-paper;
+  border-radius: $rw-radius-card;
   padding: 28rpx;
-  margin-bottom: 20rpx;
-  box-shadow: 0 4rpx 16rpx rgba(26, 58, 74, 0.06);
+  margin-bottom: $rw-space-md;
 }
 .card-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16rpx;
-  margin-bottom: 16rpx;
+  gap: $rw-space-md;
+  margin-bottom: $rw-space-md;
 }
 .card-title {
   flex: 1;
-  font-size: 32rpx;
+  font-size: $rw-font-section;
   font-weight: 600;
-  color: #1a3a4a;
+  color: $rw-brand;
 }
 .section-title {
-  font-size: 28rpx;
+  font-size: $rw-font-body;
   font-weight: 600;
-  color: #1a3a4a;
+  color: $rw-brand;
 }
 .row {
   display: flex;
   justify-content: space-between;
-  gap: 24rpx;
+  gap: $rw-space-lg;
   padding: 10rpx 0;
-  font-size: 26rpx;
+  font-size: $rw-font-aux;
 }
 .label {
-  color: #7a8a94;
+  color: $rw-muted;
   flex-shrink: 0;
 }
 .value {
-  color: #1a3a4a;
+  color: $rw-text;
   text-align: right;
   word-break: break-all;
 }
 .danger-text {
-  color: #c0392b;
-}
-.mini-btn {
-  background: #eef2f5;
-  color: #1a3a4a;
-  border: none;
+  color: $rw-danger;
 }
 .item-row {
   display: flex;
-  gap: 16rpx;
-  padding: 20rpx 0;
-  border-top: 1rpx solid #eef2f5;
+  gap: $rw-space-md;
+  padding: $rw-space-md 0;
+  border-top: 1rpx solid $rw-line;
 }
 .item-thumb {
   width: 96rpx;
   height: 96rpx;
-  border-radius: 12rpx;
-  background: #eef2f5;
+  border-radius: $rw-radius-control;
+  background: $rw-secondary-bg;
   flex-shrink: 0;
 }
 .item-thumb.placeholder {
-  background: #eef2f5;
+  background: $rw-secondary-bg;
 }
 .item-body {
   flex: 1;
@@ -840,48 +820,36 @@ onUnload(() => {
 .item-top {
   display: flex;
   align-items: center;
-  gap: 12rpx;
+  gap: $rw-space-sm;
 }
 .item-name {
-  font-size: 28rpx;
-  color: #1a3a4a;
+  font-size: $rw-font-body;
+  color: $rw-text;
   font-weight: 500;
 }
 .group-tag {
-  font-size: 20rpx;
-  color: #5a6a74;
-  background: #eef2f5;
+  font-size: $rw-font-chip;
+  color: $rw-muted;
+  background: $rw-secondary-bg;
   padding: 2rpx 10rpx;
-  border-radius: 8rpx;
+  border-radius: $rw-radius-chip;
 }
 .item-meta {
   display: block;
   margin-top: 6rpx;
-  font-size: 22rpx;
-  color: #7a8a94;
+  font-size: $rw-font-chip;
+  color: $rw-muted;
 }
 .item-actions {
   display: flex;
   flex-direction: column;
-  gap: 12rpx;
+  gap: $rw-space-sm;
   align-items: flex-end;
 }
-.action {
-  font-size: 24rpx;
-  color: #1a3a4a;
-}
-.action.danger {
-  color: #c0392b;
-}
-.gen-card .submit-btn {
-  margin-top: 16rpx;
-}
-.submit-btn {
-  background: #1a3a4a;
-  color: #fff;
-  border: none;
-  border-radius: 12rpx;
-  margin-top: 8rpx;
+.gen-card {
+  display: flex;
+  flex-direction: column;
+  gap: $rw-space-md;
 }
 .mask {
   position: fixed;
@@ -897,81 +865,82 @@ onUnload(() => {
 .sheet {
   width: 100%;
   max-height: 85vh;
-  background: #fff;
+  background: $rw-paper;
   border-radius: 24rpx 24rpx 0 0;
   padding: 28rpx;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
+  gap: $rw-space-md;
 }
 .sheet-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 16rpx;
 }
 .sheet-title {
-  font-size: 30rpx;
+  font-size: $rw-font-body;
   font-weight: 600;
-  color: #1a3a4a;
+  color: $rw-brand;
 }
 .sheet-close {
-  font-size: 26rpx;
-  color: #7a8a94;
+  font-size: $rw-font-aux;
+  color: $rw-muted;
 }
 .sheet-body {
   max-height: 60vh;
-  margin-bottom: 16rpx;
-}
-.field {
-  margin-bottom: 20rpx;
-}
-.field-label {
-  display: block;
-  font-size: 24rpx;
-  color: #7a8a94;
-  margin-bottom: 8rpx;
 }
 .field-input {
-  background: #f4f6f8;
-  border-radius: 12rpx;
-  padding: 18rpx 20rpx;
-  font-size: 28rpx;
-  color: #1a3a4a;
+  flex: 1;
+  min-height: 64rpx;
+  font-size: $rw-font-body;
+  color: $rw-text;
+  background: transparent;
 }
 .field-input.picker {
-  min-height: 40rpx;
+  width: 100%;
+  line-height: 64rpx;
 }
 .field-textarea {
   width: 100%;
   min-height: 140rpx;
-  background: #f4f6f8;
-  border-radius: 12rpx;
-  padding: 18rpx 20rpx;
-  font-size: 28rpx;
+  font-size: $rw-font-body;
+  color: $rw-text;
+  background: transparent;
   box-sizing: border-box;
+}
+.status-field {
+  margin-bottom: $rw-space-lg;
+}
+.status-label {
+  display: block;
+  font-size: $rw-font-aux;
+  font-weight: 600;
+  color: $rw-muted;
+  margin-bottom: 10rpx;
 }
 .type-row {
   display: flex;
-  gap: 16rpx;
+  gap: $rw-space-md;
 }
 .type-btn {
   flex: 1;
   text-align: center;
-  padding: 16rpx 0;
-  border-radius: 12rpx;
-  background: #f4f6f8;
-  color: #5a6a74;
-  font-size: 26rpx;
+  padding: $rw-space-md 0;
+  border-radius: $rw-radius-control;
+  background: $rw-bg;
+  color: $rw-muted;
+  font-size: $rw-font-aux;
 }
 .type-btn.active {
-  background: #1a3a4a;
-  color: #fff;
+  background: $rw-brand;
+  color: $rw-paper;
 }
 .image-row {
   display: flex;
   align-items: center;
-  gap: 16rpx;
+  gap: $rw-space-md;
   flex-wrap: wrap;
+  padding: $rw-space-sm 0;
 }
 </style>

@@ -6,6 +6,15 @@
         <el-button v-if="canCreate" size="small" type="primary" @click="openDialog">
           {{ t('bom.open') }}
         </el-button>
+        <el-button
+          v-if="canCreate"
+          size="small"
+          type="primary"
+          plain
+          @click="smartImportVisible = true"
+        >
+          {{ t('bom.smartImport') }}
+        </el-button>
         <el-button v-if="canCreate && bom" size="small" @click="createAnother">
           {{ t('bom.create') }}
         </el-button>
@@ -214,6 +223,7 @@
           <el-button size="small" @click="addItemRow">{{ t('bom.addItem') }}</el-button>
           <el-button size="small" @click="addGroupRow">{{ t('bom.addGroup') }}</el-button>
           <el-button size="small" @click="addProductRow">{{ t('bom.addProduct') }}</el-button>
+          <el-button size="small" @click="smartImportVisible = true">{{ t('bom.smartImport') }}</el-button>
           <el-button size="small" :loading="workbookImporting" @click="triggerWorkbookImport">{{ t('bom.importWorkbook') }}</el-button>
           <input ref="workbookImportInputRef" class="bom-workbook-import-input" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" @change="onWorkbookImportFile" />
         </div>
@@ -249,6 +259,11 @@
     </DocumentEditorShell>
 
     <StockItemPicker v-model="pickerVisible" @confirm="onPickStock" />
+    <BomSmartImportDialog
+      v-model="smartImportVisible"
+      :order-id="orderId"
+      @confirmed="onSmartImportConfirmed"
+    />
   </section>
 </template>
 
@@ -257,6 +272,7 @@ import { computed, defineAsyncComponent, onBeforeUnmount, reactive, ref, watch }
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import StockItemPicker from '@/components/StockItemPicker.vue'
+import BomSmartImportDialog from '@/components/BomSmartImportDialog.vue'
 import DocumentEditorShell from '@/components/DocumentEditorShell.vue'
 import EmptyState from '@/components/EmptyState.vue'
 
@@ -298,6 +314,7 @@ const deleting = ref(false)
 const generating = ref(false)
 const workbookImporting = ref(false)
 const workbookImportInputRef = ref(null)
+const smartImportVisible = ref(false)
 const pollingBomIds = new Set()
 const importing = ref(false)
 let importInFlight = 0
@@ -866,10 +883,22 @@ async function onWorkbookImportFile(event) {
     emit('changed')
     if (!dialogVisible.value) dialogVisible.value = true
   } catch (e) {
-    ElMessage.error(e?.message || t('bom.importFailed'))
+    if (e?.code === 'BOM_IMPORT_NONSTANDARD') {
+      ElMessage.warning(e.message || t('bom.smartImportUseInstead'))
+      smartImportVisible.value = true
+    } else {
+      ElMessage.error(e?.message || t('bom.importFailed'))
+    }
   } finally {
     workbookImporting.value = false
   }
+}
+
+async function onSmartImportConfirmed(bomData) {
+  applyBom(bomData)
+  await loadList()
+  emit('changed')
+  if (!dialogVisible.value) dialogVisible.value = true
 }
 
 function isGroupRow(row) {

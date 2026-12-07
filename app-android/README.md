@@ -101,3 +101,29 @@ npm run dev:app-android
 ### 通过标准（回填矩阵后）
 
 阻断级全部通过；体验级无 P0/P1；剩余仅为已记录 P2/延期项；`miniapp/` 无改动。
+
+## V3 阶段 A · 视觉底座与组件样板
+
+柔和商务工具风 tokens + 共享组件语义对齐；样板挂载订单列表/详情外壳（不重做信息架构）。
+
+- 说明与验收备注：[`docs/V3_PHASE_A.md`](docs/V3_PHASE_A.md)
+- tokens：`src/styles/tokens.scss`（同步 `uni.scss`）
+- 组件：`AppButton`（primary/secondary/text/danger）、`Field`、`SectionHeader`、`BusinessEntry`、`BusinessRow`
+- 样板：`pages/orders`、`pages/order-detail`（及 `OrderOverview` / `StageActions`）
+
+## V3 阶段 B · 订单列表 IA + 详情概览
+
+- 说明与验收：[`docs/V3_PHASE_B.md`](docs/V3_PHASE_B.md)
+- 列表：搜索+筛选、分段+结果/清除、`OrderListItem` 名称优先
+- 概览：来料摘要、最多四入口、流程折叠；日报/质检挂概览 Panel
+
+## V3 阶段 C · 高频业务换皮
+
+- 说明与验收：[`docs/V3_PHASE_C.md`](docs/V3_PHASE_C.md)
+- 来料 / 库存套件 / 审批套件：tokens + `AppButton`/`Field`/`SearchField` 等
+
+## V3 阶段 D · 业务完整覆盖换皮
+
+- 说明与验收：[`docs/V3_PHASE_D.md`](docs/V3_PHASE_D.md)
+- 排产 / BOM / 消息 / 我的+工作台 / 订单表单+CustomerPicker / 登录轻量
+- **阶段 E 起：** 真机 dp、窄屏、韩文、安全区与异步返回验收

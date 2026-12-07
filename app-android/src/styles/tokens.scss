@@ -1,15 +1,47 @@
-/* RYSENWorks App design tokens */
-$rw-ink: #1a3a4a;
+/* RYSENWorks App design tokens — V3 柔和商务工具风
+ * 设计参考为逻辑 CSS px；此处用 rpx 档位，真机 dp 在阶段 E 验收。
+ */
+
+/* 色板 */
+$rw-brand: #1a3a4a;
+$rw-ink: #1a3a4a; /* 兼容旧名 */
+$rw-text: #20343d;
 $rw-accent: #126b62;
-$rw-muted: #5f6e77;
-$rw-bg: #f4f6f8;
-$rw-line: #dce3e7;
+$rw-muted: #5f717a;
+$rw-bg: #f4f7f8;
 $rw-paper: #ffffff;
-$rw-danger: #b91c1c;
-$rw-warn: #865412;
-$rw-radius: 14rpx;
-$rw-page-pad-x: 28rpx;
+$rw-secondary-bg: #eaf1f3;
+$rw-line: #e2e9ec;
+$rw-danger: #9f4439;
+$rw-danger-bg: #f8ece8;
+$rw-warn: #8a5926;
+$rw-warn-bg: #f8f0e3;
+$rw-success: #155c51;
+$rw-success-bg: #e5efec;
+
+/* 圆角：内容卡 / 按钮输入 / 状态 */
+$rw-radius-card: 16rpx;
+$rw-radius-control: 12rpx;
+$rw-radius-chip: 6rpx;
+$rw-radius: $rw-radius-card;
+
+/* 间距：页左右 / 模块间 / 组内 */
+$rw-space-xs: 8rpx;
+$rw-space-sm: 12rpx;
+$rw-space-md: 16rpx;
+$rw-space-lg: 24rpx;
+$rw-space-xl: 32rpx;
+$rw-page-pad-x: 32rpx;
 $rw-page-pad-top: 24rpx;
-/* 仅内容区底部安全距；原生 tabBar 已占位，勿再叠 120rpx */
+/* 仅内容区底部安全距；原生 tabBar 已占位，勿再叠大块空白 */
 $rw-page-pad-bottom: calc(24rpx + env(safe-area-inset-bottom));
+
+/* 字级（设计参考：标题 20–22 / 区块 16 / 正文 15–16 / 辅助 13–14） */
+$rw-font-title: 40rpx;
+$rw-font-section: 32rpx;
+$rw-font-body: 30rpx;
+$rw-font-aux: 26rpx;
+$rw-font-chip: 22rpx;
+
+/* 触控 */
 $rw-tap-min: 88rpx;

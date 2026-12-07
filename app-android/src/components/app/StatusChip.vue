@@ -1,4 +1,5 @@
 <template>
+  <!-- 状态徽标：只读展示，勿伪装成可点按钮 -->
   <text class="status-chip" :class="toneClass">{{ label }}</text>
 </template>
 
@@ -26,30 +27,32 @@ const toneClass = computed(() => {
 })
 </script>
 
-<style scoped>
+<style lang="scss" scoped>
+@import '../../styles/tokens.scss';
+
 .status-chip {
   display: inline-flex;
   align-items: center;
   padding: 4rpx 12rpx;
-  border-radius: 8rpx;
-  font-size: 22rpx;
+  border-radius: $rw-radius-chip;
+  font-size: $rw-font-chip;
   font-weight: 600;
   line-height: 1.4;
 }
 .tone-neutral {
-  background: #edf2f4;
-  color: #37505f;
+  background: $rw-secondary-bg;
+  color: $rw-muted;
 }
 .tone-production,
 .tone-shipping,
 .tone-success {
-  background: #e5efec;
-  color: #155c51;
+  background: $rw-success-bg;
+  color: $rw-success;
 }
 .tone-purchase,
 .tone-warn {
-  background: #f8f0e3;
-  color: #7e5928;
+  background: $rw-warn-bg;
+  color: $rw-warn;
 }
 .tone-warehouse {
   background: #edf0fa;
@@ -57,10 +60,10 @@ const toneClass = computed(() => {
 }
 .tone-done {
   background: #eef0f2;
-  color: #53616a;
+  color: $rw-muted;
 }
 .tone-danger {
-  background: #f8ece8;
-  color: #8f3f30;
+  background: $rw-danger-bg;
+  color: $rw-danger;
 }
 </style>

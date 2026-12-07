@@ -8,39 +8,42 @@
     <view class="card">
       <text v-if="errorMsg" class="tip error">{{ errorMsg }}</text>
 
-      <text class="label">{{ t('login.username') }}</text>
-      <input
-        class="input"
-        v-model="username"
-        :placeholder="t('login.usernamePlaceholder')"
-        confirm-type="next"
-        :disabled="loggingIn"
-      />
-
-      <text class="label">{{ t('login.password') }}</text>
-      <view class="password-row">
+      <Field :label="t('login.username')">
         <input
-          class="input password-input"
-          v-model="password"
-          :password="!showPassword"
-          :placeholder="t('login.passwordPlaceholder')"
-          confirm-type="done"
+          class="input"
+          v-model="username"
+          :placeholder="t('login.usernamePlaceholder')"
+          confirm-type="next"
           :disabled="loggingIn"
-          @confirm="onLogin"
         />
-        <text class="toggle" @click="showPassword = !showPassword">
-          {{ showPassword ? t('login.hidePassword') : t('login.showPassword') }}
-        </text>
-      </view>
+      </Field>
 
-      <button
-        class="btn primary"
+      <Field :label="t('login.password')">
+        <view class="password-row">
+          <input
+            class="input password-input"
+            v-model="password"
+            :password="!showPassword"
+            :placeholder="t('login.passwordPlaceholder')"
+            confirm-type="done"
+            :disabled="loggingIn"
+            @confirm="onLogin"
+          />
+          <text class="toggle" @click="showPassword = !showPassword">
+            {{ showPassword ? t('login.hidePassword') : t('login.showPassword') }}
+          </text>
+        </view>
+      </Field>
+
+      <AppButton
+        variant="primary"
+        block
         :loading="loggingIn"
         :disabled="loggingIn"
         @click="onLogin"
       >
         {{ loggingIn ? t('login.submitting') : t('login.submit') }}
-      </button>
+      </AppButton>
     </view>
   </view>
 </template>
@@ -50,6 +53,8 @@ import { ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { useI18n } from 'vue-i18n'
 import { loginApi } from '../../api/index.js'
+import AppButton from '../../components/app/AppButton.vue'
+import Field from '../../components/app/Field.vue'
 import { isLoggedIn, setAuth } from '../../stores/auth.js'
 import {
   consumePendingNotificationNavigation,
@@ -114,11 +119,13 @@ onShow(() => {
 })
 </script>
 
-<style scoped>
+<style lang="scss" scoped>
+@import '../../styles/tokens.scss';
+
 .page {
   min-height: 100vh;
   padding: 120rpx 40rpx 40rpx;
-  background: linear-gradient(165deg, #dce8e6 0%, #f4f6f8 48%, #eef2f4 100%);
+  background: linear-gradient(165deg, #dce8e6 0%, $rw-bg 48%, #eef2f4 100%);
   box-sizing: border-box;
 }
 .hero {
@@ -129,72 +136,52 @@ onShow(() => {
   font-size: 56rpx;
   font-weight: 700;
   letter-spacing: 1rpx;
-  color: #1a3a4a;
+  color: $rw-brand;
 }
 .sub {
   display: block;
-  margin-top: 12rpx;
-  font-size: 28rpx;
-  color: #5f6e77;
+  margin-top: $rw-space-sm;
+  font-size: $rw-font-body;
+  color: $rw-muted;
 }
 .card {
-  background: #fff;
-  border-radius: 16rpx;
+  background: $rw-paper;
+  border-radius: $rw-radius-card;
   padding: 36rpx 32rpx;
-  box-shadow: 0 8rpx 28rpx rgba(26, 58, 74, 0.06);
 }
 .tip {
   display: block;
-  margin-bottom: 20rpx;
-  font-size: 26rpx;
-  color: #7a8a94;
+  margin-bottom: $rw-space-md;
+  font-size: $rw-font-aux;
+  color: $rw-muted;
 }
 .tip.error {
-  color: #b91c1c;
-}
-.label {
-  display: block;
-  margin-bottom: 10rpx;
-  font-size: 24rpx;
-  color: #5a6f7a;
-  font-weight: 600;
+  color: $rw-danger;
 }
 .input {
-  height: 88rpx;
-  margin-bottom: 24rpx;
-  padding: 0 24rpx;
-  border-radius: 12rpx;
-  background: #f4f6f8;
-  font-size: 28rpx;
+  flex: 1;
+  min-height: 64rpx;
+  font-size: $rw-font-body;
+  color: $rw-text;
+  background: transparent;
   box-sizing: border-box;
 }
 .password-row {
   position: relative;
-  margin-bottom: 24rpx;
+  display: flex;
+  align-items: center;
+  width: 100%;
 }
 .password-input {
-  margin-bottom: 0;
   padding-right: 160rpx;
   width: 100%;
 }
 .toggle {
   position: absolute;
-  right: 20rpx;
+  right: 0;
   top: 50%;
   transform: translateY(-50%);
-  font-size: 24rpx;
-  color: #126b62;
-}
-.btn {
-  margin-top: 12rpx;
-  border-radius: 12rpx !important;
-  font-size: 30rpx !important;
-}
-.btn.primary {
-  background: #126b62 !important;
-  color: #fff !important;
-}
-.btn[disabled] {
-  opacity: 0.7;
+  font-size: $rw-font-aux;
+  color: $rw-accent;
 }
 </style>

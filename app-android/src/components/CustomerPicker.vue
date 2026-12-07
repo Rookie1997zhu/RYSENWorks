@@ -34,30 +34,37 @@
       </scroll-view>
 
       <view v-if="isAdminUser" class="create-block">
-        <button
+        <AppButton
           v-if="!showCreateForm"
-          class="create-toggle"
-          size="mini"
+          variant="primary"
+          block
           @click="showCreateForm = true"
         >
           {{ t('customers.create') }}
-        </button>
+        </AppButton>
         <view v-else class="create-form">
-          <input v-model="createForm.name" class="field" :placeholder="t('customers.name')" />
-          <input v-model="createForm.contact" class="field" :placeholder="t('customers.contact')" />
-          <input v-model="createForm.phone" class="field" :placeholder="t('customers.phone')" />
-          <input v-model="createForm.address" class="field" :placeholder="t('customers.address')" />
-          <input v-model="createForm.postal_code" class="field" :placeholder="t('customers.postalCode')" />
+          <Field :label="t('customers.name')">
+            <input v-model="createForm.name" class="create-input" />
+          </Field>
+          <Field :label="t('customers.contact')">
+            <input v-model="createForm.contact" class="create-input" />
+          </Field>
+          <Field :label="t('customers.phone')">
+            <input v-model="createForm.phone" class="create-input" />
+          </Field>
+          <Field :label="t('customers.address')">
+            <input v-model="createForm.address" class="create-input" />
+          </Field>
+          <Field :label="t('customers.postalCode')">
+            <input v-model="createForm.postal_code" class="create-input" />
+          </Field>
           <view class="create-actions">
-            <button size="mini" @click="showCreateForm = false">{{ t('common.cancel') }}</button>
-            <button
-              class="primary"
-              size="mini"
-              :loading="creating"
-              @click="onCreate"
-            >
+            <AppButton variant="text" size="mini" @click="showCreateForm = false">
+              {{ t('common.cancel') }}
+            </AppButton>
+            <AppButton variant="primary" size="mini" :loading="creating" @click="onCreate">
               {{ t('customers.create') }}
-            </button>
+            </AppButton>
           </view>
         </view>
       </view>
@@ -69,6 +76,8 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { customerCreateApi, customerListApi } from '../api/index.js'
+import AppButton from './app/AppButton.vue'
+import Field from './app/Field.vue'
 import { getUser } from '../stores/auth.js'
 import { isAdmin } from '../utils/permissions.js'
 
@@ -220,7 +229,9 @@ async function onCreate() {
 }
 </script>
 
-<style scoped>
+<style lang="scss" scoped>
+@import '../styles/tokens.scss';
+
 .mask {
   position: fixed;
   inset: 0;
@@ -232,9 +243,9 @@ async function onCreate() {
 .sheet {
   width: 100%;
   max-height: 80vh;
-  background: #fff;
+  background: $rw-paper;
   border-radius: 24rpx 24rpx 0 0;
-  padding: 24rpx 28rpx calc(24rpx + env(safe-area-inset-bottom));
+  padding: $rw-space-lg 28rpx calc($rw-space-lg + env(safe-area-inset-bottom));
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -243,26 +254,27 @@ async function onCreate() {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 16rpx;
+  margin-bottom: $rw-space-md;
 }
 .sheet-title {
-  font-size: 30rpx;
+  font-size: $rw-font-body;
   font-weight: 600;
-  color: #1a3a4a;
+  color: $rw-brand;
 }
 .sheet-close {
-  font-size: 26rpx;
-  color: #667;
+  font-size: $rw-font-aux;
+  color: $rw-muted;
 }
 .search-row {
-  margin-bottom: 12rpx;
+  margin-bottom: $rw-space-sm;
 }
 .search-input {
   height: 72rpx;
   padding: 0 20rpx;
-  background: #f4f6f8;
-  border-radius: 12rpx;
-  font-size: 26rpx;
+  background: $rw-bg;
+  border-radius: $rw-radius-control;
+  font-size: $rw-font-aux;
+  color: $rw-text;
 }
 .list {
   flex: 1;
@@ -270,50 +282,41 @@ async function onCreate() {
 }
 .item {
   padding: 22rpx 4rpx;
-  border-bottom: 1px solid #eef2f5;
+  border-bottom: 1px solid $rw-line;
 }
 .item-name {
   display: block;
-  font-size: 28rpx;
-  color: #1a3a4a;
+  font-size: $rw-font-body;
+  color: $rw-text;
   font-weight: 600;
 }
 .item-meta {
   display: block;
   margin-top: 6rpx;
-  font-size: 24rpx;
-  color: #889;
+  font-size: $rw-font-aux;
+  color: $rw-muted;
 }
 .empty {
   text-align: center;
-  padding: 32rpx;
-  color: #889;
-  font-size: 26rpx;
+  padding: $rw-space-xl;
+  color: $rw-muted;
+  font-size: $rw-font-aux;
 }
 .create-block {
-  margin-top: 16rpx;
-  padding-top: 12rpx;
-  border-top: 1px solid #eef2f5;
+  margin-top: $rw-space-md;
+  padding-top: $rw-space-sm;
+  border-top: 1px solid $rw-line;
 }
-.create-toggle {
-  background: #1a3a4a !important;
-  color: #fff !important;
-}
-.create-form .field {
-  height: 68rpx;
-  margin-bottom: 12rpx;
-  padding: 0 16rpx;
-  background: #f4f6f8;
-  border-radius: 10rpx;
-  font-size: 26rpx;
+.create-input {
+  flex: 1;
+  min-height: 64rpx;
+  font-size: $rw-font-body;
+  color: $rw-text;
+  background: transparent;
 }
 .create-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 12rpx;
-}
-.create-actions .primary {
-  background: #1a3a4a !important;
-  color: #fff !important;
+  gap: $rw-space-sm;
 }
 </style>

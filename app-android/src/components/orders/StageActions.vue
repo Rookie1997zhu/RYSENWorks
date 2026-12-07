@@ -1,29 +1,31 @@
 <template>
   <view v-if="showAdvance || showRollback" class="stage-actions">
-    <button
+    <AppButton
       v-if="showAdvance"
-      class="stage-btn primary"
+      variant="primary"
       size="mini"
       :loading="advancing"
       :disabled="advancing || rollingBack"
       @click="$emit('advance')"
     >
       {{ advanceLabel }}
-    </button>
-    <button
+    </AppButton>
+    <AppButton
       v-if="showRollback"
-      class="stage-btn ghost"
+      variant="secondary"
       size="mini"
       :loading="rollingBack"
       :disabled="advancing || rollingBack"
       @click="$emit('rollback')"
     >
       {{ rollbackLabel }}
-    </button>
+    </AppButton>
   </view>
 </template>
 
 <script setup>
+import AppButton from '../app/AppButton.vue'
+
 defineProps({
   showAdvance: { type: Boolean, default: false },
   showRollback: { type: Boolean, default: false },
@@ -35,22 +37,13 @@ defineProps({
 defineEmits(['advance', 'rollback'])
 </script>
 
-<style scoped>
+<style lang="scss" scoped>
+@import '../../styles/tokens.scss';
+
 .stage-actions {
   width: 100%;
   display: flex;
-  gap: 16rpx;
-  margin-top: 8rpx;
-}
-.stage-btn {
-  border-radius: 10rpx !important;
-}
-.stage-btn.primary {
-  background: #126b62 !important;
-  color: #fff !important;
-}
-.stage-btn.ghost {
-  background: #eef3f6 !important;
-  color: #1a3a4a !important;
+  gap: $rw-space-md;
+  margin-top: $rw-space-sm;
 }
 </style>

@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="page">
     <div class="header-row">
       <h2 class="page-title">{{ t('users.title') }}</h2>

@@ -11,12 +11,14 @@
       >
         {{ opt.label }}
       </view>
-      <button class="cancel" size="mini" @click="$emit('close')">{{ cancelText }}</button>
+      <AppButton variant="secondary" block @click="$emit('close')">{{ cancelText }}</AppButton>
     </view>
   </view>
 </template>
 
 <script setup>
+import AppButton from './AppButton.vue'
+
 defineProps({
   visible: { type: Boolean, default: false },
   title: { type: String, default: '' },
@@ -33,7 +35,9 @@ function onPick(value) {
 }
 </script>
 
-<style scoped>
+<style lang="scss" scoped>
+@import '../../styles/tokens.scss';
+
 .mask {
   position: fixed;
   inset: 0;
@@ -44,30 +48,26 @@ function onPick(value) {
 }
 .sheet {
   width: 100%;
-  background: #fff;
+  background: $rw-paper;
   border-radius: 24rpx 24rpx 0 0;
   padding: 28rpx 28rpx calc(28rpx + env(safe-area-inset-bottom));
   box-sizing: border-box;
 }
 .title {
   display: block;
-  font-size: 30rpx;
+  font-size: $rw-font-body;
   font-weight: 600;
-  color: #1a3a4a;
-  margin-bottom: 16rpx;
+  color: $rw-brand;
+  margin-bottom: $rw-space-md;
 }
 .option {
   padding: 24rpx 8rpx;
-  font-size: 28rpx;
-  color: #334;
-  border-bottom: 1px solid #eef2f4;
+  font-size: $rw-font-aux;
+  color: $rw-text;
+  border-bottom: 1px solid $rw-line;
 }
 .option.active {
-  color: #126b62;
+  color: $rw-accent;
   font-weight: 600;
-}
-.cancel {
-  margin-top: 20rpx;
-  width: 100%;
 }
 </style>

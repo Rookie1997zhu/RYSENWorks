@@ -1,52 +1,53 @@
 <template>
   <AppPage tab>
-    <view v-if="isCustomerUser" class="access-denied">
-      <text>{{ t('inventory.accessDenied') }}</text>
-    </view>
+    <PageState v-if="isCustomerUser" :title="t('inventory.accessDenied')" />
 
     <template v-else>
-    <view v-if="!canOperate" class="readonly-tip">{{ t('inventory.readonlyHint') }}</view>
+      <view v-if="!canOperate" class="readonly-tip">{{ t('inventory.readonlyHint') }}</view>
 
-    <SearchField
-      v-model="searchInput"
-      :placeholder="t('inventory.search')"
-      :confirm-text="t('common.search')"
-      @confirm="onSearchConfirm"
-    />
-    <view v-if="canOperate" class="create-row">
-      <text class="create-link" @click="openCreate">{{ t('common.create') }}</text>
-    </view>
-
-    <SkeletonList v-if="loading && !items.length" />
-    <view v-else-if="!items.length" class="empty">{{ t('inventory.empty') }}</view>
-
-    <view
-      v-for="item in items"
-      :key="item.id"
-      class="card"
-      @click="openDetail(item)"
-    >
-      <image
-        v-if="item.image_url"
-        class="thumb"
-        :src="item.image_url"
-        mode="aspectFill"
-      />
-      <view v-else class="thumb placeholder" />
-      <view class="info">
-        <text class="name">{{ item.product_detail?.name || '-' }}</text>
-        <text class="code">{{ item.product_detail?.code || '-' }} · {{ item.model_no || '-' }}</text>
-        <text class="qty" :class="{ zero: (item.quantity || 0) <= 0 }">
-          {{ item.quantity ?? 0 }}
-          <text v-if="(item.quantity || 0) <= 0" class="zero-label">{{ t('inventory.zeroStock') }}</text>
-        </text>
-        <text class="meta">{{ t('inventory.shelf') }}: {{ item.shelf_location || '-' }}</text>
-        <text class="supplier">{{ t('inventory.supplier') }}: {{ item.supplier_name || '-' }}</text>
+      <view class="tools-row">
+        <view class="tools-search">
+          <SearchField
+            v-model="searchInput"
+            :placeholder="t('inventory.search')"
+            :confirm-text="t('common.search')"
+            @confirm="onSearchConfirm"
+          />
+        </view>
+        <AppButton v-if="canOperate" variant="text" size="mini" @click="openCreate">
+          {{ t('common.create') }}
+        </AppButton>
       </view>
-    </view>
 
-    <view v-if="loadingMore" class="footer">{{ t('common.loadingMore') }}</view>
-    <view v-else-if="!hasMore && items.length" class="footer">{{ t('common.noMore') }}</view>
+      <SkeletonList v-if="loading && !items.length" />
+      <PageState v-else-if="!items.length" :title="t('inventory.empty')" />
+
+      <view
+        v-for="item in items"
+        :key="item.id"
+        class="card"
+        @click="openDetail(item)"
+      >
+        <BusinessRow
+          :title="item.product_detail?.name || '-'"
+          :meta="rowMeta(item)"
+          :value="item.quantity ?? 0"
+          :unit="(item.quantity || 0) <= 0 ? t('inventory.zeroStock') : ''"
+        >
+          <template #leading>
+            <image
+              v-if="item.image_url"
+              class="thumb"
+              :src="item.image_url"
+              mode="aspectFill"
+            />
+            <view v-else class="thumb placeholder" />
+          </template>
+        </BusinessRow>
+      </view>
+
+      <view v-if="loadingMore" class="footer">{{ t('common.loadingMore') }}</view>
+      <view v-else-if="!hasMore && items.length" class="footer">{{ t('common.noMore') }}</view>
     </template>
   </AppPage>
 </template>
@@ -56,7 +57,10 @@ import { computed, ref, watch } from 'vue'
 import { onPullDownRefresh, onReachBottom, onShow } from '@dcloudio/uni-app'
 import { useI18n } from 'vue-i18n'
 import { inventoryListApi } from '../../api/index.js'
+import AppButton from '../../components/app/AppButton.vue'
 import AppPage from '../../components/app/AppPage.vue'
+import BusinessRow from '../../components/app/BusinessRow.vue'
+import PageState from '../../components/app/PageState.vue'
 import SearchField from '../../components/app/SearchField.vue'
 import SkeletonList from '../../components/SkeletonList.vue'
 import { setNavTitle, syncTabBarLocale } from '../../i18n/index.js'
@@ -77,6 +81,13 @@ let searchTimer = null
 const canOperate = computed(() => canOperateInventory(getUser()))
 const isCustomerUser = computed(() => isCustomer(getUser()))
 const hasMore = computed(() => page.value < totalPages.value)
+
+function rowMeta(item) {
+  const code = item.product_detail?.code || '-'
+  const model = item.model_no || '-'
+  const shelf = item.shelf_location || '-'
+  return `${code} · ${model} · ${t('inventory.shelf')} ${shelf}`
+}
 
 function openDetail(item) {
   const productId = item.product || item.product_detail?.id
@@ -174,124 +185,54 @@ onReachBottom(() => {
 })
 </script>
 
-<style scoped>
-.page {
-  min-height: 100vh;
-  padding: 24rpx 28rpx calc(120rpx + env(safe-area-inset-bottom));
-  background: #f4f6f8;
-  box-sizing: border-box;
-}
-.access-denied {
-  text-align: center;
-  padding: 80rpx 32rpx;
-  color: #889;
-  font-size: 28rpx;
-}
+<style lang="scss" scoped>
+@import '../../styles/tokens.scss';
+
 .readonly-tip {
-  background: #fff7e6;
-  color: #8a6d3b;
-  font-size: 24rpx;
-  padding: 20rpx 24rpx;
-  border-radius: 12rpx;
-  margin-bottom: 16rpx;
+  background: $rw-warn-bg;
+  color: $rw-warn;
+  font-size: $rw-font-chip;
+  padding: $rw-space-lg;
+  border-radius: $rw-radius-control;
+  margin-bottom: $rw-space-md;
   line-height: 1.5;
 }
-.search-row {
+.tools-row {
   display: flex;
-  gap: 12rpx;
-  align-items: center;
-  margin-bottom: 20rpx;
+  align-items: flex-start;
+  gap: $rw-space-sm;
+  margin-bottom: $rw-space-md;
 }
-.search-input {
-  flex: 1;
-  height: 72rpx;
-  padding: 0 20rpx;
-  background: #fff;
-  border-radius: 12rpx;
-  font-size: 26rpx;
-}
-.search-btn {
-  background: #1a3a4a !important;
-  color: #fff !important;
-}
-.create-btn {
-  background: #2a6f7a !important;
-}
-.card {
-  display: flex;
-  gap: 20rpx;
-  background: #fff;
-  border-radius: 14rpx;
-  padding: 24rpx;
-  margin-bottom: 20rpx;
-}
-.thumb {
-  width: 120rpx;
-  height: 120rpx;
-  border-radius: 12rpx;
-  flex-shrink: 0;
-  background: #eef2f5;
-}
-.thumb.placeholder {
-  background: #eef2f5;
-}
-.info {
+.tools-search {
   flex: 1;
   min-width: 0;
 }
-.create-row {
-  margin: -8rpx 0 16rpx;
-  text-align: right;
+.tools-search :deep(.search-field) {
+  margin-bottom: 0;
 }
-.create-link {
-  font-size: 26rpx;
-  color: #126b62;
-  font-weight: 600;
+.card {
+  margin-bottom: $rw-space-md;
+  border-radius: $rw-radius-card;
+  overflow: hidden;
+  background: $rw-paper;
 }
-.name {
+.card :deep(.row) {
+  padding: $rw-space-md $rw-space-lg;
+}
+.thumb {
+  width: 96rpx;
+  height: 96rpx;
+  border-radius: $rw-radius-control;
+  background: $rw-secondary-bg;
   display: block;
-  font-size: 30rpx;
-  font-weight: 600;
-  color: #1a3a4a;
 }
-.code {
-  display: block;
-  margin-top: 6rpx;
-  font-size: 24rpx;
-  color: #7a8a94;
+.thumb.placeholder {
+  background: $rw-secondary-bg;
 }
-.qty {
-  display: block;
-  margin-top: 10rpx;
-  font-size: 36rpx;
-  font-weight: 700;
-  color: #126b62;
-}
-.qty.zero {
-  color: #b91c1c;
-}
-.zero-label {
-  margin-left: 12rpx;
-  font-size: 22rpx;
-  font-weight: 600;
-}
-.meta {
-  display: block;
-  margin-top: 8rpx;
-  font-size: 24rpx;
-  color: #7a8a94;
-}
-.supplier {
-  display: block;
-  margin-top: 8rpx;
-  font-size: 24rpx;
-  color: #889;
-}
-.empty,
 .footer {
   text-align: center;
   padding: 32rpx;
-  color: #889;
-  font-size: 26rpx;
+  color: $rw-muted;
+  font-size: $rw-font-aux;
 }
 </style>

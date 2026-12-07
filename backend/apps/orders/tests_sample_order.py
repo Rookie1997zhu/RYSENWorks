@@ -33,8 +33,11 @@ class SampleOrderVisibilityTests(TestCase):
             customer=self.customer,
             created_by=self.admin,
             delivery_date=today,
-            current_stage=Order.Stage.PRODUCTION,
+            current_stage=Order.Stage.ORDER,
             order_type=Order.OrderType.SAMPLE,
+            sample_cost="12.50",
+            sample_shipping_fee="3.00",
+            sample_currency="CNY",
         )
         self.sample_done = Order.objects.create(
             order_no="RY-SAMPLE-D",
@@ -77,11 +80,47 @@ class SampleOrderVisibilityTests(TestCase):
                 "name": "新样品",
                 "delivery_date": str(timezone.localdate()),
                 "order_type": "sample",
+                "sample_cost": "20.00",
+                "sample_shipping_fee": "5.50",
+                "sample_currency": "cny",
             },
             format="json",
         )
         self.assertEqual(res.status_code, 201, res.data)
-        self.assertEqual(res.data["data"]["order_type"], "sample")
+        data = res.data["data"]
+        self.assertEqual(data["order_type"], "sample")
+        self.assertIsNone(data.get("end_customer"))
+        self.assertEqual(data.get("requirement") or "", "")
+        self.assertEqual(data["current_stage"], "order")
+        self.assertEqual(str(data["sample_cost"]), "20.00")
+        self.assertEqual(str(data["sample_shipping_fee"]), "5.50")
+        self.assertEqual(data["sample_currency"], "CNY")
+
+    def test_sample_advance_order_to_done(self):
+        client = self._client(self.purchase)
+        res = client.post(f"/api/orders/{self.sample_active.id}/advance/")
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(res.data["data"]["current_stage"], "done")
+
+    def test_sample_advance_rejects_non_order_stage(self):
+        self.sample_active.current_stage = Order.Stage.PURCHASE
+        self.sample_active.save(update_fields=["current_stage", "updated_at"])
+        client = self._client(self.admin)
+        res = client.post(f"/api/orders/{self.sample_active.id}/advance/")
+        self.assertEqual(res.status_code, 400, res.data)
+        self.assertEqual(res.data["code"], "SAMPLE_STAGE_NOT_ALLOWED")
+
+    def test_sample_rollback_done_to_order(self):
+        client = self._client(self.admin)
+        res = client.post(f"/api/orders/{self.sample_done.id}/rollback/")
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(res.data["data"]["current_stage"], "order")
+
+    def test_sample_complete_production_rejected(self):
+        client = self._client(self.admin)
+        res = client.post(f"/api/orders/{self.sample_active.id}/complete-production/")
+        self.assertEqual(res.status_code, 400, res.data)
+        self.assertEqual(res.data["code"], "SAMPLE_STAGE_NOT_ALLOWED")
 
     def test_warehouse_cannot_create_sample(self):
         client = self._client(self.warehouse)

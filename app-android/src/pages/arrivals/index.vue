@@ -1,6 +1,6 @@
 <template>
-  <view class="page">
-    <view v-if="isCustomerUser" class="empty">{{ t('arrival.accessDenied') }}</view>
+  <AppPage tab>
+    <PageState v-if="isCustomerUser" :title="t('arrival.accessDenied')" />
 
     <template v-else>
       <view v-if="freshCount > 0" class="banner" @click="refreshFresh">
@@ -9,39 +9,45 @@
       </view>
 
       <view class="head-row">
-        <button v-if="canImport" class="primary-btn" size="mini" :loading="previewing" @click="pickFile">
-          {{ t('arrival.import') }}
-        </button>
+        <AppButton
+          v-if="canImport"
+          variant="primary"
+          size="mini"
+          :loading="previewing"
+          @click="pickFile"
+        >{{ t('arrival.import') }}</AppButton>
         <text v-if="latestText" class="latest">{{ latestText }}</text>
       </view>
 
-      <view class="chips">
-        <text class="chip" :class="{ active: viewMode === 'lines' }" @click="setView('lines')">{{ t('arrival.viewLines') }}</text>
-        <text class="chip" :class="{ active: viewMode === 'orders' }" @click="setView('orders')">{{ t('arrival.viewOrders') }}</text>
-      </view>
-      <view class="chips">
-        <text
-          v-for="item in bucketOptions"
-          :key="item"
-          class="chip"
-          :class="{ active: bucket === item }"
-          @click="setBucket(item)"
-        >{{ bucketLabel(item) }}</text>
+      <view class="tabs-row">
+        <view class="tab" :class="{ active: viewMode === 'lines' }" @click="setView('lines')">
+          {{ t('arrival.viewLines') }}
+        </view>
+        <view class="tab" :class="{ active: viewMode === 'orders' }" @click="setView('orders')">
+          {{ t('arrival.viewOrders') }}
+        </view>
       </view>
 
-      <view class="search-row">
-        <input
-          class="search-input"
-          v-model="listSearch"
-          :placeholder="t('arrival.searchPlaceholder')"
-          confirm-type="search"
-          @confirm="onSearchConfirm"
-        />
-        <button class="search-btn" size="mini" @click="onSearchConfirm">{{ t('common.search') }}</button>
+      <view class="tools-row">
+        <view class="tools-search">
+          <SearchField
+            v-model="listSearch"
+            :placeholder="t('arrival.searchPlaceholder')"
+            :confirm-text="t('common.search')"
+            @confirm="onSearchConfirm"
+          />
+        </view>
+        <AppButton variant="secondary" size="mini" @click="statusFilterVisible = true">
+          {{ t('common.filter') }}
+        </AppButton>
       </view>
-      <view class="toggle" @click="toggleChanged">
-        <text class="toggle-box" :class="{ on: changedOnly }">{{ changedOnly ? '✓' : '' }}</text>
-        <text>{{ t('arrival.changedOnly') }}</text>
+
+      <view class="filter-meta">
+        <text class="bucket-label">{{ bucketLabel(bucket) }}</text>
+        <view class="toggle" @click="toggleChanged">
+          <text class="toggle-box" :class="{ on: changedOnly }">{{ changedOnly ? '✓' : '' }}</text>
+          <text>{{ t('arrival.changedOnly') }}</text>
+        </view>
       </view>
 
       <view v-if="removedTotal > 0" class="card removed" @click="removedOpen = !removedOpen">
@@ -58,7 +64,7 @@
       </view>
 
       <view v-if="loading && !currentRows.length" class="empty">{{ t('common.loading') }}</view>
-      <view v-else-if="!currentRows.length" class="empty">{{ t('arrival.empty') }}</view>
+      <PageState v-else-if="!currentRows.length" :title="t('arrival.empty')" />
 
       <template v-else-if="viewMode === 'lines'">
         <view v-for="row in rows" :key="row.id" class="card" :class="{ changed: row.is_changed }">
@@ -126,8 +132,18 @@
         @close="previewVisible = false"
         @confirm="confirmImport"
       />
+
+      <FilterSheet
+        :visible="statusFilterVisible"
+        :title="t('arrival.status')"
+        :options="bucketFilterOptions"
+        :model-value="bucket"
+        :cancel-text="t('common.cancel')"
+        @update:model-value="onBucketFilter"
+        @close="statusFilterVisible = false"
+      />
     </template>
-  </view>
+  </AppPage>
 </template>
 
 <script setup>
@@ -146,6 +162,13 @@ import {
   arrivalRowAdjustDeliveredApi,
   arrivalUnreadApi,
 } from '../../api/index.js'
+import AppButton from '../../components/app/AppButton.vue'
+import AppPage from '../../components/app/AppPage.vue'
+import FilterSheet from '../../components/app/FilterSheet.vue'
+import PageState from '../../components/app/PageState.vue'
+import SearchField from '../../components/app/SearchField.vue'
+import ArrivalSummary from '../../components/arrivals/ArrivalSummary.vue'
+import ImportPreview from '../../components/arrivals/ImportPreview.vue'
 import { setNavTitle } from '../../i18n/index.js'
 import { pickSingleAndroidFile } from '../../services/androidFiles.js'
 import { getUser, isLoggedIn } from '../../stores/auth.js'
@@ -156,8 +179,6 @@ import {
 } from '../../utils/formatArrivalAmount.js'
 import { can, isCustomer } from '../../utils/permissions.js'
 import ArrivalLine from './ArrivalLine.vue'
-import ArrivalSummary from '../../components/arrivals/ArrivalSummary.vue'
-import ImportPreview from '../../components/arrivals/ImportPreview.vue'
 
 const VIEW_KEY = 'arrival:view'
 const PAGE_SIZE = 20
@@ -185,9 +206,18 @@ const adjustingIds = ref([])
 const viewMode = ref('lines')
 const bucket = ref('open')
 const bucketOptions = ['open', 'complete', 'unlinked']
+const statusFilterVisible = ref(false)
 const listSearch = ref('')
 const searchQuery = ref('')
 const changedOnly = ref(false)
+const bucketFilterOptions = computed(() =>
+  bucketOptions.map((item) => ({ value: item, label: bucketLabel(item) })),
+)
+
+function onBucketFilter(value) {
+  if (!value || value === bucket.value) return
+  setBucket(value)
+}
 const rows = ref([])
 const orders = ref([])
 const loading = ref(false)
@@ -635,114 +665,123 @@ onReachBottom(() => {
 })
 </script>
 
-<style scoped>
-.page {
-  min-height: 100vh;
-  padding: 24rpx 28rpx 48rpx;
-  background: #f4f6f8;
-  box-sizing: border-box;
-}
+<style lang="scss" scoped>
+@import '../../styles/tokens.scss';
+
 .banner {
   display: flex;
   justify-content: space-between;
-  gap: 16rpx;
-  background: #fff6e8;
-  color: #8a5a12;
-  border-radius: 12rpx;
-  padding: 20rpx 24rpx;
-  margin-bottom: 16rpx;
+  gap: $rw-space-md;
+  background: $rw-warn-bg;
+  color: $rw-warn;
+  border-radius: $rw-radius-control;
+  padding: $rw-space-lg;
+  margin-bottom: $rw-space-md;
 }
-.banner-text { flex: 1; font-size: 26rpx; }
-.banner-action { font-size: 26rpx; font-weight: 600; }
-.head-row { margin-bottom: 12rpx; }
-.latest { display: block; margin-top: 8rpx; font-size: 22rpx; color: #7a8a94; }
-.chips { display: flex; flex-wrap: wrap; gap: 12rpx; margin-bottom: 12rpx; }
-.chip {
-  padding: 10rpx 18rpx;
-  border-radius: 999rpx;
-  background: #fff;
-  font-size: 24rpx;
-  color: #5a6f7a;
+.banner-text { flex: 1; font-size: $rw-font-aux; }
+.banner-action { font-size: $rw-font-aux; font-weight: 600; }
+.head-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: $rw-space-xs;
+  margin-bottom: $rw-space-sm;
 }
-.chip.active { background: #1a3a4a; color: #fff; }
-.search-row { display: flex; gap: 12rpx; align-items: center; margin-bottom: 12rpx; }
-.search-input {
+.latest { font-size: $rw-font-chip; color: $rw-muted; }
+.tabs-row {
+  display: flex;
+  background: $rw-paper;
+  border-radius: $rw-radius-control;
+  overflow: hidden;
+  margin-bottom: $rw-space-sm;
+}
+.tab {
   flex: 1;
-  height: 72rpx;
-  padding: 0 20rpx;
-  background: #fff;
-  border-radius: 12rpx;
-  font-size: 26rpx;
+  text-align: center;
+  padding: 22rpx 0;
+  font-size: $rw-font-aux;
+  color: $rw-muted;
 }
-.search-btn, .primary-btn { background: #1a3a4a !important; color: #fff !important; }
-.toggle { display: flex; align-items: center; gap: 12rpx; margin-bottom: 16rpx; font-size: 26rpx; color: #334; }
+.tab.active {
+  color: $rw-brand;
+  font-weight: 600;
+  border-bottom: 4rpx solid $rw-accent;
+}
+.tools-row {
+  display: flex;
+  align-items: flex-start;
+  gap: $rw-space-sm;
+  margin-bottom: $rw-space-sm;
+}
+.tools-search {
+  flex: 1;
+  min-width: 0;
+}
+.tools-search :deep(.search-field) {
+  margin-bottom: 0;
+}
+.filter-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $rw-space-sm;
+  margin-bottom: $rw-space-md;
+}
+.bucket-label {
+  font-size: $rw-font-aux;
+  color: $rw-muted;
+  font-weight: 600;
+}
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: $rw-space-sm;
+  font-size: $rw-font-aux;
+  color: $rw-text;
+}
 .toggle-box {
   width: 32rpx;
   height: 32rpx;
   line-height: 32rpx;
   text-align: center;
-  border: 1px solid #9ab;
+  border: 1px solid $rw-line;
   border-radius: 6rpx;
   font-size: 22rpx;
   color: #fff;
 }
-.toggle-box.on { background: #1a3a4a; border-color: #1a3a4a; }
+.toggle-box.on {
+  background: $rw-brand;
+  border-color: $rw-brand;
+}
 .card {
-  background: #fff;
-  border-radius: 14rpx;
-  padding: 20rpx;
-  margin-bottom: 16rpx;
+  background: $rw-paper;
+  border-radius: $rw-radius-card;
+  padding: $rw-space-lg;
+  margin-bottom: $rw-space-md;
 }
-.card.changed, .nested.changed { background: #f4faf6; }
-.order-title { display: flex; flex-wrap: wrap; gap: 8rpx; align-items: center; }
-.order-no { font-size: 30rpx; font-weight: 600; color: #1a3a4a; }
-.order-no.link { color: #1a6f8a; }
-.progress { display: block; margin-top: 8rpx; font-size: 26rpx; }
-.tag {
-  font-size: 20rpx;
-  color: #1a6f4a;
-  background: #e5f6ec;
-  padding: 2rpx 10rpx;
-  border-radius: 8rpx;
+.card.changed,
+.nested.changed {
+  background: $rw-success-bg;
 }
-.muted-tag { color: #667; background: #eef2f5; }
-.complete-btn {
-  margin: 0;
-  padding: 0 16rpx;
-  line-height: 1.8;
-  font-size: 22rpx;
-  background: #1a3a4a !important;
-  color: #fff !important;
-}
-.muted { color: #7a8a94; font-size: 24rpx; }
+.muted { color: $rw-muted; font-size: $rw-font-chip; }
 .pad { display: block; padding: 8rpx 0; }
-.nested { margin-top: 12rpx; padding-top: 12rpx; border-top: 1px solid #eef2f5; }
-.removed-line { display: flex; justify-content: space-between; gap: 12rpx; padding: 8rpx 0; font-size: 24rpx; }
-.empty, .footer { text-align: center; padding: 40rpx; color: #889; font-size: 28rpx; }
-.mask {
-  position: fixed;
-  left: 0;
-  right: 0;
-  top: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.45);
+.nested {
+  margin-top: $rw-space-sm;
+  padding-top: $rw-space-sm;
+  border-top: 1px solid $rw-line;
+}
+.removed-line {
   display: flex;
-  align-items: center;
-  justify-content: center;
+  justify-content: space-between;
+  gap: $rw-space-sm;
+  padding: 8rpx 0;
+  font-size: $rw-font-chip;
+}
+.empty,
+.footer {
+  text-align: center;
   padding: 40rpx;
-  z-index: 20;
+  color: $rw-muted;
+  font-size: $rw-font-aux;
 }
-.dialog {
-  width: 100%;
-  max-height: 80vh;
-  overflow: auto;
-  background: #fff;
-  border-radius: 16rpx;
-  padding: 28rpx;
-  box-sizing: border-box;
-}
-.dialog-title { display: block; font-size: 32rpx; font-weight: 600; margin-bottom: 12rpx; }
-.dialog-line, .example, .warn { display: block; font-size: 26rpx; margin-top: 8rpx; }
-.warn { color: #a15c07; }
-.dialog-actions { display: flex; justify-content: flex-end; gap: 16rpx; margin-top: 24rpx; }
 </style>

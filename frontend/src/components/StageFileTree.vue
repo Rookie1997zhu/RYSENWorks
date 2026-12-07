@@ -142,8 +142,6 @@
       <div v-for="f in currentFiles" :key="'file-' + f.id" class="explorer-row file-row">
         <div class="col-name file-name-cell">
           <AttachmentFileRow
-            :ref="(el) => setFileRowRef(f.id, el)"
-            hide-actions
             :file-url="f.file_url"
             :preview-pdf-url="f.preview_pdf_url"
             :filename="f.original_name"
@@ -153,53 +151,39 @@
             :review-status="f.review_status"
             :meta-text="metaOf(f)"
             :reject-reason="f.review_status === 'rejected' ? f.reject_reason : ''"
-          />
+          >
+            <template #actions>
+              <template v-if="canReview && f.review_status === 'pending'">
+                <el-button size="small" type="success" @click="onReview(f.id, 'approve')">
+                  {{ t('order.approve') }}
+                </el-button>
+                <el-button size="small" type="danger" @click="openReject(f)">
+                  {{ t('order.reject') }}
+                </el-button>
+              </template>
+              <el-button v-if="canUpload" size="small" plain @click="openMoveFile(f)">
+                {{ t('order.moveFile') }}
+              </el-button>
+              <el-button
+                v-if="auth.canDeleteAttachment(f)"
+                size="small"
+                type="danger"
+                plain
+                :loading="deletingFileId === f.id"
+                :disabled="deletingFileId != null || deletingFolderId != null"
+                @click="removeFile(f)"
+              >
+                {{ t('order.deleteFile') }}
+              </el-button>
+            </template>
+          </AttachmentFileRow>
         </div>
         <span class="col-type">
-          <FileKindBadge v-bind="fileKindProps(f)" />
+          <FileKindBadge v-bind="fileKindProps(f)" show-label />
         </span>
         <span class="col-size muted">{{ formatFileSizeMb(f.file_size) }}</span>
         <span class="col-time muted">{{ formatTime(f.created_at) }}</span>
-        <div class="col-actions">
-          <el-button
-            size="small"
-            plain
-            :disabled="isFileConverting(f)"
-            @click="runFilePreview(f.id)"
-          >
-            {{ t('order.preview') }}
-          </el-button>
-          <el-button
-            size="small"
-            plain
-            :loading="isFileDownloading(f.id)"
-            @click="runFileDownload(f.id)"
-          >
-            {{ t('order.download') }}
-          </el-button>
-          <template v-if="canReview && f.review_status === 'pending'">
-            <el-button size="small" type="success" @click="onReview(f.id, 'approve')">
-              {{ t('order.approve') }}
-            </el-button>
-            <el-button size="small" type="danger" @click="openReject(f)">
-              {{ t('order.reject') }}
-            </el-button>
-          </template>
-          <el-button v-if="canUpload" size="small" plain @click="openMoveFile(f)">
-            {{ t('order.moveFile') }}
-          </el-button>
-          <el-button
-            v-if="auth.canDeleteAttachment(f)"
-            size="small"
-            type="danger"
-            plain
-            :loading="deletingFileId === f.id"
-            :disabled="deletingFileId != null || deletingFolderId != null"
-            @click="removeFile(f)"
-          >
-            {{ t('order.deleteFile') }}
-          </el-button>
-        </div>
+        <div class="col-actions" />
       </div>
     </div>
 
@@ -278,6 +262,8 @@ const props = defineProps({
   stage: { type: String, required: true },
   canReview: { type: Boolean, default: false },
   inDialog: { type: Boolean, default: false },
+  /** 为 true 时允许上传/管文件夹（样品看板等非阶段角色场景） */
+  forceUpload: { type: Boolean, default: false },
 })
 
 const emit = defineEmits(['changed', 'loaded'])
@@ -324,48 +310,12 @@ const folderDownloadingId = ref(null)
 const folderDownloadState = ref({})
 const deletingFileId = ref(null)
 const deletingFolderId = ref(null)
-const fileRowRefs = new Map()
-const fileDownloadingIds = ref(new Set())
-
-function setFileRowRef(id, el) {
-  if (el) fileRowRefs.set(id, el)
-  else fileRowRefs.delete(id)
-}
-
-function fileRowOf(id) {
-  return fileRowRefs.get(id) || null
-}
-
-function isFileConverting(file) {
-  return ['pending', 'processing'].includes(file?.conversion_status)
-}
-
-function isFileDownloading(id) {
-  return fileDownloadingIds.value.has(id)
-}
-
-function runFilePreview(id) {
-  fileRowOf(id)?.openPreview?.()
-}
-
-async function runFileDownload(id) {
-  const row = fileRowOf(id)
-  if (!row?.onDownload) return
-  const next = new Set(fileDownloadingIds.value)
-  next.add(id)
-  fileDownloadingIds.value = next
-  try {
-    await row.onDownload()
-  } finally {
-    const done = new Set(fileDownloadingIds.value)
-    done.delete(id)
-    fileDownloadingIds.value = done
-  }
-}
 
 const CONVERSION_POLL_MAX_TIMES = 20
 
-const canUpload = computed(() => auth.canUploadOrAdvance(props.stage))
+const canUpload = computed(
+  () => props.forceUpload || auth.canUploadOrAdvance(props.stage),
+)
 const canManageFolders = computed(() => canUpload.value)
 const canDownloadFolder = computed(() => auth.canViewStageFiles(props.stage))
 const canReview = computed(() => props.canReview)
@@ -1177,40 +1127,28 @@ defineExpose({ reload: load })
 .explorer-table {
   border: 1px solid var(--erp-border, #e5e7eb);
   border-radius: 10px;
-  overflow-x: hidden;
-  width: 100%;
+  overflow-x: auto;
 }
 .explorer-header,
 .explorer-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) 64px 56px 132px minmax(148px, 1fr);
-  column-gap: 10px;
-  row-gap: 8px;
+  grid-template-columns: minmax(160px, 1.8fr) minmax(72px, 0.55fr) 72px 138px minmax(168px, 1.35fr);
+  gap: 8px;
   align-items: center;
   padding: 8px 12px;
-  width: 100%;
-  box-sizing: border-box;
+  min-width: 720px;
 }
 .col-type {
   min-width: 0;
-  overflow: hidden;
-}
-.col-type :deep(.file-kind-badge) {
-  max-width: 100%;
 }
 .col-size {
   min-width: 0;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .col-time {
   min-width: 0;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: 12px;
 }
 .file-name-cell :deep(.attachment-row) {
   border-bottom: none;
@@ -1222,15 +1160,6 @@ defineExpose({ reload: load })
 }
 .file-name-cell :deep(.file-name) {
   max-width: none;
-}
-.file-name-cell :deep(.attachment-row-actions) {
-  display: none;
-}
-.file-row {
-  align-items: start;
-}
-.file-row .col-actions {
-  padding-top: 2px;
 }
 .explorer-header {
   background: #f8fafc;

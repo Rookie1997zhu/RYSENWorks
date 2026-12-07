@@ -291,6 +291,9 @@ class OrderListSerializer(serializers.ModelSerializer):
             "current_stage",
             "current_stage_label",
             "order_type",
+            "sample_cost",
+            "sample_shipping_fee",
+            "sample_currency",
             "had_delivery_overdue",
             "delivery_offset_days",
             "border_tone",
@@ -432,10 +435,21 @@ class OrderSerializer(OrderListSerializer):
 class OrderWriteSerializer(serializers.ModelSerializer):
     class Meta:
         model = Order
-        fields = ("name", "delivery_date", "end_customer", "requirement")
+        fields = (
+            "name",
+            "delivery_date",
+            "end_customer",
+            "requirement",
+            "sample_cost",
+            "sample_shipping_fee",
+            "sample_currency",
+        )
         extra_kwargs = {
             "end_customer": {"required": False, "allow_null": True},
             "requirement": {"required": False, "allow_blank": True},
+            "sample_cost": {"required": False, "allow_null": True},
+            "sample_shipping_fee": {"required": False, "allow_null": True},
+            "sample_currency": {"required": False, "allow_blank": True},
         }
 
     def validate_name(self, value):
@@ -465,9 +479,24 @@ class OrderWriteSerializer(serializers.ModelSerializer):
         if delivery_date < start:
             raise serializers.ValidationError({"delivery_date": "交货日期不能早于起始日期"})
 
-        if "end_customer" in attrs and self.instance is not None:
-            customer_id = self.instance.customer_id
-            validate_end_customer_belongs(attrs.get("end_customer"), customer_id)
+        is_sample = bool(
+            self.instance is not None and self.instance.order_type == Order.OrderType.SAMPLE
+        )
+        if is_sample:
+            if "end_customer" in attrs:
+                attrs["end_customer"] = None
+            if "requirement" in attrs:
+                attrs["requirement"] = ""
+            if "sample_currency" in attrs:
+                currency = (attrs.get("sample_currency") or "CNY").strip().upper() or "CNY"
+                attrs["sample_currency"] = currency[:8]
+        else:
+            attrs.pop("sample_cost", None)
+            attrs.pop("sample_shipping_fee", None)
+            attrs.pop("sample_currency", None)
+            if "end_customer" in attrs and self.instance is not None:
+                customer_id = self.instance.customer_id
+                validate_end_customer_belongs(attrs.get("end_customer"), customer_id)
         return attrs
 
 
@@ -482,12 +511,18 @@ class OrderCreateSerializer(serializers.ModelSerializer):
             "end_customer",
             "requirement",
             "order_type",
+            "sample_cost",
+            "sample_shipping_fee",
+            "sample_currency",
         )
         extra_kwargs = {
             "customer": {"required": True},
             "end_customer": {"required": False, "allow_null": True},
             "requirement": {"required": False, "allow_blank": True},
             "order_type": {"required": False},
+            "sample_cost": {"required": False, "allow_null": True},
+            "sample_shipping_fee": {"required": False, "allow_null": True},
+            "sample_currency": {"required": False, "allow_blank": True},
         }
 
     def validate_order_no(self, value):
@@ -528,8 +563,6 @@ class OrderCreateSerializer(serializers.ModelSerializer):
             if delivery_date < start:
                 raise serializers.ValidationError({"delivery_date": "交货日期不能早于起始日期"})
         customer = attrs.get("customer")
-        if customer is not None:
-            validate_end_customer_belongs(attrs.get("end_customer"), customer.pk)
         order_type = attrs.get("order_type", Order.OrderType.PRODUCTION)
         if order_type == Order.OrderType.SAMPLE:
             from apps.orders.services import userCanSeeSampleOrders
@@ -538,12 +571,27 @@ class OrderCreateSerializer(serializers.ModelSerializer):
             user = getattr(request, "user", None) if request is not None else None
             if not userCanSeeSampleOrders(user):
                 raise serializers.ValidationError({"order_type": "无权创建样品单"})
+            attrs["end_customer"] = None
+            attrs["requirement"] = ""
+            currency = (attrs.get("sample_currency") or "CNY").strip().upper() or "CNY"
+            attrs["sample_currency"] = currency[:8]
+        else:
+            if customer is not None:
+                validate_end_customer_belongs(attrs.get("end_customer"), customer.pk)
+            # 生产单不写入样品费用字段
+            attrs.pop("sample_cost", None)
+            attrs.pop("sample_shipping_fee", None)
+            attrs.pop("sample_currency", None)
         return attrs
 
     def create(self, validated_data):
         user = self.context["request"].user
         order_no = validated_data.pop("order_no")
         validated_data.setdefault("order_type", Order.OrderType.PRODUCTION)
+        if validated_data.get("order_type") != Order.OrderType.SAMPLE:
+            validated_data.pop("sample_cost", None)
+            validated_data.pop("sample_shipping_fee", None)
+            validated_data.pop("sample_currency", None)
         with transaction.atomic():
             order = Order.objects.create(
                 created_by=user,

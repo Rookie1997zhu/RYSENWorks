@@ -20,66 +20,39 @@
             <text v-if="(stock.quantity || 0) <= 0" class="zero-label">{{ t('inventory.zeroStock') }}</text>
           </text>
           <view v-if="canOperate" class="hero-actions">
-            <button class="mini-btn" size="mini" @click="onEdit">{{ t('common.edit') }}</button>
-            <button class="mini-btn danger" size="mini" @click="openDelete">{{ t('common.delete') }}</button>
+            <AppButton variant="text" size="mini" @click="onEdit">{{ t('common.edit') }}</AppButton>
+            <AppButton variant="danger" size="mini" @click="openDelete">{{ t('common.delete') }}</AppButton>
           </view>
         </view>
       </view>
 
       <view class="detail-tabs">
-        <text class="tab" :class="{ active: detailTab === 'overview' }" @click="detailTab = 'overview'">{{ t('inventory.tabOverview') }}</text>
         <text class="tab" :class="{ active: detailTab === 'movements' }" @click="detailTab = 'movements'">{{ t('inventory.tabMovements') }}</text>
+        <text class="tab" :class="{ active: detailTab === 'overview' }" @click="detailTab = 'overview'">{{ t('inventory.tabOverview') }}</text>
         <text class="tab" :class="{ active: detailTab === 'profile' }" @click="detailTab = 'profile'">{{ t('inventory.tabProfile') }}</text>
       </view>
 
-      <view v-if="detailTab === 'overview'" class="card">
-        <view class="row"><text class="label">{{ t('inventory.shelf') }}</text><text class="value">{{ stock.shelf_location || '-' }}</text></view>
-        <view class="row"><text class="label">{{ t('inventory.supplier') }}</text><text class="value">{{ stock.supplier_name || '-' }}</text></view>
-        <view v-if="canOperate">
-          <text class="section-title">{{ t('inventory.adjust') }}</text>
-          <view class="type-row">
-            <view class="type-btn" :class="{ active: movementType === 'in' }" @click="movementType = 'in'">
-              {{ t('inventory.stockIn') }}
-            </view>
-            <view class="type-btn" :class="{ active: movementType === 'out' }" @click="movementType = 'out'">
-              {{ t('inventory.stockOut') }}
-            </view>
-          </view>
-          <view class="field">
-            <text class="field-label">{{ t('inventory.adjustQuantity') }}</text>
-            <input v-model="adjustQty" class="field-input" type="number" />
-          </view>
-          <view class="field">
-            <text class="field-label">{{ t('inventory.adjustReason') }}</text>
-            <textarea v-model="adjustReason" class="field-textarea" maxlength="500" />
-          </view>
-          <text v-if="previewBalance != null" class="preview">
-            {{ t('inventory.adjustPreview') }}: {{ previewBalance }}
-          </text>
-          <button class="submit-btn" :loading="submitting" @click="submitAdjust">
-            {{ t('inventory.adjustSubmit') }}
-          </button>
-        </view>
-        <view v-else class="readonly-tip">{{ t('inventory.readonlyHint') }}</view>
-      </view>
-
-      <view v-else-if="detailTab === 'movements'" class="card">
-        <text class="section-title">{{ t('inventory.movements') }}</text>
+      <view v-if="detailTab === 'movements'" class="card">
+        <SectionHeader :title="t('inventory.movements')">
+          <template v-if="canOperate" #action>
+            <AppButton variant="text" size="mini" @click="detailTab = 'overview'">{{ t('inventory.adjust') }}</AppButton>
+          </template>
+        </SectionHeader>
         <view v-if="!movements.length && !movementsLoading" class="empty-inline">{{ t('inventory.movementsEmpty') }}</view>
         <view v-for="item in movements" :key="item.id" class="movement-row">
           <view class="movement-top">
             <text class="movement-type">{{ item.movement_type_label || item.movement_type }}</text>
             <view class="movement-top-right">
               <text class="movement-qty">{{ item.quantity }}</text>
-              <button
+              <AppButton
                 v-if="canOperate"
-                class="mini-btn danger"
+                variant="danger"
                 size="mini"
                 :loading="deletingMovementId === item.id"
                 @click="deleteMovement(item)"
               >
                 {{ t('inventory.deleteMovement') }}
-              </button>
+              </AppButton>
             </view>
           </view>
           <text class="movement-reason">{{ item.reason }}</text>
@@ -91,6 +64,35 @@
         </view>
         <view v-if="movementsLoading" class="empty-inline">{{ t('common.loadingMore') }}</view>
         <view v-else-if="!movementsHasMore && movements.length" class="empty-inline">{{ t('common.noMore') }}</view>
+      </view>
+
+      <view v-else-if="detailTab === 'overview'" class="card">
+        <view class="row"><text class="label">{{ t('inventory.shelf') }}</text><text class="value">{{ stock.shelf_location || '-' }}</text></view>
+        <view class="row"><text class="label">{{ t('inventory.supplier') }}</text><text class="value">{{ stock.supplier_name || '-' }}</text></view>
+        <view v-if="canOperate">
+          <SectionHeader :title="t('inventory.adjust')" />
+          <view class="type-row">
+            <view class="type-btn" :class="{ active: movementType === 'in' }" @click="movementType = 'in'">
+              {{ t('inventory.stockIn') }}
+            </view>
+            <view class="type-btn" :class="{ active: movementType === 'out' }" @click="movementType = 'out'">
+              {{ t('inventory.stockOut') }}
+            </view>
+          </view>
+          <Field :label="t('inventory.adjustQuantity')" required>
+            <input v-model="adjustQty" class="field-input" type="number" />
+          </Field>
+          <Field :label="t('inventory.adjustReason')" required>
+            <textarea v-model="adjustReason" class="field-textarea" maxlength="500" />
+          </Field>
+          <text v-if="previewBalance != null" class="preview">
+            {{ t('inventory.adjustPreview') }}: {{ previewBalance }}
+          </text>
+          <AppButton variant="primary" block :loading="submitting" @click="submitAdjust">
+            {{ t('inventory.adjustSubmit') }}
+          </AppButton>
+        </view>
+        <view v-else class="readonly-tip">{{ t('inventory.readonlyHint') }}</view>
       </view>
 
       <view v-else class="card">
@@ -111,15 +113,10 @@
           :placeholder="t('inventoryForm.deleteReason')"
         />
         <view class="dialog-actions">
-          <button size="mini" @click="deleteOpen = false">{{ t('common.cancel') }}</button>
-          <button
-            class="danger-btn"
-            size="mini"
-            :loading="deleting"
-            @click="submitDelete"
-          >
+          <AppButton variant="secondary" size="mini" @click="deleteOpen = false">{{ t('common.cancel') }}</AppButton>
+          <AppButton variant="danger" size="mini" :loading="deleting" @click="submitDelete">
             {{ t('common.delete') }}
-          </button>
+          </AppButton>
         </view>
       </view>
     </view>
@@ -137,7 +134,10 @@ import {
   inventoryMovementDeleteApi,
   inventoryMovementsApi,
 } from '../../api/index.js'
+import AppButton from '../../components/app/AppButton.vue'
 import AppPage from '../../components/app/AppPage.vue'
+import Field from '../../components/app/Field.vue'
+import SectionHeader from '../../components/app/SectionHeader.vue'
 import { setNavTitle } from '../../i18n/index.js'
 import { getUser } from '../../stores/auth.js'
 import { canOperateInventory } from '../../utils/permissions.js'
@@ -147,7 +147,7 @@ const { t } = useI18n()
 const stockId = ref(0)
 const productId = ref(0)
 const stock = ref(null)
-const detailTab = ref('overview')
+const detailTab = ref('movements')
 const loading = ref(false)
 const submitting = ref(false)
 const movementType = ref('in')
@@ -343,56 +343,55 @@ onReachBottom(() => {
 })
 </script>
 
-<style scoped>
+<style lang="scss" scoped>
+@import '../../styles/tokens.scss';
+
 .detail-tabs {
   display: flex;
-  background: #fff;
-  border-radius: 12rpx;
+  background: $rw-paper;
+  border-radius: $rw-radius-control;
   overflow: hidden;
-  margin-bottom: 16rpx;
+  margin-bottom: $rw-space-md;
 }
 .detail-tabs .tab {
   flex: 1;
   text-align: center;
   padding: 22rpx 0;
-  font-size: 26rpx;
-  color: #667;
+  font-size: $rw-font-aux;
+  color: $rw-muted;
 }
 .detail-tabs .tab.active {
-  color: #126b62;
+  color: $rw-accent;
   font-weight: 600;
-  border-bottom: 4rpx solid #126b62;
+  border-bottom: 4rpx solid $rw-accent;
 }
 .preview {
   display: block;
   margin: 8rpx 0 16rpx;
-  font-size: 26rpx;
-  color: #126b62;
+  font-size: $rw-font-aux;
+  color: $rw-accent;
 }
 .zero-label {
   margin-left: 12rpx;
-  font-size: 22rpx;
+  font-size: $rw-font-chip;
 }
 .card {
-  background: #fff;
-  border-radius: 14rpx;
-  padding: 24rpx 28rpx;
-  margin-bottom: 20rpx;
+  background: $rw-paper;
+  border-radius: $rw-radius-card;
+  padding: $rw-space-lg;
+  margin-bottom: $rw-space-lg;
 }
 .hero {
   display: flex;
-  gap: 24rpx;
+  gap: $rw-space-lg;
   align-items: center;
 }
 .hero-image {
   width: 180rpx;
   height: 180rpx;
-  border-radius: 14rpx;
-  background: #eef2f5;
+  border-radius: $rw-radius-card;
+  background: $rw-secondary-bg;
   flex-shrink: 0;
-}
-.hero-image.placeholder {
-  background: #eef2f5;
 }
 .hero-info {
   flex: 1;
@@ -400,37 +399,30 @@ onReachBottom(() => {
 }
 .code {
   display: block;
-  font-size: 32rpx;
+  font-size: $rw-font-section;
   font-weight: 600;
-  color: #1a3a4a;
+  color: $rw-brand;
 }
 .name {
   display: block;
   margin-top: 10rpx;
-  font-size: 28rpx;
-  color: #222;
+  font-size: $rw-font-body;
+  color: $rw-text;
 }
 .qty {
   display: block;
   margin-top: 16rpx;
-  font-size: 30rpx;
-  color: #1a3a4a;
+  font-size: $rw-font-body;
+  color: $rw-brand;
+  font-weight: 700;
 }
 .qty.zero {
-  color: #c45c4a;
+  color: $rw-danger;
 }
 .hero-actions {
   display: flex;
-  gap: 12rpx;
-  margin-top: 16rpx;
-}
-.mini-btn {
-  background: #eef3f6 !important;
-  color: #1a3a4a !important;
-}
-.mini-btn.danger {
-  background: #fceceb !important;
-  color: #c45c4a !important;
+  gap: $rw-space-sm;
+  margin-top: $rw-space-md;
 }
 .mask {
   position: fixed;
@@ -445,116 +437,91 @@ onReachBottom(() => {
 }
 .dialog {
   width: 100%;
-  background: #fff;
-  border-radius: 14rpx;
+  background: $rw-paper;
+  border-radius: $rw-radius-card;
   padding: 28rpx;
 }
 .dialog-title {
   display: block;
-  font-size: 30rpx;
+  font-size: $rw-font-body;
   font-weight: 600;
-  color: #1a3a4a;
-  margin-bottom: 16rpx;
+  color: $rw-brand;
+  margin-bottom: $rw-space-md;
 }
 .dialog-textarea {
   width: 100%;
   min-height: 160rpx;
-  background: #f8fafb;
-  border-radius: 10rpx;
+  background: $rw-bg;
+  border-radius: $rw-radius-control;
   padding: 16rpx;
   box-sizing: border-box;
-  font-size: 26rpx;
+  font-size: $rw-font-aux;
 }
 .dialog-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 12rpx;
-  margin-top: 20rpx;
-}
-.danger-btn {
-  background: #c45c4a !important;
-  color: #fff !important;
+  gap: $rw-space-sm;
+  margin-top: $rw-space-lg;
 }
 .row {
   display: flex;
   justify-content: space-between;
-  gap: 20rpx;
+  gap: $rw-space-lg;
   padding: 22rpx 0;
-  border-bottom: 1px solid #eef2f5;
+  border-bottom: 1px solid $rw-line;
 }
 .row:last-child {
   border-bottom: none;
 }
 .label {
-  font-size: 26rpx;
-  color: #7a8a94;
+  font-size: $rw-font-aux;
+  color: $rw-muted;
   flex-shrink: 0;
 }
 .value {
-  font-size: 26rpx;
-  color: #1a3a4a;
+  font-size: $rw-font-aux;
+  color: $rw-brand;
   text-align: right;
   word-break: break-all;
 }
-.section-title {
-  display: block;
-  font-size: 30rpx;
-  font-weight: 600;
-  color: #1a3a4a;
-  margin-bottom: 20rpx;
-}
 .type-row {
   display: flex;
-  gap: 16rpx;
-  margin-bottom: 20rpx;
+  gap: $rw-space-md;
+  margin-bottom: $rw-space-lg;
 }
 .type-btn {
   flex: 1;
   text-align: center;
   padding: 18rpx 0;
-  border-radius: 10rpx;
-  background: #eef2f5;
-  color: #667;
-  font-size: 28rpx;
+  border-radius: $rw-radius-control;
+  background: $rw-secondary-bg;
+  color: $rw-muted;
+  font-size: $rw-font-aux;
 }
 .type-btn.active {
-  background: #1a3a4a;
+  background: $rw-brand;
   color: #fff;
-}
-.field {
-  margin-bottom: 20rpx;
-}
-.field-label {
-  display: block;
-  font-size: 26rpx;
-  color: #667;
-  margin-bottom: 10rpx;
 }
 .field-input,
 .field-textarea {
   width: 100%;
   box-sizing: border-box;
-  background: #f8fafb;
-  border-radius: 10rpx;
-  padding: 16rpx 20rpx;
-  font-size: 28rpx;
+  background: transparent;
+  font-size: $rw-font-body;
+  color: $rw-text;
 }
 .field-textarea {
-  min-height: 140rpx;
-}
-.submit-btn {
-  margin-top: 8rpx;
-  background: #1a3a4a !important;
-  color: #fff !important;
+  min-height: 120rpx;
+  padding: 16rpx 0;
 }
 .readonly-tip {
-  font-size: 24rpx;
-  color: #8a6d3b;
+  font-size: $rw-font-chip;
+  color: $rw-warn;
   line-height: 1.5;
 }
 .movement-row {
-  padding: 20rpx 0;
-  border-bottom: 1px solid #eef2f5;
+  padding: $rw-space-lg 0;
+  border-bottom: 1px solid $rw-line;
 }
 .movement-row:last-child {
   border-bottom: none;
@@ -563,46 +530,47 @@ onReachBottom(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 12rpx;
+  gap: $rw-space-sm;
 }
 .movement-top-right {
   display: flex;
   align-items: center;
-  gap: 12rpx;
+  gap: $rw-space-sm;
 }
 .movement-type {
-  font-size: 28rpx;
+  font-size: $rw-font-aux;
   font-weight: 600;
-  color: #1a3a4a;
+  color: $rw-brand;
 }
 .movement-qty {
-  font-size: 28rpx;
-  color: #2a6f7a;
+  font-size: $rw-font-aux;
+  color: $rw-accent;
+  font-weight: 700;
 }
 .movement-reason {
   display: block;
   margin-top: 8rpx;
-  font-size: 26rpx;
-  color: #444;
+  font-size: $rw-font-aux;
+  color: $rw-text;
 }
 .movement-meta {
   display: flex;
   justify-content: space-between;
   margin-top: 8rpx;
-  font-size: 24rpx;
-  color: #889;
+  font-size: $rw-font-chip;
+  color: $rw-muted;
 }
 .movement-operator {
   display: block;
   margin-top: 6rpx;
-  font-size: 24rpx;
-  color: #889;
+  font-size: $rw-font-chip;
+  color: $rw-muted;
 }
 .empty,
 .empty-inline {
   text-align: center;
   padding: 24rpx;
-  color: #889;
-  font-size: 26rpx;
+  color: $rw-muted;
+  font-size: $rw-font-aux;
 }
 </style>

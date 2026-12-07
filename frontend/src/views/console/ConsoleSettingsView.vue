@@ -102,7 +102,8 @@
           <p class="muted hint">{{ t('console.settings.ai.hint') }}</p>
           <el-form label-width="160px" class="settings-form">
             <el-form-item :label="t('console.settings.ai.provider')">
-              <el-select v-model="ai.provider" style="width: 200px">
+              <el-select v-model="ai.provider" style="width: 200px" @change="onProviderChange">
+                <el-option value="kimi" label="Kimi (Moonshot)" />
                 <el-option value="gemini" label="Google Gemini" />
               </el-select>
             </el-form-item>
@@ -223,7 +224,7 @@ const freightForm = reactive({ id: null, payment_type: 'collect', weight_from: 0
 const holidayYear = ref(new Date().getFullYear())
 
 const ai = reactive({
-  provider: 'gemini',
+  provider: 'kimi',
   model: '',
   weekly_report_enabled: false,
   weekly_report_weekday: 0,
@@ -233,6 +234,15 @@ const ai = reactive({
 })
 const apiKeyInput = ref('')
 const aiLoading = ref(false)
+
+function onProviderChange(provider) {
+  if (provider === 'kimi' && (!ai.model || String(ai.model).includes('gemini'))) {
+    ai.model = 'kimi-k3'
+  }
+  if (provider === 'gemini' && (!ai.model || String(ai.model).includes('moonshot') || String(ai.model).includes('kimi'))) {
+    ai.model = 'gemini-3.6-flash'
+  }
+}
 
 const keyStatusType = computed(() => {
   if (ai.key_invalid) return 'danger'

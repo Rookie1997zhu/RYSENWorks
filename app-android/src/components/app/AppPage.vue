@@ -13,12 +13,15 @@ defineProps({
 })
 </script>
 
-<style scoped>
+<style lang="scss" scoped>
+@import '../../styles/tokens.scss';
+
 .app-page {
   min-height: 100vh;
-  padding: 24rpx 28rpx calc(24rpx + env(safe-area-inset-bottom));
-  background: #f4f6f8;
+  padding: $rw-page-pad-top $rw-page-pad-x $rw-page-pad-bottom;
+  background: $rw-bg;
   box-sizing: border-box;
+  color: $rw-text;
 }
 .app-page--tab {
   padding-bottom: calc(16rpx + env(safe-area-inset-bottom));

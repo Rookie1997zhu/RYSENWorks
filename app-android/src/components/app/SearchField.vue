@@ -8,11 +8,13 @@
       @input="onInput"
       @confirm="$emit('confirm')"
     />
-    <button class="search-btn" size="mini" @click="$emit('confirm')">{{ confirmText }}</button>
+    <AppButton variant="primary" size="mini" @click="$emit('confirm')">{{ confirmText }}</AppButton>
   </view>
 </template>
 
 <script setup>
+import AppButton from './AppButton.vue'
+
 defineProps({
   modelValue: { type: String, default: '' },
   placeholder: { type: String, default: '' },
@@ -25,24 +27,23 @@ function onInput(e) {
 }
 </script>
 
-<style scoped>
+<style lang="scss" scoped>
+@import '../../styles/tokens.scss';
+
 .search-field {
   display: flex;
-  gap: 12rpx;
+  gap: $rw-space-sm;
   align-items: center;
-  margin-bottom: 16rpx;
+  margin-bottom: $rw-space-md;
 }
 .search-input {
   flex: 1;
   min-height: 72rpx;
   padding: 0 20rpx;
-  background: #fff;
-  border: 1px solid #dce3e7;
-  border-radius: 12rpx;
-  font-size: 28rpx;
-}
-.search-btn {
-  background: #1a3a4a !important;
-  color: #fff !important;
+  background: $rw-paper;
+  border: 1px solid $rw-line;
+  border-radius: $rw-radius-control;
+  font-size: $rw-font-aux;
+  color: $rw-text;
 }
 </style>

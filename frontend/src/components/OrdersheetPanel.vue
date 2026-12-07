@@ -6,6 +6,9 @@
         <el-button v-if="canCreate" size="small" type="primary" @click="openDialog">
           {{ t('ordersheet.open') }}
         </el-button>
+        <el-button v-if="canCreate" size="small" @click="smartImportVisible = true">
+          {{ t('ordersheet.smartImport') }}
+        </el-button>
         <el-select
           v-if="sheets.length > 1"
           v-model="activeId"
@@ -215,20 +218,16 @@
             <el-button type="success" :loading="generating" @click="generateDocument">
               {{ t('ordersheet.generateDocument') }}
             </el-button>
-            <el-button :loading="importing" @click="triggerImport">
-              {{ t('ordersheet.importDocument') }}
-            </el-button>
-            <input
-              ref="importInputRef"
-              class="os-import-input"
-              type="file"
-              accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-              @change="onImportFileChange"
-            />
           </div>
         </div>
       </template>
     </el-dialog>
+    <DocumentSmartImportDialog
+      v-model="smartImportVisible"
+      :order-id="orderId"
+      target-kind="ordersheet"
+      @confirmed="onSmartConfirmed"
+    />
   </section>
 </template>
 
@@ -243,7 +242,6 @@ import {
   ordersheetDocumentDeleteApi,
   ordersheetDocumentListApi,
   ordersheetGenerateDocumentApi,
-  ordersheetImportDocumentApi,
   ordersheetListApi,
   ordersheetUpdateApi,
   ordersheetUploadImageApi,
@@ -254,6 +252,7 @@ import { downloadFile } from '@/utils/fileDownload'
 import { registerPoll, unregisterPoll } from '@/utils/pollScheduler'
 
 const UniverSheet = defineAsyncComponent(() => import('@/components/UniverSheet.vue'))
+const DocumentSmartImportDialog = defineAsyncComponent(() => import('@/components/DocumentSmartImportDialog.vue'))
 const PdfViewer = defineAsyncComponent(() => import('@/components/PdfViewer.vue'))
 
 const props = defineProps({
@@ -271,8 +270,7 @@ const canWrite = computed(() => auth.can('ordersheet.edit'))
 const loading = ref(false)
 const saving = ref(false)
 const generating = ref(false)
-const importing = ref(false)
-const importInputRef = ref(null)
+const smartImportVisible = ref(false)
 const sheets = ref([])
 const sheet = ref(null)
 const activeId = ref(null)
@@ -745,53 +743,11 @@ async function generateDocument() {
   }
 }
 
-function triggerImport() {
-  if (!sheet.value?.id) {
-    ElMessage.warning(t('ordersheet.saveFirst'))
-    return
-  }
-  importInputRef.value?.click()
-}
-
-async function onImportFileChange(event) {
-  const input = event?.target
-  const file = input?.files?.[0]
-  if (input) input.value = ''
-  if (!file) return
-  const name = (file.name || '').toLowerCase()
-  if (!name.endsWith('.xlsx')) {
-    ElMessage.warning(t('ordersheet.importInvalidType'))
-    return
-  }
-  if (!sheet.value?.id) {
-    ElMessage.warning(t('ordersheet.saveFirst'))
-    return
-  }
-  try {
-    await ElMessageBox.confirm(t('ordersheet.importConfirm'), t('ordersheet.importDocument'))
-  } catch {
-    return
-  }
-  importing.value = true
-  generating.value = true
-  closeDocumentPreview()
-  try {
-    const res = await ordersheetImportDocumentApi(sheet.value.id, file)
-    const data = res.data || {}
-    const warnings = data.warnings || []
-    applySheet(data)
-    if (warnings.length) {
-      ElMessage.warning(warnings.slice(0, 3).join('；'))
-    }
-    ElMessage.success(t('ordersheet.importSuccess'))
-    startPoll()
-    emit('changed')
-  } catch (e) {
-    generating.value = false
-    ElMessage.error(e?.message || t('ordersheet.importFailed'))
-  } finally {
-    importing.value = false
-  }
+async function onSmartConfirmed(result) {
+  await loadList()
+  const created = sheets.value.find((item) => item.id === result.result_ordersheet)
+  if (created) applySheet(created)
+  emit('changed')
 }
 
 watch(

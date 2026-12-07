@@ -1,9 +1,9 @@
 <template>
   <view class="month">
     <view class="header">
-      <button class="nav-btn" size="mini" @click="$emit('prev')">{{ prevLabel }}</button>
+      <AppButton variant="secondary" size="mini" @click="$emit('prev')">{{ prevLabel }}</AppButton>
       <text class="month-label">{{ monthLabel }}</text>
-      <button class="nav-btn" size="mini" @click="$emit('next')">{{ nextLabel }}</button>
+      <AppButton variant="secondary" size="mini" @click="$emit('next')">{{ nextLabel }}</AppButton>
     </view>
     <view class="weekdays">
       <text v-for="(wd, idx) in weekdays" :key="idx" class="weekday">{{ wd }}</text>
@@ -42,6 +42,8 @@
 </template>
 
 <script setup>
+import AppButton from '../app/AppButton.vue'
+
 defineProps({
   monthLabel: { type: String, default: '' },
   prevLabel: { type: String, default: '' },
@@ -56,27 +58,25 @@ defineProps({
 defineEmits(['prev', 'next', 'select'])
 </script>
 
-<style scoped>
+<style lang="scss" scoped>
+@import '../../styles/tokens.scss';
+
 .month {
-  background: #fff;
-  border-radius: 14rpx;
-  padding: 20rpx;
+  background: $rw-paper;
+  border-radius: $rw-radius-card;
+  padding: $rw-space-lg;
 }
 .header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 12rpx;
-  margin-bottom: 12rpx;
+  gap: $rw-space-sm;
+  margin-bottom: $rw-space-sm;
 }
 .month-label {
-  font-size: 30rpx;
+  font-size: $rw-font-body;
   font-weight: 600;
-  color: #1a3a4a;
-}
-.nav-btn {
-  background: #eef3f6 !important;
-  color: #1a3a4a !important;
+  color: $rw-brand;
 }
 .weekdays {
   display: flex;
@@ -84,8 +84,8 @@ defineEmits(['prev', 'next', 'select'])
 .weekday {
   flex: 1;
   text-align: center;
-  font-size: 22rpx;
-  color: #889;
+  font-size: $rw-font-chip;
+  color: $rw-muted;
   padding: 8rpx 0;
 }
 .grid {
@@ -97,23 +97,23 @@ defineEmits(['prev', 'next', 'select'])
   min-height: 100rpx;
   padding: 8rpx 4rpx;
   box-sizing: border-box;
-  border-radius: 8rpx;
+  border-radius: $rw-radius-chip;
 }
 .cell.outside {
   opacity: 0.4;
 }
 .cell.today {
-  background: #e6f4f2;
+  background: $rw-success-bg;
 }
 .cell.selected {
-  outline: 2rpx solid #126b62;
+  outline: 2rpx solid $rw-accent;
 }
 .cell.holiday-off {
-  background: #fef3c7;
+  background: $rw-warn-bg;
 }
 .day-num {
-  font-size: 24rpx;
-  color: #334;
+  font-size: $rw-font-chip;
+  color: $rw-text;
 }
 .dots {
   display: flex;
@@ -128,7 +128,7 @@ defineEmits(['prev', 'next', 'select'])
 }
 .dot-more {
   font-size: 18rpx;
-  color: #889;
+  color: $rw-muted;
 }
 .leave-marks {
   display: flex;
@@ -149,6 +149,6 @@ defineEmits(['prev', 'next', 'select'])
 .empty {
   text-align: center;
   padding: 40rpx;
-  color: #889;
+  color: $rw-muted;
 }
 </style>

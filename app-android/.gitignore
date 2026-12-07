@@ -13,6 +13,11 @@ dist
 unpackage
 *.local
 
+# Android signing (never commit)
+certs/*.keystore
+certs/*.jks
+certs/*.local.txt
+
 # Editor directories and files
 .hbuilderx
 .idea

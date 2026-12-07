@@ -1,11 +1,11 @@
 <template>
-  <view class="page">
+  <AppPage>
     <view v-if="loading" class="empty">{{ t('common.loading') }}</view>
     <template v-else-if="detail">
       <view class="card">
         <view class="row">
           <text class="doc">{{ detail.doc_no }}</text>
-          <text class="status" :class="detail.status">{{ t(`approval.statuses.${detail.status}`) }}</text>
+          <StatusChip :tone="statusTone(detail.status)" :label="t(`approval.statuses.${detail.status}`)" />
         </view>
         <text class="title">{{ displayTitle }}</text>
         <text class="meta">{{ t(`approval.types.${detail.form_type}`) }}</text>
@@ -74,26 +74,26 @@
         <text class="section">{{ t('approval.rejectTitle') }}</text>
         <textarea v-model="comment" class="area" maxlength="500" />
         <view class="actions">
-          <button class="ghost" @click="rejecting = false">{{ t('common.cancel') }}</button>
-          <button class="danger" :loading="acting" @click="confirmReject">{{ t('approval.reject') }}</button>
+          <AppButton variant="secondary" @click="rejecting = false">{{ t('common.cancel') }}</AppButton>
+          <AppButton variant="danger" :loading="acting" @click="confirmReject">{{ t('approval.reject') }}</AppButton>
         </view>
       </view>
 
       <view class="actions">
-        <button v-if="canEdit" class="ghost" @click="edit">{{ t('approval.editResubmit') }}</button>
-        <button v-if="canWithdraw" class="ghost" :loading="acting" @click="withdraw">
+        <AppButton v-if="canEdit" variant="secondary" @click="edit">{{ t('approval.editResubmit') }}</AppButton>
+        <AppButton v-if="canWithdraw" variant="text" :loading="acting" @click="withdraw">
           {{ t('approval.withdraw') }}
-        </button>
-        <button v-if="canDecide" class="primary" :loading="acting" @click="approve">
+        </AppButton>
+        <AppButton v-if="canDecide" variant="primary" :loading="acting" @click="approve">
           {{ t('approval.approve') }}
-        </button>
-        <button v-if="canDecide" class="danger" @click="rejecting = true">{{ t('approval.reject') }}</button>
-        <button class="ghost" :loading="translating" @click="toggleTranslation">
+        </AppButton>
+        <AppButton v-if="canDecide" variant="danger" @click="rejecting = true">{{ t('approval.reject') }}</AppButton>
+        <AppButton variant="text" :loading="translating" @click="toggleTranslation">
           {{ translating ? t('approval.translating') : translationVisible ? t('approval.hideTranslation') : t('approval.aiTranslate') }}
-        </button>
+        </AppButton>
       </view>
     </template>
-  </view>
+  </AppPage>
 </template>
 
 <script setup>
@@ -107,12 +107,22 @@ import {
   approvalWithdrawalApi,
   leaveBalanceApi,
 } from '../../api/index.js'
+import AppButton from '../../components/app/AppButton.vue'
+import AppPage from '../../components/app/AppPage.vue'
+import StatusChip from '../../components/app/StatusChip.vue'
 import { API_BASE_URL } from '../../config.js'
 import { setNavTitle } from '../../i18n/index.js'
 import { getUser, isLoggedIn } from '../../stores/auth.js'
 import { approvalErrorText } from '../../utils/approvalError.js'
 import { extOf, isImageName, openDocumentFileType } from '../../utils/fileKind.js'
 import { isCustomer } from '../../utils/permissions.js'
+
+function statusTone(value) {
+  if (value === 'approved') return 'success'
+  if (value === 'rejected') return 'danger'
+  if (value === 'pending') return 'warn'
+  return 'neutral'
+}
 
 const DEFAULT_TITLES = {
   leave: '休假申请书',
@@ -454,18 +464,14 @@ onShow(() => {
 })
 </script>
 
-<style scoped>
-.page {
-  min-height: 100vh;
-  padding: 24rpx 28rpx calc(40rpx + env(safe-area-inset-bottom));
-  background: #f4f6f8;
-  box-sizing: border-box;
-}
+<style lang="scss" scoped>
+@import '../../styles/tokens.scss';
+
 .card {
-  background: #fff;
-  border-radius: 14rpx;
-  padding: 24rpx 28rpx;
-  margin-bottom: 16rpx;
+  background: $rw-paper;
+  border-radius: $rw-radius-card;
+  padding: $rw-space-lg;
+  margin-bottom: $rw-space-md;
 }
 .row,
 .balance-row,

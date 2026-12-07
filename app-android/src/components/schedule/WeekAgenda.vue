@@ -2,7 +2,7 @@
   <view class="week">
     <view class="week-head">
       <text class="range">{{ weekRangeLabel }}</text>
-      <button size="mini" class="today" @click="$emit('today')">{{ todayLabel }}</button>
+      <AppButton variant="secondary" size="mini" @click="$emit('today')">{{ todayLabel }}</AppButton>
     </view>
     <scroll-view scroll-x class="days" enable-flex>
       <view
@@ -20,6 +20,8 @@
 </template>
 
 <script setup>
+import AppButton from '../app/AppButton.vue'
+
 defineProps({
   days: { type: Array, default: () => [] },
   selectedDate: { type: String, default: '' },
@@ -29,27 +31,25 @@ defineProps({
 defineEmits(['select', 'today'])
 </script>
 
-<style scoped>
+<style lang="scss" scoped>
+@import '../../styles/tokens.scss';
+
 .week {
-  background: #fff;
-  border-radius: 14rpx;
-  padding: 20rpx;
-  margin-bottom: 16rpx;
+  background: $rw-paper;
+  border-radius: $rw-radius-card;
+  padding: $rw-space-lg;
+  margin-bottom: $rw-space-md;
 }
 .week-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 16rpx;
+  margin-bottom: $rw-space-md;
 }
 .range {
-  font-size: 28rpx;
+  font-size: $rw-font-aux;
   font-weight: 600;
-  color: #1a3a4a;
-}
-.today {
-  background: #e6f4f2 !important;
-  color: #126b62 !important;
+  color: $rw-brand;
 }
 .days {
   white-space: nowrap;
@@ -61,14 +61,14 @@ defineEmits(['select', 'today'])
   width: 88rpx;
   padding: 12rpx 0;
   margin-right: 8rpx;
-  border-radius: 12rpx;
-  background: #f4f6f8;
+  border-radius: $rw-radius-control;
+  background: $rw-bg;
 }
 .day-chip.today {
-  border: 1px solid #126b62;
+  border: 1px solid $rw-accent;
 }
 .day-chip.active {
-  background: #126b62;
+  background: $rw-accent;
 }
 .day-chip.active .wd,
 .day-chip.active .num {
@@ -76,12 +76,12 @@ defineEmits(['select', 'today'])
 }
 .wd {
   font-size: 20rpx;
-  color: #889;
+  color: $rw-muted;
 }
 .num {
   margin-top: 4rpx;
-  font-size: 28rpx;
+  font-size: $rw-font-aux;
   font-weight: 600;
-  color: #1a3a4a;
+  color: $rw-brand;
 }
 </style>

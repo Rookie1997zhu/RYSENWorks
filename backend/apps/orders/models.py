@@ -56,6 +56,10 @@ class Order(models.Model):
         choices=OrderType.choices,
         default=OrderType.PRODUCTION,
     )
+    # 样品单费用（生产单保持空）
+    sample_cost = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    sample_shipping_fee = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    sample_currency = models.CharField(max_length=8, blank=True, default="CNY")
     # 曾逾期粘性标记：一旦交期逾期过则保留，供列表红框（含生产完成后）
     had_delivery_overdue = models.BooleanField(default=False)
     created_by = models.ForeignKey(
@@ -505,3 +509,114 @@ class PurchaseSamplePriceLine(models.Model):
 
     def __str__(self):
         return f"{self.sheet_id}:{self.line_no}:{self.product}"
+
+
+class DocumentSmartImport(models.Model):
+    """Order-scoped smart import for Ordersheet, PI, or shipment."""
+
+    class TargetKind(models.TextChoices):
+        ORDERSHEET = "ordersheet", "Ordersheet"
+        PROFORMA = "proforma", "PI"
+        SHIPMENT = "shipment", "出货单"
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "排队中"
+        PROCESSING = "processing", "识别中"
+        READY = "ready", "待核对"
+        CONFIRMED = "confirmed", "已确认"
+        FAILED = "failed", "失败"
+        CANCELLED = "cancelled", "已取消"
+
+    class SourceKind(models.TextChoices):
+        STANDARD_XLSX = "standard_xlsx", "标准 Excel"
+        HETERO_XLSX = "hetero_xlsx", "异构 Excel"
+        TEXT_PDF = "text_pdf", "文字 PDF"
+        SCAN_PDF = "scan_pdf", "扫描 PDF"
+        MIXED_PDF = "mixed_pdf", "混合 PDF"
+
+    class PairStatus(models.TextChoices):
+        NOT_APPLICABLE = "not_applicable", "不适用"
+        CREATED = "created", "已创建"
+        SKIPPED_EXISTS = "skipped_exists", "已有跳过"
+        SKIPPED_PERMISSION = "skipped_permission", "无权限跳过"
+
+    order = models.ForeignKey(
+        "orders.Order", on_delete=models.CASCADE, related_name="document_smart_imports"
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="document_smart_imports",
+    )
+    target_kind = models.CharField(max_length=20, choices=TargetKind.choices)
+    source_file = models.FileField(upload_to="document_smart_imports/%Y/%m/")
+    original_name = models.CharField(max_length=255, blank=True, default="")
+    file_sha256 = models.CharField(max_length=64, db_index=True, blank=True, default="")
+    source_kind = models.CharField(
+        max_length=20, choices=SourceKind.choices, blank=True, default=""
+    )
+    status = models.CharField(
+        max_length=20, choices=Status.choices, default=Status.PENDING
+    )
+    error = models.CharField(max_length=500, blank=True, default="")
+    preview = models.JSONField(default=dict, blank=True)
+    warnings = models.JSONField(default=list, blank=True)
+    ai_calls = models.PositiveIntegerField(default=0)
+    result_ordersheet = models.ForeignKey(
+        "ordersheets.Ordersheet",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="smart_imports",
+    )
+    result_proforma = models.ForeignKey(
+        "proformas.ProformaInvoice",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="smart_imports",
+    )
+    result_shipment = models.ForeignKey(
+        "logistics.Shipment",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="smart_imports",
+    )
+    pair_status = models.CharField(
+        max_length=32,
+        choices=PairStatus.choices,
+        default=PairStatus.NOT_APPLICABLE,
+    )
+    pair_ordersheet = models.ForeignKey(
+        "ordersheets.Ordersheet",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="paired_smart_imports",
+    )
+    pair_proforma = models.ForeignKey(
+        "proformas.ProformaInvoice",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="paired_smart_imports",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    extracted_at = models.DateTimeField(null=True, blank=True)
+    confirmed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-id"]
+        indexes = [
+            models.Index(
+                fields=["order", "target_kind", "status"],
+                name="doc_smart_order_kind_status",
+            ),
+        ]
+
+    def __str__(self):
+        return f"DocumentSmartImport#{self.id} {self.target_kind} {self.status}"

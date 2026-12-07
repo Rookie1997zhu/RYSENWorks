@@ -23,6 +23,15 @@ def userCanSeeSampleOrders(user) -> bool:
     return role in ("admin", "purchase")
 
 
+def canManageSampleOrderFiles(user, order, stage: str) -> bool:
+    """样品单仅 order 阶段文件区：admin/purchase 可上传管理。"""
+    if getattr(order, "order_type", None) != Order.OrderType.SAMPLE:
+        return False
+    if stage != Order.Stage.ORDER:
+        return False
+    return userCanSeeSampleOrders(user)
+
+
 def excludeSampleOrders(qs):
     return qs.exclude(order_type=Order.OrderType.SAMPLE)
 
@@ -69,6 +78,8 @@ def recordStageTransition(*, order, from_stage: str, to_stage: str, kind: str, a
 
 def _advanceOrderStageIfAhead(*, order, stage: str, actor, summary: str) -> bool:
     """Advance current_stage to stage only when it is ahead. Never roll back."""
+    if getattr(order, "order_type", None) == Order.OrderType.SAMPLE:
+        return False
     if order.current_stage == Order.Stage.DONE:
         return False
     if stage not in Order.STAGE_FLOW or stage == Order.Stage.DONE:

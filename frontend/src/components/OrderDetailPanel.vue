@@ -15,7 +15,8 @@
             </p>
             <p class="meta-line">
               {{ t('order.startDate') }} {{ order.start_date }}
-              · {{ t('order.deliveryDate') }} {{ order.delivery_date }}
+              · {{ isSampleOrder ? t('order.sampleArrivalDate') : t('order.deliveryDate') }}
+              {{ order.delivery_date }}
             </p>
           </div>
         </div>
@@ -39,17 +40,17 @@
               {{ t('order.print') }}
             </el-button>
             <el-button
-              v-if="auth.canRollback(order.current_stage)"
+              v-if="isSampleOrder ? canManageSampleLifecycle && order.current_stage === 'done' : auth.canRollback(order.current_stage)"
               :loading="rollingBack"
               @click="rollback"
             >
-              {{ t('order.rollback') }}
+              {{ isSampleOrder ? t('order.sampleRollback') : t('order.rollback') }}
             </el-button>
             <el-button v-if="showClose" @click="emit('close')">
               {{ t('order.closeDetail') }}
             </el-button>
             <el-button
-              v-if="order.current_stage === 'production' && auth.canUploadOrAdvance('production')"
+              v-if="!isSampleOrder && order.current_stage === 'production' && auth.canUploadOrAdvance('production')"
               type="primary"
               @click="completeProduction"
               :loading="completingProduction"
@@ -57,12 +58,12 @@
               {{ t('order.completeProduction') }}
             </el-button>
             <el-button
-              v-if="order.current_stage === 'shipping' && auth.canUploadOrAdvance('shipping')"
+              v-if="isSampleOrder ? canManageSampleLifecycle && order.current_stage === 'order' : (order.current_stage === 'shipping' && auth.canUploadOrAdvance('shipping'))"
               type="primary"
               @click="advance"
               :loading="advancing"
             >
-              {{ t('order.completeOrder') }}
+              {{ isSampleOrder ? t('order.sampleComplete') : t('order.completeOrder') }}
             </el-button>
           </div>
           <p v-if="order.created_at" class="meta-creator muted">
@@ -71,7 +72,42 @@
         </div>
       </div>
 
-      <div class="milestones-block">
+      <section v-if="isSampleOrder" class="sample-board">
+        <h3 class="sample-board-title">{{ t('order.sampleBoardTitle') }}</h3>
+        <div class="sample-board-grid">
+          <div class="sample-board-item">
+            <span class="sample-board-label">{{ t('order.sampleCost') }}</span>
+            <strong>{{ formatSampleMoney(order.sample_cost) }}</strong>
+          </div>
+          <div class="sample-board-item">
+            <span class="sample-board-label">{{ t('order.sampleShippingFee') }}</span>
+            <strong>{{ formatSampleMoney(order.sample_shipping_fee) }}</strong>
+          </div>
+          <div class="sample-board-item">
+            <span class="sample-board-label">{{ t('order.sampleArrivalDate') }}</span>
+            <strong>{{ order.delivery_date || '—' }}</strong>
+          </div>
+          <div class="sample-board-item">
+            <span class="sample-board-label">{{ t('order.sampleStatus') }}</span>
+            <strong>
+              {{
+                order.current_stage === 'done'
+                  ? t('order.sampleStatusDone')
+                  : t('order.sampleStatusActive')
+              }}
+            </strong>
+          </div>
+        </div>
+        <StageFileTree
+          :order-id="order.id"
+          stage="order"
+          :can-review="false"
+          :force-upload="canManageSampleLifecycle"
+          @changed="onWorkbenchChanged"
+        />
+      </section>
+
+      <div v-if="!isSampleOrder" class="milestones-block">
         <div class="milestones-header">
           <h3 class="milestones-title">{{ t('order.milestones.title') }}</h3>
           <el-button
@@ -296,45 +332,47 @@
         </template>
       </el-dialog>
 
-      <div class="stage-bar">
-        <button
-          v-for="s in stageKeys"
-          :key="s"
-          class="stage-chip"
-          :class="chipClass(s)"
-          @click="activeStage = s"
-          type="button"
-        >
-          <span class="mark">{{ stageMark(s) }}</span>
-          {{ t(`order.stages.${s}`) }}
-        </button>
-        <span class="stage-chip" :class="{ done: order.current_stage === 'done' }">
-          <span class="mark">{{ order.current_stage === 'done' ? '✓' : '○' }}</span>
-          {{ t('order.stages.done') }}
-        </span>
-        <el-tag
-          v-if="order.shortage_in_production"
-          class="shortage-tag"
-          type="warning"
-          effect="plain"
-          size="small"
-        >
-          {{ t('order.shortageInProduction') }}
-        </el-tag>
-      </div>
+      <template v-if="!isSampleOrder">
+        <div class="stage-bar">
+          <button
+            v-for="s in stageKeys"
+            :key="s"
+            class="stage-chip"
+            :class="chipClass(s)"
+            @click="activeStage = s"
+            type="button"
+          >
+            <span class="mark">{{ stageMark(s) }}</span>
+            {{ t(`order.stages.${s}`) }}
+          </button>
+          <span class="stage-chip" :class="{ done: order.current_stage === 'done' }">
+            <span class="mark">{{ order.current_stage === 'done' ? '✓' : '○' }}</span>
+            {{ t('order.stages.done') }}
+          </span>
+          <el-tag
+            v-if="order.shortage_in_production"
+            class="shortage-tag"
+            type="warning"
+            effect="plain"
+            size="small"
+          >
+            {{ t('order.shortageInProduction') }}
+          </el-tag>
+        </div>
 
-      <OrderArrivalBlock v-if="!auth.isCustomer" :order-no="order.order_no" />
+        <OrderArrivalBlock v-if="!auth.isCustomer" :order-no="order.order_no" />
 
-      <StageWorkbench
-        v-if="activeStage !== 'done'"
-        :key="order.id"
-        :order-id="order.id"
-        :stage="activeStage"
-        :can-review="auth.canReviewAttachment && needsReview"
-        :can-view-files="auth.canViewStageFiles(activeStage)"
-        @changed="onWorkbenchChanged"
-      />
-      <p v-else class="muted">{{ t('order.doneHint') }}</p>
+        <StageWorkbench
+          v-if="activeStage !== 'done'"
+          :key="order.id"
+          :order-id="order.id"
+          :stage="activeStage"
+          :can-review="auth.canReviewAttachment && needsReview"
+          :can-view-files="auth.canViewStageFiles(activeStage)"
+          @changed="onWorkbenchChanged"
+        />
+        <p v-else class="muted">{{ t('order.doneHint') }}</p>
+      </template>
     </div>
   </div>
 </template>
@@ -362,6 +400,7 @@ import { useAuthStore } from '@/stores/auth'
 import { formatDateTime } from '@/utils/formatDateTime'
 import EmptyState from '@/components/EmptyState.vue'
 import OrderArrivalBlock from '@/components/OrderArrivalBlock.vue'
+import StageFileTree from '@/components/StageFileTree.vue'
 
 const StageWorkbench = defineAsyncComponent(() => import('@/components/StageWorkbench.vue'))
 const RichTextEditor = defineAsyncComponent(() => import('@/components/RichTextEditor.vue'))
@@ -378,8 +417,18 @@ const emit = defineEmits(['close', 'changed', 'loaded', 'request-duplicate', 'de
 const { t, locale } = useI18n()
 const auth = useAuthStore()
 const order = ref(null)
+const isSampleOrder = computed(() => order.value?.order_type === 'sample')
+const canManageSampleLifecycle = computed(() => auth.isAdmin || auth.isPurchase)
 // 共享给子面板（如出货单），避免它们重复请求同一份订单详情
 provide('orderDetail', order)
+
+function formatSampleMoney(value) {
+  if (value == null || value === '') return '—'
+  const num = Number(value)
+  if (!Number.isFinite(num)) return '—'
+  const currency = order.value?.sample_currency || 'CNY'
+  return `${num.toFixed(2)} ${currency}`
+}
 const loading = ref(false)
 const advancing = ref(false)
 const completingProduction = ref(false)
@@ -758,8 +807,12 @@ async function onWorkbenchChanged(payload) {
 }
 
 async function advance() {
+  const sample = isSampleOrder.value
   try {
-    await ElMessageBox.confirm(t('order.completeOrderConfirm'), t('order.completeOrder'))
+    await ElMessageBox.confirm(
+      sample ? t('order.sampleCompleteConfirm') : t('order.completeOrderConfirm'),
+      sample ? t('order.sampleComplete') : t('order.completeOrder'),
+    )
   } catch {
     return
   }
@@ -767,13 +820,13 @@ async function advance() {
   try {
     const res = await orderAdvanceApi(order.value.id)
     order.value = res.data
-    if (order.value.current_stage === 'done') {
+    if (!sample && order.value.current_stage === 'done') {
       activeStage.value = 'shipping'
     }
-    ElMessage.success(t('order.completeOrderSuccess'))
+    ElMessage.success(sample ? t('order.sampleCompleteSuccess') : t('order.completeOrderSuccess'))
     emit('changed', { order: order.value, refreshList: true })
   } catch (e) {
-    ElMessage.error(e?.message || t('order.completeOrderFailed'))
+    ElMessage.error(e?.message || (sample ? t('order.sampleCompleteFailed') : t('order.completeOrderFailed')))
   } finally {
     advancing.value = false
   }
@@ -800,8 +853,12 @@ async function completeProduction() {
 }
 
 async function rollback() {
+  const sample = isSampleOrder.value
   try {
-    await ElMessageBox.confirm(t('order.rollbackConfirm'), t('order.rollback'))
+    await ElMessageBox.confirm(
+      sample ? t('order.sampleRollbackConfirm') : t('order.rollbackConfirm'),
+      sample ? t('order.sampleRollback') : t('order.rollback'),
+    )
   } catch {
     return
   }
@@ -809,15 +866,17 @@ async function rollback() {
   try {
     const res = await orderRollbackApi(order.value.id)
     order.value = res.data
-    if (order.value.current_stage === 'done') {
-      activeStage.value = 'shipping'
-    } else {
-      activeStage.value = order.value.current_stage
+    if (!sample) {
+      if (order.value.current_stage === 'done') {
+        activeStage.value = 'shipping'
+      } else {
+        activeStage.value = order.value.current_stage
+      }
     }
-    ElMessage.success(t('order.rollbackSuccess'))
+    ElMessage.success(sample ? t('order.sampleRollbackSuccess') : t('order.rollbackSuccess'))
     emit('changed', { order: order.value, refreshList: true })
   } catch (e) {
-    ElMessage.error(e?.message || t('order.rollbackFailed'))
+    ElMessage.error(e?.message || (sample ? t('order.sampleRollbackFailed') : t('order.rollbackFailed')))
   } finally {
     rollingBack.value = false
   }
@@ -932,6 +991,40 @@ defineExpose({ reload: load })
 .delivery-change-meta {
   margin-left: 8px;
   font-size: 12px;
+}
+.sample-board {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--erp-border, #e5e7eb);
+  border-radius: 12px;
+  background: #fff;
+}
+.sample-board-title {
+  margin: 0 0 10px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--erp-ink, #1f2933);
+}
+.sample-board-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 16px;
+  margin-bottom: 12px;
+}
+.sample-board-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.sample-board-label {
+  font-size: 12px;
+  color: var(--erp-muted, #6b7280);
+}
+.sample-board-item strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--erp-ink, #1f2933);
 }
 .milestones-empty {
   margin: 0;

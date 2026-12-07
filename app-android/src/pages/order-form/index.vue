@@ -1,8 +1,7 @@
 <template>
-  <view class="page">
+  <AppPage composer>
     <view class="card">
-      <view class="field">
-        <text class="label">{{ t('orderForm.customer') }}</text>
+      <Field :label="t('orderForm.customer')" :hint="isEdit ? t('orderForm.customerLocked') : ''">
         <view
           class="picker-value"
           :class="{ locked: isEdit }"
@@ -10,11 +9,12 @@
         >
           {{ customerName || t('orderForm.pickCustomer') }}
         </view>
-        <text v-if="isEdit" class="hint">{{ t('orderForm.customerLocked') }}</text>
-      </view>
+      </Field>
 
-      <view class="field">
-        <text class="label">{{ t('orderForm.endCustomer') }}</text>
+      <Field
+        :label="t('orderForm.endCustomer')"
+        :hint="customerId && !endCustomers.length ? t('orderForm.endCustomerEmpty') : ''"
+      >
         <picker
           :range="endCustomerLabels"
           :value="endCustomerIndex"
@@ -25,43 +25,39 @@
             {{ endCustomerName || t('orderForm.pickEndCustomer') }}
           </view>
         </picker>
-        <text v-if="customerId && !endCustomers.length" class="hint">{{ t('orderForm.endCustomerEmpty') }}</text>
-      </view>
+      </Field>
 
-      <view class="field">
-        <text class="label">{{ t('orderForm.orderNo') }}</text>
+      <Field :label="t('orderForm.orderNo')">
         <input v-model="form.order_no" class="input" maxlength="32" />
-      </view>
+      </Field>
 
-      <view class="field">
-        <text class="label">{{ t('orderForm.name') }}</text>
+      <Field :label="t('orderForm.name')">
         <input v-model="form.name" class="input" />
-      </view>
+      </Field>
 
-      <view class="field">
-        <text class="label">{{ t('orderForm.requirement') }}</text>
+      <Field :label="t('orderForm.requirement')">
         <textarea v-model="form.requirement" class="textarea" maxlength="500" />
-      </view>
+      </Field>
 
-      <view class="field">
-        <text class="label">{{ t('orderForm.deliveryDate') }}</text>
+      <Field :label="t('orderForm.deliveryDate')">
         <picker mode="date" :value="form.delivery_date" :start="today" @change="onDateChange">
           <view class="picker-value">{{ form.delivery_date || t('orderForm.deliveryDate') }}</view>
         </picker>
-      </view>
+      </Field>
 
-      <view v-if="isEdit && deliveryDateChanged" class="field">
-        <text class="label">{{ t('orderForm.deliveryChangeReason') }}</text>
+      <Field
+        v-if="isEdit && deliveryDateChanged"
+        :label="t('orderForm.deliveryChangeReason')"
+      >
         <textarea
           v-model="form.delivery_change_reason"
           class="textarea"
           maxlength="200"
           :placeholder="t('orderForm.deliveryChangeReasonPlaceholder')"
         />
-      </view>
+      </Field>
 
-      <view class="field">
-        <text class="label">{{ t('orderForm.cover') }}</text>
+      <Field :label="t('orderForm.cover')" :hint="t('orderForm.coverHint')">
         <view class="cover-row">
           <image
             v-if="coverPreview"
@@ -72,27 +68,30 @@
           />
           <view v-else class="cover-preview placeholder">{{ t('orderForm.noCover') }}</view>
           <view class="cover-actions">
-            <button size="mini" class="mini" @click="pickCover">{{ t('orderForm.pickCover') }}</button>
-            <button
+            <AppButton variant="secondary" size="mini" @click="pickCover">
+              {{ t('orderForm.pickCover') }}
+            </AppButton>
+            <AppButton
               v-if="coverLocalPath || coverPreview"
+              variant="danger"
               size="mini"
-              class="mini danger"
               @click="clearCover"
             >
               {{ t('orderForm.clearCover') }}
-            </button>
+            </AppButton>
           </view>
         </view>
-        <text class="hint">{{ t('orderForm.coverHint') }}</text>
-      </view>
-
-      <button class="submit" :loading="submitting" @click="onSubmit">
-        {{ t('orderForm.submit') }}
-      </button>
+      </Field>
     </view>
 
+    <BottomActionBar>
+      <AppButton variant="primary" block :loading="submitting" @click="onSubmit">
+        {{ t('orderForm.submit') }}
+      </AppButton>
+    </BottomActionBar>
+
     <CustomerPicker v-model="pickerOpen" @select="onCustomerSelected" />
-  </view>
+  </AppPage>
 </template>
 
 <script setup>
@@ -107,6 +106,10 @@ import {
   orderRichMediaUploadApi,
   orderUpdateApi,
 } from '../../api/index.js'
+import AppButton from '../../components/app/AppButton.vue'
+import AppPage from '../../components/app/AppPage.vue'
+import BottomActionBar from '../../components/app/BottomActionBar.vue'
+import Field from '../../components/app/Field.vue'
 import CustomerPicker from '../../components/CustomerPicker.vue'
 import { setNavTitle } from '../../i18n/index.js'
 import { getUser, isLoggedIn } from '../../stores/auth.js'
@@ -389,95 +392,64 @@ onLoad(async (query) => {
 })
 </script>
 
-<style scoped>
-.page {
-  min-height: 100vh;
-  padding: 24rpx 28rpx calc(40rpx + env(safe-area-inset-bottom));
-  background: #f4f6f8;
-  box-sizing: border-box;
-}
+<style lang="scss" scoped>
+@import '../../styles/tokens.scss';
+
 .card {
-  background: #fff;
-  border-radius: 14rpx;
-  padding: 28rpx;
-}
-.field {
-  margin-bottom: 28rpx;
-}
-.label {
-  display: block;
-  font-size: 26rpx;
-  color: #667;
-  margin-bottom: 10rpx;
+  background: $rw-paper;
+  border-radius: $rw-radius-card;
+  padding: $rw-space-lg;
+  margin-bottom: 160rpx;
 }
 .input,
 .picker-value {
-  height: 76rpx;
-  line-height: 76rpx;
-  padding: 0 20rpx;
-  background: #f8fafb;
-  border-radius: 10rpx;
-  font-size: 28rpx;
-  color: #1a3a4a;
+  flex: 1;
+  width: 100%;
+  min-height: 64rpx;
+  line-height: 64rpx;
+  font-size: $rw-font-body;
+  color: $rw-text;
+  background: transparent;
   box-sizing: border-box;
 }
 .textarea {
   width: 100%;
   min-height: 140rpx;
-  padding: 16rpx 20rpx;
-  background: #f8fafb;
-  border-radius: 10rpx;
-  font-size: 28rpx;
-  color: #1a3a4a;
+  font-size: $rw-font-body;
+  color: $rw-text;
+  background: transparent;
   box-sizing: border-box;
 }
 .picker-value.locked {
-  color: #889;
-}
-.hint {
-  display: block;
-  margin-top: 8rpx;
-  font-size: 22rpx;
-  color: #889;
+  color: $rw-muted;
 }
 .cover-row {
   display: flex;
-  gap: 20rpx;
+  gap: $rw-space-md;
   align-items: center;
+  width: 100%;
+  padding: $rw-space-sm 0;
 }
 .cover-preview {
   width: 160rpx;
   height: 160rpx;
-  border-radius: 12rpx;
-  background: #eef2f5;
+  border-radius: $rw-radius-control;
+  background: $rw-secondary-bg;
   flex-shrink: 0;
 }
 .cover-preview.placeholder {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 22rpx;
-  color: #889;
+  font-size: $rw-font-chip;
+  color: $rw-muted;
   text-align: center;
-  padding: 12rpx;
+  padding: $rw-space-sm;
   box-sizing: border-box;
 }
 .cover-actions {
   display: flex;
   flex-direction: column;
-  gap: 12rpx;
-}
-.mini {
-  background: #eef3f6 !important;
-  color: #1a3a4a !important;
-}
-.mini.danger {
-  background: #fceceb !important;
-  color: #c45c4a !important;
-}
-.submit {
-  margin-top: 12rpx;
-  background: #1a3a4a !important;
-  color: #fff !important;
+  gap: $rw-space-sm;
 }
 </style>

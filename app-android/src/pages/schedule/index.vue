@@ -1,9 +1,11 @@
 <template>
   <AppPage tab>
-    <view class="mode-row">
-      <text class="mode" :class="{ active: viewMode === 'week' }" @click="setMode('week')">{{ t('schedule.weekView') }}</text>
-      <text class="mode" :class="{ active: viewMode === 'month' }" @click="setMode('month')">{{ t('schedule.monthView') }}</text>
-      <text class="legend-link" @click="legendOpen = !legendOpen">{{ t('schedule.legend') }}</text>
+    <view class="toolbar">
+      <view class="tabs-row">
+        <view class="tab" :class="{ active: viewMode === 'week' }" @click="setMode('week')">{{ t('schedule.weekView') }}</view>
+        <view class="tab" :class="{ active: viewMode === 'month' }" @click="setMode('month')">{{ t('schedule.monthView') }}</view>
+      </view>
+      <AppButton variant="text" size="mini" @click="legendOpen = !legendOpen">{{ t('schedule.legend') }}</AppButton>
     </view>
 
     <view v-if="legendOpen" class="legend">
@@ -71,6 +73,7 @@ import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { useI18n } from 'vue-i18n'
 import { approvalCalendarApi, holidayListApi, orderScheduleApi } from '../../api/index.js'
+import AppButton from '../../components/app/AppButton.vue'
 import AppPage from '../../components/app/AppPage.vue'
 import DayOrderList from '../../components/schedule/DayOrderList.vue'
 import MonthCalendar from '../../components/schedule/MonthCalendar.vue'
@@ -412,41 +415,45 @@ onShow(() => {
 })
 </script>
 
-<style scoped>
-.mode-row {
+<style lang="scss" scoped>
+@import '../../styles/tokens.scss';
+
+.toolbar {
   display: flex;
   align-items: center;
-  gap: 12rpx;
-  margin-bottom: 16rpx;
+  gap: $rw-space-sm;
+  margin-bottom: $rw-space-md;
 }
-.mode {
-  padding: 12rpx 22rpx;
-  border-radius: 999rpx;
-  background: #fff;
-  font-size: 26rpx;
-  color: #667;
+.tabs-row {
+  flex: 1;
+  display: flex;
+  background: $rw-paper;
+  border-radius: $rw-radius-control;
+  overflow: hidden;
 }
-.mode.active {
-  background: #126b62;
-  color: #fff;
+.tab {
+  flex: 1;
+  text-align: center;
+  padding: 20rpx 0;
+  font-size: $rw-font-aux;
+  color: $rw-muted;
+}
+.tab.active {
+  color: $rw-brand;
   font-weight: 600;
-}
-.legend-link {
-  margin-left: auto;
-  font-size: 24rpx;
-  color: #126b62;
+  border-bottom: 4rpx solid $rw-accent;
 }
 .legend {
-  margin-bottom: 16rpx;
-  padding: 20rpx 24rpx;
-  background: #fff;
-  border-radius: 14rpx;
+  margin-bottom: $rw-space-md;
+  padding: $rw-space-lg;
+  background: $rw-paper;
+  border-radius: $rw-radius-card;
 }
 .legend-hint {
   display: block;
-  font-size: 24rpx;
-  color: #889;
-  margin-bottom: 12rpx;
+  font-size: $rw-font-chip;
+  color: $rw-muted;
+  margin-bottom: $rw-space-sm;
 }
 .legend-items {
   display: flex;
@@ -457,7 +464,8 @@ onShow(() => {
   display: flex;
   align-items: center;
   gap: 8rpx;
-  font-size: 24rpx;
+  font-size: $rw-font-chip;
+  color: $rw-text;
 }
 .legend-swatch {
   width: 20rpx;

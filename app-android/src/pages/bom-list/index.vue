@@ -2,20 +2,20 @@
   <AppPage>
     <view class="toolbar">
       <text class="order-hint">{{ orderNo || '-' }}</text>
-      <button
+      <AppButton
         v-if="canCreate"
-        class="create-btn"
+        variant="primary"
         size="mini"
         :loading="creating"
         :disabled="creating"
         @click="onCreate"
       >
         {{ t('bom.create') }}
-      </button>
+      </AppButton>
     </view>
 
     <view v-if="loading && !items.length" class="empty">{{ t('common.loading') }}</view>
-    <view v-else-if="!items.length" class="empty">{{ t('bom.empty') }}</view>
+    <PageState v-else-if="!items.length" :title="t('bom.empty')" />
 
     <view
       v-for="item in items"
@@ -23,17 +23,26 @@
       class="card"
       @click="openDetail(item.id)"
     >
-      <view class="card-top">
-        <text class="title">{{ item.title || t('bom.listTitle') }}</text>
-        <text class="status" :class="item.status">{{ statusLabel(item.status) }}</text>
-      </view>
-      <view class="meta">
-        <text>{{ t('bom.version') }}: {{ item.version || '-' }}</text>
-        <text>{{ t('bom.mc') }}: {{ item.summary?.mc || '-' }}</text>
-      </view>
-      <view class="meta">
-        <text>{{ genLabel(item.generation_status) }}</text>
-          <text v-if="canDeleteBom" class="delete-link" @click.stop="onDelete(item)">{{ t('common.delete') }}</text>
+      <BusinessRow
+        :title="item.title || t('bom.listTitle')"
+        :meta="`${t('bom.version')}: ${item.version || '-'} · ${t('bom.mc')}: ${item.summary?.mc || '-'}`"
+        :value="''"
+      >
+        <template #trailing>
+          <StatusChip
+            :tone="item.status === 'confirmed' ? 'success' : 'neutral'"
+            :label="statusLabel(item.status)"
+          />
+        </template>
+      </BusinessRow>
+      <view class="card-foot">
+        <text class="gen">{{ genLabel(item.generation_status) }}</text>
+        <AppButton
+          v-if="canDeleteBom"
+          variant="danger"
+          size="mini"
+          @click.stop="onDelete(item)"
+        >{{ t('common.delete') }}</AppButton>
       </view>
     </view>
   </AppPage>
@@ -44,7 +53,11 @@ import { computed, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { useI18n } from 'vue-i18n'
 import { bomCreateApi, bomDeleteApi, orderBomListApi } from '../../api/index.js'
+import AppButton from '../../components/app/AppButton.vue'
 import AppPage from '../../components/app/AppPage.vue'
+import BusinessRow from '../../components/app/BusinessRow.vue'
+import PageState from '../../components/app/PageState.vue'
+import StatusChip from '../../components/app/StatusChip.vue'
 import { setNavTitle } from '../../i18n/index.js'
 import { getUser } from '../../stores/auth.js'
 import { can, isCustomer } from '../../utils/permissions.js'
@@ -58,7 +71,6 @@ const loading = ref(false)
 const creating = ref(false)
 
 const user = computed(() => getUser())
-const canWrite = computed(() => can(user.value, 'bom.edit') || can(user.value, 'bom.create'))
 const canCreate = computed(() => can(user.value, 'bom.create'))
 const canDeleteBom = computed(() => can(user.value, 'bom.delete'))
 
@@ -166,75 +178,40 @@ onShow(() => {
 })
 </script>
 
-<style scoped>
-.page {
-  min-height: 100vh;
-  background: #f4f6f8;
-  padding: 24rpx;
-  box-sizing: border-box;
-}
+<style lang="scss" scoped>
+@import '../../styles/tokens.scss';
+
 .toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 20rpx;
+  margin-bottom: $rw-space-lg;
 }
 .order-hint {
-  font-size: 28rpx;
-  color: #1a3a4a;
+  font-size: $rw-font-body;
+  color: $rw-brand;
   font-weight: 600;
-}
-.create-btn {
-  background: #1a3a4a;
-  color: #fff;
-  border: none;
 }
 .empty {
   text-align: center;
-  color: #7a8a94;
+  color: $rw-muted;
   padding: 80rpx 24rpx;
-  font-size: 28rpx;
+  font-size: $rw-font-aux;
 }
 .card {
-  background: #fff;
-  border-radius: 16rpx;
-  padding: 28rpx;
-  margin-bottom: 20rpx;
-  box-shadow: 0 4rpx 16rpx rgba(26, 58, 74, 0.06);
+  background: $rw-paper;
+  border-radius: $rw-radius-card;
+  margin-bottom: $rw-space-lg;
+  overflow: hidden;
 }
-.card-top {
+.card-foot {
   display: flex;
+  align-items: center;
   justify-content: space-between;
-  align-items: flex-start;
-  gap: 16rpx;
-  margin-bottom: 12rpx;
+  padding: 0 $rw-space-lg $rw-space-md;
 }
-.title {
-  flex: 1;
-  font-size: 30rpx;
-  color: #1a3a4a;
-  font-weight: 600;
-}
-.status {
-  font-size: 22rpx;
-  padding: 4rpx 12rpx;
-  border-radius: 8rpx;
-  background: #eef2f5;
-  color: #5a6a74;
-}
-.status.confirmed {
-  background: #e6f4ea;
-  color: #1b7a3d;
-}
-.meta {
-  display: flex;
-  justify-content: space-between;
-  gap: 16rpx;
-  font-size: 24rpx;
-  color: #7a8a94;
-  margin-top: 8rpx;
-}
-.delete-link {
-  color: #c0392b;
+.gen {
+  font-size: $rw-font-chip;
+  color: $rw-muted;
 }
 </style>

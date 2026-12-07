@@ -25,6 +25,7 @@
       class="order-row"
       @click="$emit('open-order', order)"
     >
+      <text class="order-name">{{ order.name || unnamedLabel }}</text>
       <view class="order-top">
         <text class="order-no">{{ order.order_no }}</text>
         <text class="kind">{{ rangeKindLabel }}</text>
@@ -35,7 +36,6 @@
           {{ stageLabelFn(order.current_stage) }}
         </text>
       </view>
-      <text class="order-name">{{ order.name || unnamedLabel }}</text>
       <text class="order-date">{{ deliveryLabel }}: {{ order.delivery_date || '-' }}
         <text v-if="order.delivery_date === selectedDate" class="kind"> · {{ deliveryKindLabel }}</text>
       </text>
@@ -66,93 +66,98 @@ defineProps({
 defineEmits(['open-order', 'open-leave'])
 </script>
 
-<style scoped>
+<style lang="scss" scoped>
+@import '../../styles/tokens.scss';
+
 .day-panel {
-  margin-top: 20rpx;
-  background: #fff;
-  border-radius: 14rpx;
-  padding: 24rpx;
+  margin-top: $rw-space-lg;
+  background: $rw-paper;
+  border-radius: $rw-radius-card;
+  padding: $rw-space-lg;
 }
 .day-title {
   display: block;
-  font-size: 28rpx;
+  font-size: $rw-font-body;
   font-weight: 600;
-  color: #1a3a4a;
-  margin-bottom: 12rpx;
+  color: $rw-brand;
+  margin-bottom: $rw-space-sm;
 }
 .holiday-banner {
   padding: 12rpx 16rpx;
-  border-radius: 10rpx;
-  margin-bottom: 12rpx;
+  border-radius: $rw-radius-control;
+  margin-bottom: $rw-space-sm;
 }
 .holiday-banner.off {
-  background: #fef3c7;
+  background: $rw-warn-bg;
 }
 .holiday-banner.workday {
-  background: #fee2e2;
+  background: $rw-danger-bg;
 }
 .holiday-banner-type {
   display: block;
-  font-size: 22rpx;
-  color: #7a8a94;
+  font-size: $rw-font-chip;
+  color: $rw-muted;
 }
 .holiday-banner-name {
-  font-size: 26rpx;
-  color: #334;
+  font-size: $rw-font-aux;
+  color: $rw-text;
 }
 .leave-row {
   padding: 16rpx 0;
-  border-bottom: 1px solid #eef2f4;
+  border-bottom: 1px solid $rw-line;
 }
 .leave-kind {
   display: block;
   font-size: 20rpx;
-  color: #126b62;
+  color: $rw-accent;
   margin-bottom: 4rpx;
 }
 .leave-title {
-  font-size: 26rpx;
-  color: #334;
+  font-size: $rw-font-aux;
+  color: $rw-text;
 }
 .order-row {
   padding: 18rpx 0;
-  border-bottom: 1px solid #eef2f4;
+  border-bottom: 1px solid $rw-line;
+}
+.order-name {
+  display: block;
+  font-size: $rw-font-section;
+  font-weight: 600;
+  color: $rw-text;
+  word-break: break-word;
 }
 .order-top {
   display: flex;
   flex-wrap: wrap;
   gap: 10rpx;
   align-items: center;
+  margin-top: 6rpx;
 }
 .order-no {
-  font-size: 28rpx;
+  font-size: $rw-font-aux;
   font-weight: 600;
-  color: #1a3a4a;
+  color: $rw-brand;
 }
 .kind {
   font-size: 20rpx;
-  color: #889;
+  color: $rw-muted;
 }
 .stage-tag {
   font-size: 20rpx;
   padding: 2rpx 10rpx;
-  border-radius: 8rpx;
-}
-.order-name {
-  display: block;
-  margin-top: 6rpx;
-  font-size: 26rpx;
+  border-radius: $rw-radius-chip;
 }
 .order-date {
   display: block;
   margin-top: 4rpx;
-  font-size: 24rpx;
-  color: #7a8a94;
+  font-size: $rw-font-chip;
+  color: $rw-muted;
 }
 .empty {
   text-align: center;
   padding: 32rpx;
-  color: #889;
-  font-size: 26rpx;
+  color: $rw-muted;
+  font-size: $rw-font-aux;
 }
 </style>

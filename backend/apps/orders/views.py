@@ -50,6 +50,9 @@ ORDER_AUDIT_FIELDS = (
     "quantity",
     "delivery_date",
     "start_date",
+    "sample_cost",
+    "sample_shipping_fee",
+    "sample_currency",
 )
 MILESTONE_AUDIT_FIELDS = ("kind", "date", "title", "quantity", "is_done")
 from apps.notifications.models import Notification
@@ -85,6 +88,7 @@ from apps.orders.models import (
     StageFolder,
 )
 from apps.orders.services import (
+    canManageSampleOrderFiles,
     recordStageTransition,
     syncOrderStageFromProductionActivity,
     syncOrderStageFromUpload,
@@ -695,6 +699,44 @@ class OrderViewSet(viewsets.ModelViewSet):
         order = self.get_object()
         if order.current_stage == Order.Stage.DONE:
             return fail("ORDER_ALREADY_DONE", "订单已完成", request=request, status=400)
+
+        if order.order_type == Order.OrderType.SAMPLE:
+            from apps.orders.services import userCanSeeSampleOrders
+
+            if not userCanSeeSampleOrders(request.user):
+                return fail("AUTH_FORBIDDEN", "无权完成样品单", request=request, status=403)
+            if order.current_stage != Order.Stage.ORDER:
+                return fail(
+                    "SAMPLE_STAGE_NOT_ALLOWED",
+                    "样品单仅可从进行中标记为已完成",
+                    request=request,
+                    status=400,
+                )
+            prev_stage = order.current_stage
+            with transaction.atomic():
+                order.current_stage = Order.Stage.DONE
+                order.save(update_fields=["current_stage", "updated_at"])
+                recordStageTransition(
+                    order=order,
+                    from_stage=prev_stage,
+                    to_stage=order.current_stage,
+                    kind=OrderStageTransition.Kind.ADVANCE,
+                    actor=request.user,
+                )
+            create_notification(
+                order=order,
+                stage=prev_stage,
+                event_type=Notification.EventType.ADVANCE,
+                actor=request.user,
+                summary=f"{request.user.username} 完成了样品单",
+            )
+            order = self.get_queryset().get(pk=order.pk)
+            return ok(
+                OrderSerializer(order, context=self.get_serializer_context()).data,
+                message="样品单已完成",
+                request=request,
+            )
+
         if order.current_stage != Order.Stage.SHIPPING:
             return fail(
                 "ORDER_ADVANCE_ONLY_FROM_SHIPPING",
@@ -705,7 +747,6 @@ class OrderViewSet(viewsets.ModelViewSet):
         if not canUploadOrAdvance(request.user, order.current_stage):
             return fail("AUTH_FORBIDDEN", "无权推进当前阶段", request=request, status=403)
         prev_stage = order.current_stage
-        stage_labels = dict(Order.Stage.choices)
         try:
             with transaction.atomic():
                 order.advance()
@@ -736,6 +777,13 @@ class OrderViewSet(viewsets.ModelViewSet):
     def complete_production(self, request, pk=None):
         """生产阶段手动标记生产已完成，推进到出货。"""
         order = self.get_object()
+        if order.order_type == Order.OrderType.SAMPLE:
+            return fail(
+                "SAMPLE_STAGE_NOT_ALLOWED",
+                "样品单不支持生产完成推进",
+                request=request,
+                status=400,
+            )
         if order.current_stage != Order.Stage.PRODUCTION:
             return fail(
                 "ORDER_COMPLETE_PRODUCTION_ONLY_FROM_PRODUCTION",
@@ -780,6 +828,43 @@ class OrderViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["post"], url_path="rollback")
     def rollback(self, request, pk=None):
         order = self.get_object()
+        if order.order_type == Order.OrderType.SAMPLE:
+            from apps.orders.services import userCanSeeSampleOrders
+
+            if not userCanSeeSampleOrders(request.user):
+                return fail("AUTH_FORBIDDEN", "无权回档样品单", request=request, status=403)
+            if order.current_stage != Order.Stage.DONE:
+                return fail(
+                    "SAMPLE_STAGE_NOT_ALLOWED",
+                    "样品单仅可从已完成回档到进行中",
+                    request=request,
+                    status=400,
+                )
+            from_stage = order.current_stage
+            with transaction.atomic():
+                order.current_stage = Order.Stage.ORDER
+                order.save(update_fields=["current_stage", "updated_at"])
+                recordStageTransition(
+                    order=order,
+                    from_stage=from_stage,
+                    to_stage=order.current_stage,
+                    kind=OrderStageTransition.Kind.ROLLBACK,
+                    actor=request.user,
+                )
+            create_notification(
+                order=order,
+                stage=order.current_stage,
+                event_type=Notification.EventType.ROLLBACK,
+                actor=request.user,
+                summary=f"{request.user.username} 将样品单回档到进行中",
+            )
+            order = self.get_queryset().get(pk=order.pk)
+            return ok(
+                OrderSerializer(order, context=self.get_serializer_context()).data,
+                message="样品单已回档到进行中",
+                request=request,
+            )
+
         if order.current_stage == Order.Stage.ORDER:
             return fail("ORDER_AT_FIRST_STAGE", "已在首个阶段，无法回档", request=request, status=400)
         if not canRollback(request.user, order.current_stage):
@@ -1013,9 +1098,11 @@ class StageAttachmentListCreateView(APIView):
             return fail("AUTH_FORBIDDEN", "无权上传文件", request=request, status=403)
         if stage not in VALID_STAGES:
             return fail("VALIDATION_ERROR", "无效阶段", request=request)
-        if not canUploadOrAdvance(request.user, stage):
-            return fail("AUTH_FORBIDDEN", "无权在此阶段上传", request=request, status=403)
         order = get_object_or_404(Order, pk=order_id)
+        if not canUploadOrAdvance(request.user, stage) and not canManageSampleOrderFiles(
+            request.user, order, stage
+        ):
+            return fail("AUTH_FORBIDDEN", "无权在此阶段上传", request=request, status=403)
         upload = request.FILES.get("file")
         if not upload:
             return fail("VALIDATION_ERROR", "请上传文件", errors={"file": "必填"}, request=request)
@@ -1137,9 +1224,11 @@ class StageAttachmentDetailView(APIView):
     def patch(self, request, order_id, stage, attachment_id):
         if stage not in VALID_STAGES:
             return fail("VALIDATION_ERROR", "无效阶段", request=request)
-        if not canUploadOrAdvance(request.user, stage):
-            return fail("AUTH_FORBIDDEN", "无权移动此阶段文件", request=request, status=403)
         order = get_object_or_404(Order, pk=order_id)
+        if not canUploadOrAdvance(request.user, stage) and not canManageSampleOrderFiles(
+            request.user, order, stage
+        ):
+            return fail("AUTH_FORBIDDEN", "无权移动此阶段文件", request=request, status=403)
         attachment = get_object_or_404(StageAttachment, pk=attachment_id, order=order, stage=stage)
         serializer = StageAttachmentMoveSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -1221,9 +1310,11 @@ class StageFolderListCreateView(APIView):
             return fail("AUTH_FORBIDDEN", "无权管理文件夹", request=request, status=403)
         if stage not in VALID_STAGES:
             return fail("VALIDATION_ERROR", "无效阶段", request=request)
-        if not canUploadOrAdvance(request.user, stage):
-            return fail("AUTH_FORBIDDEN", "无权在此阶段管理文件夹", request=request, status=403)
         order = get_object_or_404(Order, pk=order_id)
+        if not canUploadOrAdvance(request.user, stage) and not canManageSampleOrderFiles(
+            request.user, order, stage
+        ):
+            return fail("AUTH_FORBIDDEN", "无权在此阶段管理文件夹", request=request, status=403)
         serializer = StageFolderWriteSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         name = serializer.validated_data.get("name")
@@ -1261,9 +1352,11 @@ class StageFolderDetailView(APIView):
     def patch(self, request, order_id, stage, folder_id):
         if stage not in VALID_STAGES:
             return fail("VALIDATION_ERROR", "无效阶段", request=request)
-        if not canUploadOrAdvance(request.user, stage):
-            return fail("AUTH_FORBIDDEN", "无权在此阶段管理文件夹", request=request, status=403)
         order = get_object_or_404(Order, pk=order_id)
+        if not canUploadOrAdvance(request.user, stage) and not canManageSampleOrderFiles(
+            request.user, order, stage
+        ):
+            return fail("AUTH_FORBIDDEN", "无权在此阶段管理文件夹", request=request, status=403)
         folder = get_object_or_404(StageFolder, pk=folder_id, order=order, stage=stage)
         write = StageFolderWriteSerializer(data=request.data)
         write.is_valid(raise_exception=True)
@@ -1299,9 +1392,11 @@ class StageFolderDetailView(APIView):
     def delete(self, request, order_id, stage, folder_id):
         if stage not in VALID_STAGES:
             return fail("VALIDATION_ERROR", "无效阶段", request=request)
-        if not canUploadOrAdvance(request.user, stage):
-            return fail("AUTH_FORBIDDEN", "无权在此阶段管理文件夹", request=request, status=403)
         order = get_object_or_404(Order, pk=order_id)
+        if not canUploadOrAdvance(request.user, stage) and not canManageSampleOrderFiles(
+            request.user, order, stage
+        ):
+            return fail("AUTH_FORBIDDEN", "无权在此阶段管理文件夹", request=request, status=403)
         folder = get_object_or_404(StageFolder, pk=folder_id, order=order, stage=stage)
         cascadeDeleteStageFolder(folder)
         return ok({}, message="已删除", request=request)

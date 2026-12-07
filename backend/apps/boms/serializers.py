@@ -4,7 +4,7 @@ from io import BytesIO
 from django.db import transaction
 from rest_framework import serializers
 
-from apps.boms.models import Bom, BomImage, BomItem
+from apps.boms.models import Bom, BomImage, BomItem, BomSmartImport
 from apps.common.oss_storage import scheduleStorageDeletesAfterCommit
 from apps.inventory.models import StockItem
 
@@ -149,6 +149,7 @@ class BomItemSerializer(serializers.ModelSerializer):
             "unit_price",
             "unit_price_formula",
             "amount",
+            "price_missing",
             "content_note",
             "vendor_name",
             "vendor_contact",
@@ -275,6 +276,7 @@ class BomSerializer(serializers.ModelSerializer):
                 payload["level"] = int(payload.get("level") or 0)
             except (TypeError, ValueError):
                 payload["level"] = 0
+            price_missing = bool(payload.get("price_missing"))
             if row_type in (BomItem.RowType.GROUP, BomItem.RowType.PRODUCT):
                 if row_type == BomItem.RowType.GROUP:
                     payload["quantity"] = Decimal("0")
@@ -282,7 +284,13 @@ class BomSerializer(serializers.ModelSerializer):
                     payload["quantity"] = Decimal(str(quantity or 0))
                 payload["unit_price"] = Decimal("0")
                 payload["amount"] = Decimal("0")
+                payload["price_missing"] = False
+            elif price_missing:
+                payload["price_missing"] = True
+                payload["unit_price"] = Decimal("0")
+                payload["amount"] = Decimal("0")
             else:
+                payload["price_missing"] = False
                 payload["amount"] = deriveAmount(quantity, unit_price)
 
             stock_item = payload.get("stock_item")
@@ -354,6 +362,37 @@ class BomSerializer(serializers.ModelSerializer):
         if items is not serializers.empty:
             self._syncItems(instance, items)
         return instance
+
+
+class BomSmartImportSerializer(serializers.ModelSerializer):
+    preview = serializers.SerializerMethodField()
+    result_bom_id = serializers.IntegerField(read_only=True, allow_null=True)
+
+    class Meta:
+        model = BomSmartImport
+        fields = (
+            "id",
+            "order",
+            "original_name",
+            "file_sha256",
+            "source_kind",
+            "status",
+            "error",
+            "preview",
+            "warnings",
+            "result_bom_id",
+            "gemini_calls",
+            "created_at",
+            "updated_at",
+            "extracted_at",
+            "confirmed_at",
+        )
+        read_only_fields = fields
+
+    def get_preview(self, obj):
+        from apps.boms.smart_import_service import publicPreview
+
+        return publicPreview(obj.preview)
 
 
 def compressUploadedImage(uploaded_file, max_side: int = 1200, jpeg_quality: int = 85):

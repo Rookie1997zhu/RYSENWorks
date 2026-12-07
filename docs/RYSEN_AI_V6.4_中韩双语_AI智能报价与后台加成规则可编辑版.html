@@ -1,0 +1,447 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RYSEN AI V6.4 | 业务集成与报价引擎实施方案</title><style>
+:root{--navy:#142d50;--blue:#2475cc;--bg:#f3f6fa;--line:#dfe6ef;--ink:#263548}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.75 'Microsoft YaHei','Malgun Gothic','Noto Sans KR',Arial,sans-serif}.page{max-width:1050px;margin:28px auto;background:white;padding:45px 55px;box-shadow:0 8px 30px #18325212}.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.brand{font-size:13px;color:var(--blue);font-weight:800;letter-spacing:1.4px}.controls{display:flex;gap:8px}button{border:1px solid #c9d6e5;border-radius:8px;background:white;color:var(--navy);padding:8px 15px;cursor:pointer;font-weight:700}button.active{background:var(--navy);color:white;border-color:var(--navy)}header{border-bottom:3px solid var(--blue);padding-bottom:25px;margin-bottom:25px}h1{color:var(--navy);font-size:31px;line-height:1.35;margin:16px 0 4px}h2{font-size:21px;color:var(--navy);margin:0 0 10px}p{margin:8px 0}.sub{color:#61738b}.lead{font-size:17px;color:#233e5f}.summary{background:#eff6fd;border-left:4px solid var(--blue);padding:17px 20px;border-radius:4px;margin:22px 0}.section{margin:30px 0;padding-bottom:23px;border-bottom:1px solid var(--line)}.sec-head{display:flex;gap:13px;align-items:center}.num{background:#eaf2fc;color:#236bb5;border-radius:7px;padding:5px 10px;font-weight:800}.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px;margin-top:16px}.card{background:#f8fafc;border:1px solid #e4ebf2;border-radius:9px;padding:13px 16px}.card:before{content:'✓';color:#2876bb;font-weight:bold;margin-right:8px}.flow-title{font-weight:800;color:var(--navy);margin-top:22px}.flow{display:flex;align-items:center;gap:7px;margin:10px 0 20px}.node{background:#f0f5fb;border:1px solid #d1e0f0;padding:12px 8px;border-radius:8px;text-align:center;flex:1;font-weight:650}.arrow{color:var(--blue);font-size:20px}.links a{display:block;color:#246fb5;margin:7px 0;word-break:break-all}footer{font-size:12px;color:#728097;margin-top:28px} @media(max-width:700px){.page{margin:0;padding:22px 17px}.cards{grid-template-columns:1fr}.flow{flex-direction:column}.node{width:100%}.arrow{transform:rotate(90deg)}h1{font-size:24px}}@media print{body{background:white}.page{margin:0;padding:12mm;box-shadow:none;max-width:none}.controls{display:none}.section{break-inside:avoid}.card{break-inside:avoid}}
+.detailed-flow{display:grid;grid-template-columns:1fr;gap:0;margin:10px 0 26px}.flow-step{display:flex;gap:13px;align-items:center;padding:12px 16px;background:#f3f7fc;border:1px solid #dbe6f2;border-radius:9px;font-size:14px}.step-number{background:#17385f;color:white;border-radius:50%;min-width:26px;height:26px;display:grid;place-items:center;font-size:12px;font-weight:700}.flow-connector{text-align:center;color:#2475cc;font-weight:700;line-height:23px}.flow-title{border-bottom:1px solid #dfe6ef;padding-bottom:8px} @media print{.flow-step{break-inside:avoid}} .progress-box{border:1px solid #dbe6f2;background:#f8fbff;border-radius:12px;padding:16px 18px;margin:12px 0}.progress-meta{color:#61738b;font-size:13px;margin:0 0 10px}.progress-status{display:inline-block;background:#e8f2ff;color:#17385f;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:800;margin-bottom:10px}.checklist{list-style:none;padding:0;margin:8px 0 14px}.checklist li{display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-bottom:1px dashed #e3ebf4}.checklist li:last-child{border-bottom:0}.checklist input{margin-top:5px;accent-color:#2475cc}.checklist .done{color:#17385f}.checklist .todo{color:#61738b}</style><style>.diagram-wrap{overflow-x:auto;border:1px solid #dfe6ef;border-radius:12px;background:#fbfdff;margin:12px 0 28px;padding:8px}.diagram-svg{display:block;width:100%;min-width:610px;height:auto}.diagram-svg text{font-family:'Microsoft YaHei','Noto Sans KR',Arial,sans-serif}.flow-title{margin-top:28px;font-weight:700;color:#142d50;font-size:17px}@media print{.diagram-wrap{break-inside:avoid}.diagram-svg{min-width:0}}</style><style>
+.integration-table{width:100%;border-collapse:collapse;margin:15px 0;font-size:14px}.integration-table th{background:#17385f;color:white;text-align:left}.integration-table td,.integration-table th{border:1px solid #dfe6ef;padding:12px;vertical-align:top}.integration-table tr:nth-child(even){background:#f7fafd}.arch{border:1px solid #dbe6f2;background:#fbfdff;border-radius:12px;padding:20px;margin:15px 0}.arch-title{font-weight:800;color:#142d50;margin-bottom:12px}.arch-row{display:flex;align-items:stretch;justify-content:center;gap:9px}.arch-box{flex:1;border:1.5px solid #9dbbdb;background:#eef5fc;border-radius:9px;text-align:center;padding:13px 9px;min-width:0}.arch-box strong{display:block;color:#17385f}.arch-box small{display:block;color:#53677f;line-height:1.5;margin-top:4px}.arch-arrow{align-self:center;color:#2475cc;font-weight:bold;font-size:22px}.arch-down{text-align:center;color:#2475cc;font-size:24px;line-height:30px}.arch-box.ai{background:#e8f2ff;border-color:#478bd2}.arch-box.system{background:#edf8f2;border-color:#70aa88}.arch-box.source{background:#f3f5f8;border-color:#a8b3c3}.arch-note{font-size:13px;color:#586a80;margin-top:12px}.integration-section{margin:28px 0 34px;padding-bottom:25px;border-bottom:1px solid #dfe6ef}@media(max-width:700px){.arch-row{flex-direction:column}.arch-arrow{transform:rotate(90deg)}.integration-table{font-size:12px}.integration-table td,.integration-table th{padding:7px}}@media print{.arch{break-inside:avoid}.integration-section{break-inside:avoid}}
+</style><style>
+html{scroll-behavior:smooth;scroll-padding-top:20px}.toc{background:#f8fbff;border:1px solid #d8e4f2;border-radius:12px;padding:18px 22px;margin:24px 0}.toc h2{margin:0 0 12px;font-size:20px}.toc-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 18px}.toc a{color:#2466a8;text-decoration:none;font-size:13px;line-height:1.5;padding:5px 0}.toc a:hover{text-decoration:underline}.toc a:focus-visible{outline:2px solid #2475cc}.backtop{display:inline-block;margin:12px 0;color:#2475cc;font-size:12px;text-decoration:none}.rule-note{background:#fff9ed;border-left:4px solid #d49b30;padding:12px 16px;margin:14px 0}.chapter{border-top:3px solid #2475cc;margin-top:34px;padding-top:20px}.chapter h2{margin-bottom:8px}.chapter h3{color:#17385f;margin:20px 0 7px;font-size:17px}@media(max-width:700px){.toc-grid{grid-template-columns:1fr}}@media print{.toc a{color:#17385f}.backtop{display:none}}
+</style></head><body><main class="page"><header><div class="top"><div class="brand">RYSEN WORKS · AI BUSINESS INTEGRATION</div><div class="controls"><button id="zhBtn" onclick="render('zh')">中文</button><button id="koBtn" onclick="render('ko')">한국어</button><button id="printBtn" onclick="window.print()"></button></div></div><h1 id="title"></h1><div class="lead" id="subtitle"></div><p class="sub" id="date"></p></header><p id="intro"></p><div class="summary" id="summary"></div><nav id="toc" class="toc" aria-label="目录"></nav><div id="content"></div><section class="section" id="quote-example"><div class="sec-head"><span class="num">13</span><h2 id="example-title">报价示例 / 견적 예시</h2></div><p id="example-desc">假设同规格历史订单为 2,000 件、单价 10 元；新询价为 3,000 件。AI 可以找到参考价，但不能直接断定新单价为 10 元。 / 동일 사양의 과거 주문이 2,000개, 개당 10위안이고 신규 문의가 3,000개인 가정입니다. 과거 가격을 참고하되 그대로 확정할 수는 없습니다.</p><div class="cards"><div class="card" id="example-card">历史参考：2,000 × ¥10 = ¥20,000<br>新需求：3,000 件<br>需要复核：材料价格、加工费用、数量阶梯、包装、利润规则<br>输出：待审批报价草稿，而非自动承诺的正式价格</div></div></section><h2 id="sources"></h2><div class="links"><a href="https://business.kakao.com/info/chatbot/" target="_blank">Kakao Chatbot</a><a href="https://kakaobusiness.gitbook.io/main/tool/chatbot/skill_guide/make_skill" target="_blank">Kakao Skill API</a><a href="https://kakaobusiness.gitbook.io/main/ad/cstalk" target="_blank">Kakao 상담톡</a><a href="https://developers.worksmobile.com/kr/docs/api" target="_blank">NAVER WORKS API</a></div><footer id="disclaimer"></footer></main><script>
+const DATA={"zh":{"title":"RYSEN AI 智能业务集成方案 V6.4","subtitle":"面向客户的智能客服 · 面向员工的业务协助","intro":"目标：让韩国客户通过 Kakao 轻松咨询产品、询价报价与订单进度；同时让 RYSEN WORKS 自动整理业务信息，减少员工重复工作。正式订单仍由员工在 RYSEN WORKS 新建，再把订单号告知客户查询。","summary":"V6.4.1（进度见 §16.4）：Kakao Channel 客户 Bot + Admin Chatbot；加成%与汇率均可后台手填（汇率 API 后置）；运费/税/模具/特殊包装不进第一版；允许跨客户脱敏相似参考；约 200GB 须先离线清洗再上 OSS。AI 综合历史报价、成本、已发布加成与汇率快照生成 KRW 草稿；正式报价与订单须人工确认。","sections":[["01","三个系统分别做什么","Kakao 是客户聊天入口；RYSEN WORKS 是公司的业务中心；NAVER WORKS 是韩国公司原有的订单公告来源。",["Kakao Channel：客户询问产品 FAQ、询价、订单进度，必要时转人工待办。","RYSEN WORKS：提供真实数据与 Admin Chatbot 管理端；根据历史报价估算并生成报价草稿；正式订单由人工新建并告知客户订单号。","NAVER WORKS：韩国公司照常发布公告；RYSEN WORKS 内部额外网页通过 API 自动同步信息展示（不做自动建单）。"]],["02","客户能做什么：五个业务场景","以下是计划实现的功能，不代表已经开发完成。",["FAQ 与自动回复：AI 从已审核的产品资料与常见问题中回答；找不到时转人工待办。","客户询价：由 AI 综合历史相似报价、产品规格、人民币成本、加成规则及汇率生成韩元报价草稿，交负责人审核。","订单进度查询：正式订单在 RYSEN WORKS 由人工新建后，员工把订单号发给客户；客户凭订单号查询进度。","转人工待办：无法回答、需确认折扣/交期/特殊要求时，在 RYSEN WORKS 留下待办与问题摘要。","同步韩国公告信息：内部网页定时读取 NAVER WORKS 公告并整理展示，仅同步信息，不自动建单。"]],["03","AI 回答客户之前，需要知道什么","AI 不是凭空知道公司业务。公司需要提供可靠的数据和明确规则。",["产品与 FAQ：已审核可对外的名称、规格说明、常见问答。","历史报价单：负责人提供可导入的历史报价数据（产品、规格、数量、单价、日期、币种等），供 AI 参考估价。","订单：客户归属、订单号、阶段进度、完成数量；查询前须完成身份绑定与核验。","规则：哪些信息能直接回复；报价草稿是否需人工确认后再发给客户；交期与折扣禁止 AI 自行承诺。","博客（可选）：MASS CONNECTED 已发布文章索引，仅作产品介绍补充，不替代正式价格与订单数据。"]],["04","实际对话例子","示例日期、数量和价格均为假设，不能当作公司正式承诺。",["客户：爆米花桶怎么做？ → AI：按 FAQ/产品资料回答，并可附相关博客链接。","客户：这款 3,000 个大概多少钱？ → AI：参考历史报价单估算，生成报价草稿；标明参考来源，必要时等负责人确认后再发正式价。","客户：我的订单 RY-012 做到哪一步？ → AI：核验身份后，按订单号查询阶段与完成数量。","客户：能不能再便宜一点 / 提前出货？ → AI：登记人工待办，不自行承诺折扣或交期。"]],["05","Kakao Bot 如何连接、部署在哪里","Kakao 官方机器人负责接收消息；Skill API 作为 RYSEN WORKS Docker Compose 项目的一部分部署，不另起独立 Skill 容器。",["先在 Kakao Chatbot 管理中心创建机器人，并关联公司的 Kakao Channel。","Skill API 放在现有 RYSEN WORKS Compose 栈内（与 backend 同栈；例如 /api/kakao/skill），共用现有 HTTPS 入口，不单独再开公网 443。","在 Kakao 的 Skill 设置中填写该 HTTPS 地址。","客户提问后，Kakao 调用接口；服务端验证请求、识别问题、按 Bot 权限读取数据，再返回 Kakao 格式回复。","耗时任务（AI 估价、复杂问答）进入独立 bot 队列异步处理，避免卡住 Kakao 响应时限；并发靠同一队列的多个 worker 消费，不必为每位客户开多个队列。"]],["06","人工客服接管：优先 Kakao 官方聊天入口","推荐方案：Bot 无法可靠回答时显示“连接人工客服”按钮；普通咨询直接进入 Kakao 人工服务，涉及报价、交期、生产判断时再建立 RYSEN WORKS 业务待办。按钮和人工咨询可用性须按实际频道配置验证。",["Kakao Channel 启用 1:1 聊天或符合条件的 상담톡 服务后，在 Chatbot Fallback/菜单中配置“상담직원 연결하기”（连接人工客服）入口；客户可主动点击。","普通咨询：优先跳转 Kakao 人工聊天窗口，由员工直接处理；不强制每次都创建 RYSEN WORKS 待办。","复杂业务：折扣、正式报价、交期、定制规格或生产可行性需要跨岗位确认时，在 RYSEN WORKS 创建待办，记录客户、问题摘要、产品、数量、负责人、状态和来源。","人工不可用、非工作时间或客户要求回访时：可登记待办并说明预计处理方式，不承诺未经确认的回复时间。","重要边界：进入人工聊天不代表 Bot 历史对话会自动完整交接；需要实测聊天记录可见性、会话标识关联与权限。","正式接入前测试：频道绑定、1:1/상담톡开通、Fallback 按钮、手机端跳转、人工接收、历史消息可见性及失败回退。"]],["07","RYSEN WORKS 必须增加 Bot 专属角色与权限","这是上线前的必要条件。如果现有系统没有 Bot 角色，需要单独开发，而不是直接使用管理员权限。",["为 Chatbot 建立独立的系统身份（服务账号）和可撤销的访问凭证。","允许读取：已批准公开的产品/FAQ、已授权客户的历史报价参考范围、该客户正式订单进度。","允许写入：客服待办、报价草稿（基于历史报价估算）；不允许直接新建正式订单或修改成本与利润规则。","正式订单：仅由员工在 RYSEN WORKS 人工新建；新建后由人工把订单号提供给客户，供 Kakao 查询。","正式报价发送、特殊折扣、交期变更必须由有权限的员工确认；记录每次 Bot 查询/创建操作，客户身份须先绑定核验。"]],["08","NAVER WORKS 数据怎样进来","无需 NAVER WORKS Bot。已验证可通过官方 API 同步信息。同步目标是信息展示，不是自动建单。",["在 RYSEN WORKS 内增加额外网页（内部同步页），定时调用 NAVER WORKS Board API。","读取有权限的正文、评论和附件 → AI 提取数量、交期、注意事项等字段并标注不确定内容。","按公告来源 ID 去重后，在内部网页展示，供员工查阅与对照。","不在同步流程中自动创建 RYSEN WORKS 正式订单；若需建单，由员工手工在系统中新建。"]],["09","开发顺序与负责人要准备的资料","先建 Admin Chatbot 管理端与配置，再跑通 FAQ、询价报价草稿与进度查询，最后完善同步页与博客推荐。",["第零步：在 RYSEN WORKS 增加独立 Admin Chatbot 菜单与页面骨架，以及 chatbot 配置项（SystemSetting）。","第一步：Kakao Chatbot + Skill API（Compose 同栈）+ Bot 角色；管理端完成 FAQ、客户绑定与转人工待办。","第二步：历史文件扫描、BOM/采购单/报价单关联与人工复核；新增 Admin Chatbot 加成规则编辑页，供 AI 实时读取并生成韩元报价草稿。","第三步：正式订单由人工新建后，客户凭订单号查询进度；完善审计与字段白名单。","第四步：内部网页同步 NAVER WORKS 信息（不同步建单）；按需接入博客推荐。","负责人准备：FAQ 初稿、历史报价单数据、报价是否需人工确认后再发给客户、人工客服对接人。"]],["10","风险与待确认事项","这些是开发前需要确认的边界。",["机器人必须使用专属身份，不得使用管理员账号或绕过客户数据权限。","不能让客户看到其他客户的报价或订单。","AI 不得自行承诺未确认的交期、折扣和生产要求；报价草稿须标明“参考历史报价估算”。","复杂 AI 请求可能超过 Kakao 普通 Skill 响应时限，需要异步 + bot 队列。","Kakao 人工交接方式及 상담톡 的实际接入条件尚待验证。","历史报价数据质量（字段是否齐全、是否可匹配规格）直接影响估价可信度。"]],["11","历史报价自动估价：具体怎样做","V6.4 采用 AI 智能报价：AI 优先检索并理解最新有效的相似历史报价，综合产品规格、数量、当前人民币成本、分类加成和汇率提出韩元报价建议。公式是校验依据而非唯一报价决策；缺少可靠依据时转人工。",["导入并审核历史采购单、BOM、客户报价单；建立客户、产品、规格、数量阶梯、日期、币种和文件来源关联。","查找同规格且有效的当前采购成本；BOM 可能由多供应商、多批次组成，来源和有效期需可追溯。","匹配互斥产品类别规则：普通 BOM 35%～40%，PVC 外协 35%，PCB 50%；人工与失败成本包含在普通 BOM 加成中。","按已批准的 CNY/KRW 汇率换算韩元，固定汇率来源、时间和规则版本；特殊费用未确定时标记待确认。","检索最新有效同条件历史报价，解释数量、成本、汇率、包装等差异；不以最新上传文件取代有效报价。","生成含计算明细与来源的报价草稿；关键数据缺失、规格不一致或汇率失效时转人工。","只有授权员工审核通过后才对客发送正式报价；正式订单由员工创建。"]],["12","Admin Chatbot 管理员端（必须单独建设）","不要把 Chatbot 配置散落在通用「管理后台 / AI 设置」里。RYSEN WORKS 必须单独增加 Admin Chatbot 管理端，作为运营人员日常入口：改配置、管 FAQ、审报价草稿、处理待办、看审计。",["独立菜单：侧栏新增「Admin Chatbot」（仅 admin 或持有 chatbot.* 权限可见），与订单、库存、通用控制台分区。","配置中心：全局启停、维护模式文案、Skill 校验密钥、报价是否必须人工确认、欢迎语/转人工话术（韩/中）。","内容运营：FAQ 增删改与发布审核；历史报价单导入与启用为估价参考；价格加成规则的新增、编辑、发布及版本管理；可选博客推荐开关。","客户与安全：Kakao 用户与 Customer 绑定、一次性验证码发放/解绑、Bot 服务凭证吊销。","业务处理：客服待办列表、报价草稿确认/驳回、操作审计与 bot 队列运行状态。","落地思路：配置走 SystemSetting（类似现有 ai / reminder）；密钥加密存储与脱敏展示；Skill 只读已发布 FAQ 与已启用报价参考数据。"]]],"flow":[],"flow2":[],"flowlabel":"客户咨询、询价报价与进度查询：详细流程","flowlabel2":"NAVER WORKS 信息同步：详细流程","sources":"官方参考文档","disclaimer":"说明：本文件为 V6.4 需求与技术方案草案（含 AI 优化与 Kakao 人工客服接管）。V6.4.1 已锁定：加成与汇率可后台手填、运费等费用不进第一版、允许跨客户相似参考、200GB 须先离线清洗再上传 OSS。人工入口与历史对话交接能力需按实际 Kakao 频道配置及官方服务条件验证。","print":"打印 / 保存 PDF","lang":"한국어","date":"2026 年 10 月 30 日 · V6.4.1 业务拍板同步版","flows":[{"title":"客户咨询 / FAQ 与转人工","steps":["客户在 Kakao Channel 发送问题","Kakao Chatbot 将消息交给 RYSEN Skill API（Compose 同栈）","Bot 角色验证客户身份与数据访问范围","AI 匹配 FAQ / 产品资料；可附相关博客链接","有可靠答案：生成韩语回复并返回 Kakao","无法回答：显示 Kakao 人工咨询入口；复杂业务或人工不可用时创建 RYSEN WORKS 待办"]},{"title":"询价 → AI 智能分析 → 报价草稿","steps":["客户提交产品规格和数量","AI 检索最新有效历史报价、相似案例，并读取 Admin Chatbot 当前生效的加成规则","AI 依据后台最新生效规则，综合历史报价、成本与汇率生成有依据的建议价草稿","按规则：内部负责人确认，或允许直接回复参考价摘要","正式订单不由 Bot 创建：员工在 RYSEN WORKS 人工新建","员工将订单号告知客户，供后续进度查询"]},{"title":"历史报价智能估价：判断与审核流程","steps":["客户提交产品规格和数量","Bot 验证客户身份，读取授权范围内的历史报价数据","能否找到足够相似的历史报价？","否：请求补充资料或转人工估价待办","是：比较规格、数量、日期与币种并估算建议价","差异是否过大或关键字段缺失？","是：标记低置信度并提交负责人复核","否：生成带来源与估算依据的报价草稿","负责人确认后（若需要）再作为对客正式报价"]},{"title":"NAVER WORKS 信息同步（不同步建单）","steps":["韩国公司在 NAVER WORKS 公告板发布或修改内容","RYSEN WORKS 内部同步页 / 服务通过官方 API 定时读取","取得有权限的正文、评论和附件","AI 提取数量、交期、注意事项并标注不确定内容","按公告来源 ID 去重后在内部网页展示","员工查阅对照；若需生产，再人工在 RYSEN WORKS 新建正式订单","不自动创建正式订单，避免与人工建单冲突"]},{"title":"Admin Chatbot 管理端日常操作","steps":["管理员进入 RYSEN WORKS → Admin Chatbot","在配置页维护开关、Skill 校验密钥、报价是否需审核","维护 FAQ、导入历史报价、处理客户绑定与验证码","处理客服待办与报价草稿确认","查看 Bot 审计与 bot 队列运行状态"]}]},"ko":{"title":"RYSEN AI 업무 통합 및 견적 엔진 V6.4","subtitle":"고객 중심 AI 상담 · 내부 직원 업무 지원","intro":"목표: 한국 고객이 Kakao에서 FAQ, 견적 문의, 주문 현황을 편리하게 확인하고, RYSEN WORKS가 업무 정보를 자동 정리하여 직원의 반복 업무를 줄이는 것입니다. 정식 주문은 직원이 RYSEN WORKS에서 생성한 뒤 주문번호를 고객에게 안내합니다.","summary":"진척은 §16.4. V6.4.1: Kakao Channel 고객 Bot + Admin Chatbot. 가산율·환율은 관리 화면 수동 입력(환율 API는 후속). 운임·세금·금형·특수포장은 1차 제외. 고객 간 비식별 유사 참고 허용. 약 200GB는 오프라인 정리 후 OSS. AI가 과거 견적·원가·게시 가산율·환율 스냅샷으로 KRW 초안 제안. 정식 견적·주문은 직원 승인.","sections":[["01","세 시스템의 역할","Kakao는 고객 상담 창구, RYSEN WORKS는 내부 업무 중심 시스템, NAVER WORKS는 한국 회사의 기존 주문 게시판입니다.",["Kakao Channel: FAQ, 견적 문의, 주문 진행 조회 및 필요 시 상담 대기 등록.","RYSEN WORKS: 실제 데이터와 Admin Chatbot 관리 화면 제공, 과거 견적 기반 견적 초안 생성. 정식 주문은 직원이 생성 후 주문번호 안내.","NAVER WORKS: 한국 회사는 기존대로 공지 등록. RYSEN WORKS 내부 추가 페이지가 API로 정보를 동기화·표시(자동 주문 생성 없음)."]],["02","고객이 이용할 수 있는 다섯 가지 기능","아래는 개발 목표이며 현재 구현 완료된 기능을 의미하지 않습니다.",["FAQ 및 자동 응답: 승인된 자료와 FAQ로 답변. 어려우면 상담 대기 등록.","고객 문의: AI가 과거 유사 견적·제품 사양·CNY 원가·가산 규칙·환율을 종합해 KRW 견적 초안을 만들고 담당자 승인 요청.","주문 진행 조회: 직원이 RYSEN WORKS에서 정식 주문을 만든 뒤 주문번호를 안내하면 고객이 조회.","상담 대기 전환: 답변 불가·할인/납기 확인 필요 시 요약과 함께 대기 기록 생성.","한국 공지 정보 동기화: 내부 웹페이지가 NAVER WORKS 공지를 정리·표시. 자동 주문 생성 없음."]],["03","AI가 답변하려면 어떤 자료가 필요한가?","AI는 회사의 업무를 저절로 알 수 없습니다. 정확한 데이터와 명확한 기준이 필요합니다.",["제품·FAQ: 대외 공개가 승인된 품명, 사양 설명, 자주 묻는 질문.","과거 견적서: 담당자가 제공·적재한 과거 견적 데이터(품목, 사양, 수량, 단가, 날짜, 통화 등).","주문: 고객 소속, 주문번호, 진행 단계, 완료 수량. 조회 전 신원 확인 필수.","규칙: 즉시 안내 가능한 내용, 견적 초안의 담당자 확인 여부, 납기·할인 임의 약속 금지.","블로그(선택): MASS CONNECTED 게시글 색인. 제품 소개 보조 자료이며 공식 가격·주문을 대체하지 않음."]],["04","실제 상담 예시","아래 날짜, 수량, 가격은 설명용 가정이며 공식 약속이 아닙니다.",["고객: 팝콘통은 어떻게 만드나요? → AI: FAQ/제품 자료로 답하고 관련 블로그 링크를 붙일 수 있음.","고객: 이 제품 3,000개 대략 얼마인가요? → AI: 과거 견적을 참고해 초안 작성, 근거를 표시하고 필요 시 담당자 확인 후 안내.","고객: 주문 RY-012는 어디까지 됐나요? → AI: 신원 확인 후 주문번호로 단계와 완료 수량 조회.","고객: 더 싸게 / 출고를 앞당겨 주세요. → AI: 상담 대기 등록, 임의 약속 금지."]],["05","Kakao Bot 연결 방법과 서버 설치 위치","Kakao 공식 챗봇은 메시지를 받고, Skill API는 RYSEN WORKS Docker Compose 프로젝트의 일부로 배포하며 별도 독립 Skill 컨테이너를 두지 않습니다.",["Kakao 챗봇 관리자센터에서 챗봇을 생성하고 Kakao Channel과 연결합니다.","Skill API는 기존 Compose 스택(예: /api/kakao/skill)에 두고 기존 HTTPS 진입점을 공유합니다.","Kakao Skill 설정에 해당 HTTPS 주소를 등록합니다.","고객 문의 시 요청 검증·질문 분석·Bot 권한 범위의 데이터 조회 후 Kakao 형식으로 응답합니다.","시간이 걸리는 작업은 전용 bot 큐에서 비동기 처리합니다. 동시 문의는 같은 큐를 여러 worker가 소비하면 되며, 고객마다 큐를 나눌 필요는 없습니다."]],["06","상담원 연결: Kakao 공식 상담 창구 우선","권장: Bot이 신뢰할 만한 답변을 제공하지 못하면 상담원 연결 버튼을 표시합니다. 일반 문의는 Kakao 상담으로 연결하고, 견적·납기·생산 판단 등 내부 협의가 필요한 경우에만 RYSEN WORKS 업무 대기를 생성합니다. 실제 이용 가능 여부는 채널 설정 확인이 필요합니다.",["Kakao Channel에서 1:1 채팅 또는 해당 조건의 상담톡을 활성화한 후 챗봇 Fallback/메뉴에 “상담직원 연결하기” 기능을 설정합니다. 고객이 직접 선택할 수 있습니다.","일반 문의: Kakao 상담 창구로 연결해 담당자가 응답합니다. 모든 상담을 RYSEN WORKS 업무 대기로 자동 등록할 필요는 없습니다.","복잡한 업무: 할인·정식 견적·납기·맞춤 사양·생산 가능성 확인이 필요하면 RYSEN WORKS에 고객·문의 요약·품목·수량·담당자·상태·출처를 포함한 대기 업무를 생성합니다.","상담원이 부재 중이거나 근무시간 외이거나 고객이 추후 회신을 요청하면 대기 업무를 등록할 수 있습니다. 확인되지 않은 회신 시간을 약속하지 않습니다.","주의: 상담 창구로 이동한다고 Bot 대화 이력이 자동으로 모두 전달되는 것은 아닙니다. 이력 가시성·세션 연결·권한은 별도 실증이 필요합니다.","도입 전 확인: 채널 연결, 1:1/상담톡 활성화, Fallback 버튼, 모바일 이동, 상담원 수신, 이전 메시지 확인, 실패 시 대체 안내."]],["07","RYSEN WORKS에 Bot 전용 역할 및 권한 추가","운영 전 필수 사항입니다. 기존 시스템에 Bot 역할이 없다면 새로 개발해야 하며 관리자 권한을 공유하면 안 됩니다.",["챗봇 전용 시스템 계정과 폐기 가능한 인증 수단을 만듭니다.","조회 허용: 공개 FAQ/제품, 허용된 과거 견적 참고 범위, 해당 고객의 정식 주문 진행 상황.","작성 허용: 상담 대기, 과거 견적 기반 견적 초안. 정식 주문 생성이나 원가·이익률 규칙 수정은 금지.","정식 주문: 직원이 RYSEN WORKS에서만 생성. 생성 후 주문번호를 고객에게 안내해 Kakao 조회에 사용.","정식 견적 발송, 특별 할인, 납기 변경은 권한 있는 직원이 확인. Bot 이력을 기록하고 고객 신원을 먼저 확인합니다."]],["08","NAVER WORKS 데이터 연동 방식","NAVER WORKS Bot 없이 공식 API로 정보를 동기화합니다. 목표는 정보 표시이며 자동 주문 생성이 아닙니다. 연동은 이미 검증된 바 있습니다.",["RYSEN WORKS에 내부 동기화 페이지를 두고 Board API를 주기적으로 호출합니다.","권한이 있는 본문·댓글·첨부 수집 → AI가 수량·납기·주의사항 등을 추출하고 불확실 항목을 표시.","공지 원본 ID로 중복을 막은 뒤 내부 페이지에 표시하여 직원이 확인합니다.","동기화 과정에서 RYSEN WORKS 정식 주문을 자동 생성하지 않습니다. 필요 시 직원이 수동으로 생성합니다."]],["09","개발 순서와 회사가 준비할 자료","Admin Chatbot 관리 화면과 설정을 먼저 만들고, FAQ·견적 초안·진행 조회를 이은 뒤 동기화와 블로그를 붙입니다.",["0단계: RYSEN WORKS에 독립 Admin Chatbot 메뉴·페이지 골격과 chatbot SystemSetting 추가.","1단계: Kakao Chatbot + Compose 동스택 Skill API + Bot 역할. 관리 화면에서 FAQ·고객 바인딩·상담 대기.","2단계: 과거 파일 스캔, BOM·구매서·견적 연결 및 검수 후 CNY 원가 기반 KRW 견적 초안 구현.","3단계: 직원이 정식 주문 생성 후 주문번호로 진행 조회. 감사 로그와 필드 화이트리스트 정비.","4단계: 내부 페이지의 NAVER WORKS 정보 동기화(자동 주문 생성 없음). 필요 시 블로그 추천.","준비물: FAQ 초안, 과거 견적 데이터, 견적 발송 전 담당자 확인 여부, 상담 담당자."]],["10","위험 및 확인할 사항","개발 전에 업무 경계를 명확히 해야 합니다.",["Bot은 관리자 계정을 공유하지 않고 고객별 접근 권한을 지켜야 합니다.","다른 고객의 견적이나 주문이 노출되지 않도록 해야 합니다.","AI가 승인되지 않은 납기·할인·생산 조건을 약속하면 안 됩니다. 견적 초안은 “과거 견적 참고 추정”임을 명시합니다.","복잡한 AI 응답은 Kakao Skill 시간 제한을 넘길 수 있어 비동기 처리와 bot 큐가 필요합니다.","Kakao 상담원 전환 및 상담톡 조건은 추가 검증이 필요합니다.","과거 견적 데이터 품질(필드 완비·사양 매칭 가능 여부)이 견적 신뢰도에 직접 영향을 줍니다."]],["11","과거 견적 기반 자동 견적 방법","V6.4는 AI 지능형 견적 방식입니다. AI가 최신 유효 유사 견적을 우선 검색하고 제품 사양·수량·현재 CNY 원가·가산율·환율을 종합해 KRW 초안을 제안합니다. 계산식은 검증 수단이며 유일한 가격 결정 방식이 아닙니다. 근거 부족 시 담당자 검토가 필요합니다.",["과거 구매서·BOM·고객 견적을 수집·검수하고 고객·제품·사양·수량 구간·날짜·통화·원본 파일을 연결","복수 공급사·구매 시점이 있는 BOM에서 현재 유효 원가를 선택하고 출처·유효기간을 추적","중복 없는 제품별 규칙: 일반 BOM 35~40%, PVC 외주 35%, PCB 50%. 일반 BOM의 인건비·실패 비용은 가산율에 포함","승인된 CNY/KRW 환율로 KRW 환산, 환율 출처·시각·규칙 버전을 고정. 특별 비용 미정이면 확인 필요","동일 조건 최신 유효 과거 견적과 비교하고 수량·원가·환율·포장 차이를 설명. 업로드 시각만으로 최신 견적 판단 금지","계산 근거와 원본 링크가 포함된 초안 생성. 원가 누락·사양 불일치·환율 만료 시 사람에게 이관","권한자 승인 후 정식 견적 발송. 정식 주문은 직원만 생성"]],["12","Admin Chatbot 관리자 화면 (반드시 별도 구축)","챗봇 설정을 일반 「관리 콘솔 / AI 설정」에 섞지 않습니다. RYSEN WORKS에 Admin Chatbot 관리 화면을 따로 두고, 운영자가 설정·FAQ·견적 초안·상담 대기·감사를 처리합니다.",["독립 메뉴: 사이드바에 「Admin Chatbot」 추가(admin 또는 chatbot.* 권한만 표시). 주문·재고·일반 콘솔과 분리.","설정 센터: 전역 ON/OFF, 점검 모드 문구, Skill 검증 키, 견적 담당자 확인 필수 여부, 환영/상담 전환 문구(한/중).","콘텐츠 운영: FAQ 작성·게시 승인, 과거 견적서 적재·활성화, 가격 가산 규칙 추가·수정·게시·버전 관리, 블로그 추천 스위치.","고객·보안: Kakao 사용자↔Customer 바인딩, 일회용 인증코드 발급/해제, Bot 자격 증명 폐기.","업무 처리: 상담 대기 목록, 견적 초안 승인/반려, 감사 로그와 bot 큐 상태.","구현 방향: SystemSetting(chatbot 키, 기존 ai/reminder와 동일 패턴). 비밀값은 암호화 저장·마스킹 표시. Skill은 게시된 FAQ와 활성화된 견적 참고 데이터만 읽음."]]],"flow":[],"flow2":[],"flowlabel":"고객 상담·견적·진행 조회 상세 흐름","flowlabel2":"NAVER WORKS 정보 동기화 상세 흐름","sources":"공식 참고 문서","disclaimer":"안내: V6.4 요구사항 및 기술 제안 초안(AI 최적화 및 Kakao 상담원 연결 포함). V6.4.1: 가산율·환율은 관리 화면 수동 입력, 운임 등은 1차에 미포함, 고객 간 유사 참고 허용, 200GB는 오프라인 정리 후 OSS 업로드. 상담 연결 및 이전 대화 이관은 실제 채널 설정과 공식 서비스 조건에 따라 검증해야 합니다.","print":"인쇄 / PDF 저장","lang":"中文","date":"2026년 10월 30일 · V6.4.1 업무 확정 반영본","flows":[{"title":"고객 상담 / FAQ 및 상담 대기","steps":["고객이 Kakao Channel에 문의","Kakao Chatbot이 RYSEN Skill API 호출(Compose 동스택)","Bot 역할로 고객 신원과 접근 범위 확인","AI가 FAQ/제품 자료 매칭, 관련 블로그 링크 가능","확인된 답이 있으면 한국어 답변 전송","답변 불가: Kakao 상담원 연결 버튼 표시; 복잡한 업무 또는 상담 불가 시 RYSEN WORKS 대기 생성"]},{"title":"견적 문의 → AI 지능형 분석 → 초안","steps":["고객이 제품 사양과 수량 제출","AI가 최신 유효 견적·유사 사례 및 Admin Chatbot의 현재 유효 가산 규칙 조회","AI가 관리자 화면의 유효 규칙과 과거 견적·원가·환율을 종합해 근거 있는 초안 생성","규칙에 따라 담당자 확인 또는 참고가 요약 안내","정식 주문은 Bot이 만들지 않음: 직원이 RYSEN WORKS에서 생성","직원이 주문번호를 고객에게 안내하여 이후 진행 조회"]},{"title":"과거 견적 기반 자동 견적: 판단 및 승인 흐름","steps":["고객이 제품 사양과 수량 제출","Bot 권한으로 고객 확인 및 과거 견적 데이터 조회","충분히 유사한 과거 견적이 있는가?","아니오: 추가 자료 요청 또는 담당자 견적 대기","예: 사양·수량·날짜·통화 비교 후 제안가 추정","차이가 크거나 핵심 필드가 비어 있는가?","예: 낮은 신뢰도로 표시하고 담당자 검토","아니오: 근거가 포함된 견적 초안 생성","필요 시 담당자 확인 후 정식 견적으로 안내"]},{"title":"NAVER WORKS 정보 동기화 (자동 주문 생성 없음)","steps":["한국 회사가 NAVER WORKS 게시판에 등록·수정","RYSEN WORKS 내부 동기화 페이지/서비스가 공식 API로 수집","권한이 있는 본문·댓글·첨부파일 확보","AI가 수량·납기·주의사항 추출, 불확실 내용 표시","공지 원본 ID로 중복을 막은 뒤 내부 페이지에 표시","직원이 확인·대조. 생산이 필요하면 RYSEN WORKS에서 수동으로 정식 주문 생성","자동으로 정식 주문을 만들지 않음"]},{"title":"Admin Chatbot 관리 화면 일상 운영","steps":["관리자가 RYSEN WORKS → Admin Chatbot 진입","설정에서 ON/OFF·Skill 검증 키·견적 승인 필수 여부 유지","FAQ 유지, 과거 견적 적재, 고객 바인딩·인증코드 처리","상담 대기와 견적 초안 승인/반려","Bot 감사 로그와 bot 큐 상태 확인"]}]}};
+function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e}
+function diagram(group,lang){
+ const steps=group.steps;const isPricing=steps.length===9;const W=900,center=450;let nodes=[],edges=[];
+ const add=(id,text,x,y,w=570,h=64,type='process')=>nodes.push({id,text,x,y,w,h,type});
+ const edge=(a,b,label='')=>edges.push({a,b,label});
+ if(isPricing){
+  add(0,steps[0],center,48);add(1,steps[1],center,146);add(2,steps[2],center,264,380,100,'decision');
+  add(3,steps[3],174,408,290,80,'manual');add(4,steps[4],center,535,600,80);
+  add(5,steps[5],center,672,390,100,'decision');add(6,steps[6],174,825,290,80,'manual');
+  add(7,steps[7],center,972);add(8,steps[8],center,1090,580,76,'manual');
+  [[0,1],[1,2],[2,3],[2,4],[4,5],[5,6],[5,7],[7,8]].forEach(([a,b])=>edge(a,b));
+ }else{
+  steps.forEach((s,i)=>add(i,s,center,48+i*105,650,70,(i===steps.length-1?'end':'process')));
+  steps.slice(1).forEach((_,i)=>edge(i,i+1));
+ }
+ const H=isPricing?1190:Math.max(160,steps.length*105+55);
+ const wrap=el('div','diagram-wrap');const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+ svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.setAttribute('role','img');svg.setAttribute('aria-label',group.title);svg.classList.add('diagram-svg');
+ const NS='http://www.w3.org/2000/svg';const mk=(tag,attrs)=>{const e=document.createElementNS(NS,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,v);return e};
+ const defs=mk('defs',{}),marker=mk('marker',{id:'arrow-'+(isPricing?'p':steps.length)+'-'+(lang==='zh'?'z':'k'),markerWidth:10,markerHeight:10,refX:8,refY:3,orient:'auto',markerUnits:'strokeWidth'});marker.append(mk('path',{d:'M0,0 L0,6 L9,3 z',fill:'#6686a8'}));defs.append(marker);svg.append(defs);
+ const lookup=Object.fromEntries(nodes.map(n=>[n.id,n]));
+ for(const e of edges){const a=lookup[e.a],b=lookup[e.b];let x1=a.x,y1=a.y+a.h/2,x2=b.x,y2=b.y-b.h/2,d;
+  if(isPricing&&((e.a===2&&e.b===3)||(e.a===5&&e.b===6))){x1=a.x-a.w/2;y1=a.y;x2=b.x;y2=b.y-b.h/2;d=`M${x1} ${y1} H${x2} V${y2}`;}
+  else if(isPricing&&((e.a===2&&e.b===4)||(e.a===5&&e.b===7))){d=`M${x1} ${y1} V${y2}`;}
+  else d=`M${x1} ${y1} V${y2}`;
+  svg.append(mk('path',{d,fill:'none',stroke:'#6686a8','stroke-width':2.5,'marker-end':`url(#${marker.id})`}));
+ }
+ for(const n of nodes){const g=mk('g',{});let shape;
+  if(n.type==='decision')shape=mk('polygon',{points:`${n.x},${n.y-n.h/2} ${n.x+n.w/2},${n.y} ${n.x},${n.y+n.h/2} ${n.x-n.w/2},${n.y}`,fill:'#fff7e7',stroke:'#cc9a47','stroke-width':2});
+  else shape=mk('rect',{x:n.x-n.w/2,y:n.y-n.h/2,width:n.w,height:n.h,rx:12,fill:n.type==='manual'?'#edf7f2':n.type==='end'?'#e9f1ff':'#eff5fc',stroke:n.type==='manual'?'#5eaa82':'#8bb2d9','stroke-width':2});g.append(shape);
+  const text=mk('text',{x:n.x,y:n.y,'text-anchor':'middle','dominant-baseline':'middle',fill:'#17385f','font-size':isPricing?17:19,'font-weight':'600'});
+  const limit=isPricing?(n.type==='decision'?18:25):30;
+  const parts=[];let line='';for(const ch of Array.from(n.text)){line+=ch;if(line.length>=limit){parts.push(line);line=''}}if(line)parts.push(line);
+  const lines=parts.slice(0,4);lines.forEach((line,i)=>{const t=mk('tspan',{x:n.x,dy:i===0?`${-((lines.length-1)*11)}px`:'22px'});t.textContent=line;text.append(t)});g.append(text);svg.append(g);
+ }
+ wrap.append(svg);return wrap;
+}
+
+function integrationAdd(lang,root){
+ const zh=lang==='zh';
+ const t=(a,b)=>zh?a:b;
+ const sec=el('section','integration-section');
+ const heading=el('h2','',t('新增｜KakaoTalk 与 Kakao Channel 的区别','추가｜KakaoTalk과 Kakao Channel의 차이'));sec.append(heading);
+ sec.append(el('p','sub',t('客户仍然使用 KakaoTalk 应用，但 AI 对接的是企业 Kakao Channel，而不是老板的个人聊天账号。','고객은 기존 KakaoTalk 앱을 그대로 사용하지만 AI가 연결되는 대상은 개인 카카오톡 계정이 아닌 기업 Kakao Channel입니다.')));
+ const rows=zh?[
+ ['项目','普通 KakaoTalk（个人聊天）','Kakao Channel（企业频道）'],
+ ['使用场景','朋友、个人客户之间的私人聊天','企业咨询、产品介绍、报价和订单沟通'],
+ ['官方机器人对接','普通个人聊天没有同等的官方自动回复接口','可关联 Kakao 官方 Chatbot，并通过 Skill API 调用 RYSEN 后端'],
+ ['RYSEN 是否能读取聊天','不能直接通过官方接口读取老板私人聊天记录','可接收客户与企业机器人交互时提交给 Skill API 的消息；并非任意读取频道所有聊天'],
+ ['客户需要安装新 App 吗','不需要','不需要；在 KakaoTalk 内添加企业频道即可'],
+ ['本项目的用途','不作为自动化接口','作为客户与 RYSEN AI 的统一沟通入口']]:[
+ ['구분','일반 KakaoTalk (개인 채팅)','Kakao Channel (기업 채널)'],
+ ['용도','개인 간 대화 및 고객과의 개인 연락','기업 상담, 제품 안내, 견적 및 주문 문의'],
+ ['공식 챗봇 연동','일반 개인 채팅에는 동일한 공식 자동응답 API가 제공되지 않음','공식 챗봇 연결 및 Skill API를 통한 RYSEN 백엔드 호출 가능'],
+ ['RYSEN의 대화 접근','사장님의 개인 대화 내용을 공식 API로 직접 읽을 수 없음','기업 챗봇과의 대화에서 Skill API로 전달된 메시지 처리 가능. 모든 채널 대화의 임의 조회는 아님'],
+ ['고객의 새 앱 설치','불필요','불필요. KakaoTalk에서 기업 채널만 추가하면 됨'],
+ ['본 프로젝트 역할','자동화 연동 대상이 아님','고객과 RYSEN AI가 만나는 공식 상담 창구']];
+ const table=el('table','integration-table');rows.forEach((r,i)=>{const tr=el('tr');r.forEach(c=>tr.append(el(i?'td':'th','',c)));table.append(tr)});sec.append(table);
+ sec.append(el('p','',t('重要：KakaoTalk 也存在其他用途的消息 API，但这不代表可以读取或接管普通个人聊天。人工客服无缝接管还需根据 Kakao 服务方案单独验证。','주의: KakaoTalk에 다른 용도의 메시지 API가 있더라도 일반 개인 채팅을 읽거나 대신 응답할 수 있다는 뜻은 아닙니다. 상담원에게 대화를 완전히 넘기는 기능도 별도 확인이 필요합니다.')));
+ root.append(sec);
+ const arch=el('section','integration-section');arch.append(el('h2','',t('系统关系图｜Chatbot 与各平台、MASS CONNECTED 的连接','시스템 관계도｜챗봇·각 플랫폼·MASS CONNECTED 연결 구조')));
+ arch.append(el('p','sub',t('蓝色表示客户咨询通道，绿色表示 RYSEN 核心业务系统，灰色表示韩国公司的原始信息来源。','파란색은 고객 상담 경로, 초록색은 RYSEN 핵심 업무 시스템, 회색은 한국 회사의 정보 원본을 의미합니다.')));
+ const wrap=el('div','arch');
+ const row=(parts)=>{const r=el('div','arch-row');parts.forEach((p,i)=>{if(i)r.append(el('span','arch-arrow',p.arrow||'→'));const b=el('div','arch-box '+(p.kind||''));b.append(el('strong','',p.title),el('small','',p.desc));r.append(b)});return r};
+ wrap.append(el('div','arch-title',t('① 客户咨询、FAQ、询价报价与进度查询','① 고객 상담·FAQ·견적·진행 조회')));
+ wrap.append(row([{title:t('韩国客户','한국 고객'),desc:t('在 KakaoTalk 中联系企业频道','KakaoTalk에서 기업 채널 문의')},{title:'Kakao Channel + Chatbot',desc:t('企业聊天入口 / 官方机器人','기업 상담 창구 / 공식 챗봇')},{title:'Skill API',desc:t('将客户请求发送到 RYSEN WORKS','고객 요청을 RYSEN WORKS로 전달')} ]));
+ wrap.append(el('div','arch-down','↓'));
+ wrap.append(row([{title:t('Skill API（Compose 同栈）','Skill API (Compose 동스택)'),desc:t('与现有 backend 同栈部署，不另起独立容器；识别问题、Bot 权限','기존 backend와 동일 스택, 별도 컨테이너 없음'),kind:'ai'},{title:t('RYSEN WORKS 后端 API','RYSEN WORKS 백엔드 API'),desc:t('FAQ、历史报价参考、报价草稿、订单进度、客服待办','FAQ·과거 견적·견적 초안·주문 진행·상담 대기'),kind:'system'}]));
+ wrap.append(el('div','arch-down','↕'));
+ wrap.append(row([{title:t('AI + bot 队列','AI + bot 큐'),desc:t('理解问题、参考历史报价估价；同队列多 worker 支撑并发','문의 이해·과거 견적 추정; 동일 큐 다중 worker로 동시 처리'),kind:'ai'},{title:t('RYSEN WORKS 数据与人工','RYSEN WORKS 데이터·수작업'),desc:t('历史报价数据、正式订单（人工新建并告知订单号）、审批','과거 견적·정식 주문(수동 생성 후 번호 안내)·승인'),kind:'system'}]));
+ wrap.append(el('p','arch-note',t('回复方向：Skill API → Kakao Chatbot → 客户。正式订单仅由员工在 RYSEN WORKS 新建；报价草稿默认可先内部确认。','답변 경로: Skill API → Kakao Chatbot → 고객. 정식 주문은 직원만 생성. 견적 초안은 기본적으로 내부 확인 가능.')));
+ wrap.append(el('div','arch-title',t('② 韩国公司信息同步（不同步建单，不经过 Kakao Bot）','② 한국 회사 정보 동기화 (자동 주문 생성 없음, Kakao Bot 미사용)')));
+ wrap.append(row([{title:'HELLOMISTERLEE / NAVER WORKS',desc:t('公告板发布内容、评论和附件','게시판에 내용·댓글·첨부파일 등록'),kind:'source'},{title:t('NAVER WORKS 官方 API','NAVER WORKS 공식 API'),desc:t('内部同步页定时读取有权限的数据','내부 동기화 페이지가 허용된 정보 조회'),kind:'source'},{title:t('RYSEN AI 整理','RYSEN AI 정리'),desc:t('提取数量、交期、注意事项；去重展示','수량·납기·주의사항 추출 및 중복 제거 표시'),kind:'ai'},{title:'RYSEN WORKS 内部页',desc:t('仅同步信息供员工查阅；建单仍由人工完成','정보만 동기화해 직원이 확인; 주문은 수동'),kind:'system'}]));
+ wrap.append(el('p','arch-note',t('这条同步链路完全独立于 Kakao；已验证可行；不自动创建正式订单。','이 동기화는 Kakao와 별개이며 검증됨. 정식 주문을 자동 생성하지 않습니다.')));
+
+ wrap.append(el('div','arch-title',t('③ MASS CONNECTED 博客推荐（客户咨询的辅助信息）','③ MASS CONNECTED 블로그 추천 (고객 상담 보조 자료)')));
+ wrap.append(row([{title:'MASS CONNECTED Blog',desc:t('发布产品介绍、制作工艺和案例文章','제품 소개·제작 공정·사례 게시글'),kind:'source'},{title:t('博客文章索引','블로그 게시글 색인'),desc:t('定时收集标题、摘要、标签、正式链接','제목·요약·태그·원문 링크 정기 수집'),kind:'ai'},{title:t('Skill API + AI','Skill API + AI'),desc:t('匹配客户提问，判断文章是否相关','고객 질문과 게시글 관련성 판단'),kind:'ai'},{title:'Kakao Chatbot',desc:t('在回复中附上对应博客链接','답변과 함께 관련 블로그 링크 제공')} ]));
+ wrap.append(el('p','arch-note',t('博客是补充说明资料，不代替 RYSEN WORKS 的正式价格、订单和交期数据。只有找到真实、可访问且内容相关的文章时才发送链接。','블로그는 보조 설명 자료이며 RYSEN WORKS의 공식 가격·주문·납기 데이터를 대신하지 않습니다. 실제로 존재하고 접근 가능하며 관련성이 높은 글만 링크로 안내합니다.')));
+ arch.append(wrap);root.append(arch);
+ const blog=el('section','integration-section');
+ blog.append(el('h2','',t('新增业务需求｜客户咨询时推荐 MASS CONNECTED Blog','추가 요구사항｜고객 문의 시 MASS CONNECTED Blog 추천')));
+ blog.append(el('p','sub',t('公司网站 https://www.massconnected.com/ 会发布产品介绍和制作过程等博客文章。当客户询问的内容与已有文章相符，Chatbot 在正常回答后附上该文章的链接。','회사 웹사이트 https://www.massconnected.com/ 에 제품 소개 및 제작 과정 관련 블로그 글을 게시합니다. 고객 질문과 관련된 글이 있으면 챗봇이 답변과 함께 해당 글의 링크를 안내합니다.')));
+ const blogRows=zh?[
+ ['客户提问','例如：“爆米花桶是怎么制作的？”'],
+ ['先查询博客','从 MASS CONNECTED 已发布文章中匹配产品名称、关键词、工艺与主题'],
+ ['找到相关内容','先回答客户问题，再推荐 1–2 篇最相关的文章，并附真实网址'],
+ ['没有合适文章','正常回答或转人工，不编造博客标题和链接'],
+ ['价格、交期与订单','仍以 RYSEN WORKS 授权数据为准；博客仅用于产品介绍和案例说明'],
+ ['技术准备','优先使用网站已有后台接口；也可建设文章索引，定时同步已发布的标题、摘要、标签、URL、发布日期与状态'],
+ ['发布与安全','只推荐公开、已发布、可访问的文章；更新或下架后及时同步，避免过期链接']
+ ]:[
+ ['고객 질문','예: “팝콘통은 어떻게 제작하나요?”'],
+ ['블로그 검색','MASS CONNECTED의 게시된 글에서 제품명·키워드·공정·주제를 비교'],
+ ['관련 글이 있을 때','먼저 질문에 답하고 관련성이 높은 게시글 1~2개의 실제 링크 제공'],
+ ['관련 글이 없을 때','일반 답변 또는 상담원 안내, 존재하지 않는 제목이나 링크 생성 금지'],
+ ['가격·납기·주문','공식 정보는 RYSEN WORKS의 허용된 데이터를 기준으로 하며 블로그는 참고 자료로만 활용'],
+ ['개발 준비','기존 웹사이트 관리 API를 우선 활용하거나 제목·요약·태그·URL·게시일·공개 상태를 정기적으로 색인'],
+ ['게시·보안','공개·게시 중·접근 가능한 글만 추천하고 수정·삭제된 링크는 동기화']
+ ];
+ const bt=el('table','integration-table');blogRows.forEach(r=>{const tr=el('tr');r.forEach(c=>tr.append(el('td','',c)));bt.append(tr)});blog.append(bt);
+ blog.append(el('p','',t('示例回复：“爆米花桶的制作一般包含设计、印刷、成型和包装等步骤。我们网站上有一篇相关介绍，您可以参考：[实际文章链接]”（仅在文章确实存在时发送）','예시 답변: “팝콘통은 일반적으로 설계, 인쇄, 성형, 포장 등의 과정을 거칩니다. 관련 설명은 아래 글에서 확인하실 수 있습니다: [실제 게시글 링크]” (해당 글이 실제로 존재하는 경우에만 제공)')));
+ root.append(blog);
+
+ const admin=el('section','integration-section');
+ admin.append(el('h2','',t('补充｜Admin Chatbot 管理员端与配置方案','추가｜Admin Chatbot 관리 화면 및 설정 방안')));
+ admin.append(el('p','sub',t('在 RYSEN WORKS 内单独建设 Admin Chatbot，作为 Chatbot 运营与配置的唯一入口；不要混入通用管理后台的 AI 翻译设置。','RYSEN WORKS 안에 Admin Chatbot을 별도로 두고 챗봇 운영·설정의 단일 진입점으로 사용합니다. 일반 관리 콘솔의 AI 번역 설정과 섞지 않습니다.')));
+ const wrapAdmin=el('div','arch');
+ wrapAdmin.append(el('div','arch-title',t('管理端信息架构（建议页签 / 子路由）','관리 화면 정보 구조 (권장 탭 / 하위 라우트)')));
+ wrapAdmin.append(row([
+  {title:t('总览与开关','개요·스위치'),desc:t('启停、维护模式、今日待办/草稿数量','ON/OFF·점검 모드·대기/초안 수'),kind:'system'},
+  {title:t('接入配置','연동 설정'),desc:t('Skill 校验密钥、回调、话术','Skill 검증 키·콜백·문구'),kind:'ai'},
+  {title:t('FAQ / 报价参考','FAQ / 견적 참고'),desc:t('内容发布与历史报价导入','콘텐츠 게시·과거 견적 적재'),kind:'system'},
+  {title:t('待办 / 草稿 / 审计','대기 / 초안 / 감사'),desc:t('处理业务与查看 Bot 日志','업무 처리·Bot 로그'),kind:'system'}
+ ]));
+ wrapAdmin.append(el('p','arch-note',t('权限建议：chatbot.config（改配置）、chatbot.content（FAQ/报价导入）、chatbot.todo（待办）、chatbot.quote.review（审报价草稿）、chatbot.audit（看日志）。admin 默认全开。','권한 제안: chatbot.config, chatbot.content, chatbot.todo, chatbot.quote.review, chatbot.audit. admin은 기본 전체 허용.')));
+ admin.append(wrapAdmin);
+
+ admin.append(el('p','',t('配置项建议（存 SystemSetting，key = chatbot；密钥字段加密存储，接口仅返回脱敏值，写法对齐现有 ai / reminder）：','설정 항목 제안(SystemSetting key=chatbot. 비밀값은 암호화 저장, API는 마스킹만 반환. 기존 ai/reminder 패턴과 동일):')));
+ const cfgRows=zh?[
+  ['配置键','含义','默认 / 说明'],
+  ['enabled','全局是否接待 Kakao 请求','false（上线前关闭）'],
+  ['maintenance_mode','维护模式','false；开启后只回 maintenance_message_*'],
+  ['skill_verify_secret','Skill 请求校验密钥','加密存储；Kakao Skill 自定义头或约定字段携带'],
+  ['quote_require_approval','报价草稿是否必须人工确认后再对客','true（推荐）'],
+  ['faq_auto_reply','是否启用 FAQ 自动回复','true'],
+  ['welcome_message_ko / zh','欢迎语','韩语为主，中文备用'],
+  ['handoff_message_ko / zh','转人工话术','引导客户等待，并说明已登记待办'],
+  ['quote_lookback_days','历史报价参考回溯天数','例如 730；过旧案例降权或不参与'],
+  ['blog_recommend_enabled','是否附带博客链接','false 或按内容准备情况开启'],
+  ['bot_credential_status','Bot 服务凭证状态','active / revoked；吊销后 Skill 业务接口拒绝']
+ ]:[
+  ['설정 키','의미','기본 / 설명'],
+  ['enabled','Kakao 요청 수신 여부','false (오픈 전 꺼둠)'],
+  ['maintenance_mode','점검 모드','false; 켜면 maintenance_message_* 만 응답'],
+  ['skill_verify_secret','Skill 요청 검증 키','암호화 저장; Skill 커스텀 헤더/필드로 전달'],
+  ['quote_require_approval','견적 초안 담당자 확인 필수','true (권장)'],
+  ['faq_auto_reply','FAQ 자동 응답','true'],
+  ['welcome_message_ko / zh','환영 문구','한국어 우선'],
+  ['handoff_message_ko / zh','상담 전환 문구','대기 안내 + 대기 등록 안내'],
+  ['quote_lookback_days','과거 견적 참고 일수','예: 730; 오래된 사례는 가중치 하향'],
+  ['blog_recommend_enabled','블로그 링크 첨부','콘텐츠 준비 후 활성화'],
+  ['bot_credential_status','Bot 자격 상태','active / revoked']
+ ];
+ const cfgTable=el('table','integration-table');cfgRows.forEach((r,i)=>{const tr=el('tr');r.forEach(c=>tr.append(el(i?'td':'th','',c)));cfgTable.append(tr)});admin.append(cfgTable);
+
+ admin.append(el('p','',t('落地思路（与现有工程对齐，仍属方案阶段）：','구현 방향(현재 구조에 맞춤, 아직 설계 단계):')));
+ const ideaRows=zh?[
+  ['层级','做法'],
+  ['前端','新增路由与侧栏「Admin Chatbot」；子页：概览、配置、FAQ、客户绑定、待办、报价草稿、历史报价导入、审计。仅内部角色可见，客户角色不可进。'],
+  ['后端','新建 chatbot 应用或 console 子模块；/api/console/chatbot/... 管理接口（需登录+权限）；/api/kakao/skill/ 对外 Skill（校验密钥，不走员工 JWT）。'],
+  ['配置','system_settings 增加 chatbotConfig() / updateChatbotConfig()；密钥 encryptSecret，列表接口用 maskSecret。'],
+  ['数据','FAQ、客户绑定、客服待办、报价草稿、历史报价参考、Bot 审计表；Skill 只读已发布/已启用数据。'],
+  ['队列','异步估价与复杂问答入 bot 队列；管理端可查看队列积压与失败重试入口（可复用现有 monitor 能力）。'],
+  ['不做','管理端不替代 Kakao 官方后台创建机器人；不在此页直接用管理员身份绕过客户数据隔离。']
+ ]:[
+  ['계층','방법'],
+  ['프론트','Admin Chatbot 라우트·사이드바. 하위: 개요, 설정, FAQ, 고객 바인딩, 대기, 견적 초안, 과거 견적 적재, 감사. 고객 역할 접근 불가.'],
+  ['백엔드','chatbot 앱 또는 console 하위. /api/console/chatbot/... 관리 API(로그인+권한). /api/kakao/skill/ 는 검증 키로 외부 호출(직원 JWT 아님).'],
+  ['설정','chatbotConfig()/updateChatbotConfig(). 비밀값 암호화·마스킹.'],
+  ['데이터','FAQ, 바인딩, 상담 대기, 견적 초안, 과거 견적 참고, Bot 감사. Skill은 게시/활성화 데이터만 조회.'],
+  ['큐','비동기 견적·복잡 질의는 bot 큐. 관리 화면에서 적체·실패 재시도(기존 monitor 활용 가능).'],
+  ['범위 밖','Kakao 공식 챗봇 생성 UI를 대체하지 않음. 관리자 권한으로 고객 데이터 격리를 우회하지 않음.']
+ ];
+ const ideaTable=el('table','integration-table');ideaRows.forEach((r,i)=>{const tr=el('tr');r.forEach(c=>tr.append(el(i?'td':'th','',c)));ideaTable.append(tr)});admin.append(ideaTable);
+ admin.append(el('p','',t('验收口径（管理端）：能开关 Bot；改配置立即影响 Skill 行为；FAQ 未发布不可被自动回复引用；未绑定客户不能查订单；报价草稿在 quote_require_approval=true 时不会对客承诺正式价；吊销 Bot 凭证后业务接口失败。','관리 화면 검수: Bot ON/OFF, 설정 즉시 Skill 반영, 미게시 FAQ는 자동응답 금지, 미바인딩 고객 주문 조회 금지, quote_require_approval=true 이면 정식가 약속 금지, Bot 자격 폐기 후 업무 API 실패.')));
+   root.append(admin);
+  const handoff=el('section','integration-section');
+  handoff.append(el('h2','',t('补充｜Kakao 人工客服与 RYSEN WORKS 待办的分工','추가｜Kakao 상담원 연결과 RYSEN WORKS 대기 업무의 역할')));
+  handoff.append(el('p','sub',t('客户可通过已配置的 Kakao 人工咨询入口联系员工；只有需要内部协作、后续跟进或人工咨询不可用时，才需要创建 RYSEN WORKS 待办。以下为目标设计，须以频道实测为准。','고객은 설정된 Kakao 상담 창구를 통해 직원과 연결할 수 있습니다. 내부 협업·후속 처리·상담 불가 상황에만 RYSEN WORKS 대기 업무를 생성하는 설계입니다. 실제 채널 테스트가 필요합니다.')));
+  const hr=zh?[
+    ['情况','客户侧处理','RYSEN WORKS 处理'],
+    ['普通问题，Bot 无法回答','显示“连接人工客服”，进入 Kakao 1:1 或 상담톡','默认不创建待办'],
+    ['报价、交期、定制等需内部判断','提供人工入口并告知需负责人确认','创建待办，分配负责人并跟踪处理'],
+    ['人工不在线或转接失败','告知当前无法立即接待，提供后续处理方式','按需创建待办，防止遗漏'],
+    ['客户要求人工服务','不强制继续与 Bot 对话，展示人工入口','如需后续跟进才建立待办'],
+    ['聊天记录交接','能否自动携带历史记录尚待验证','仅在授权且实际可取得数据时记录必要摘要']
+  ]:[
+    ['상황','고객 측 처리','RYSEN WORKS 처리'],
+    ['Bot이 일반 질문에 답변하지 못함','상담원 연결 버튼으로 Kakao 1:1 또는 상담톡 이동','기본적으로 대기 업무 생성하지 않음'],
+    ['견적·납기·맞춤 제작 등 내부 판단 필요','상담원 연결 및 담당자 확인 안내','담당자 지정 및 진행 추적용 대기 업무 생성'],
+    ['상담원 부재 또는 연결 실패','즉시 상담 불가 안내 및 후속 경로 제시','필요 시 대기 업무 생성'],
+    ['고객이 상담원을 직접 요청','Bot 상담 강제하지 않고 상담 창구 제공','후속 처리가 필요할 때만 대기 등록'],
+    ['이전 대화 이관','자동 이관 여부 미확인','권한이 있고 실제 확보된 필수 요약만 기록']
+  ];
+  const ht=el('table','integration-table');hr.forEach((r,i)=>{const tr=el('tr');r.forEach(c=>tr.append(el(i?'td':'th','',c)));ht.append(tr)});handoff.append(ht);
+  handoff.append(el('div','arch-title',t('推荐流程｜Bot 无法回答 → 人工咨询 / 内部待办','권장 흐름｜Bot 답변 불가 → 상담원 / 내부 대기 업무')));
+  const hw=el('div','arch');hw.append(row([{title:t('客户咨询','고객 문의'),desc:t('Kakao Channel Bot','Kakao Channel Bot')},{title:t('AI 无法回答','AI 답변 불가'),desc:t('Fallback / 主动请求人工','Fallback / 상담원 요청')},{title:t('人工客服按钮','상담원 연결 버튼'),desc:t('1:1 聊天或 상담톡（需配置）','1:1 채팅 또는 상담톡 (설정 필요)')} ]));
+  hw.append(el('div','arch-down','↓'));
+  hw.append(row([{title:t('普通咨询','일반 문의'),desc:t('Kakao 员工直接回复，不强制建待办','Kakao에서 직원이 직접 응답'),kind:'source'},{title:t('复杂业务 / 无法接待','복잡 업무 / 상담 불가'),desc:t('RYSEN WORKS 创建待办并追踪','RYSEN WORKS 대기 업무 생성·추적'),kind:'system'}]));
+  hw.append(el('p','arch-note',t('验收：客户可点击人工按钮；人工端收到消息；核对 Bot 历史记录是否可见；无人工时有回退；复杂业务才触发待办。不要将“跳转人工窗口”描述为“完整会话无缝移交”。','검수: 상담원 버튼 작동, 상담원 메시지 수신, Bot 이전 대화 가시성 확인, 상담 불가 시 대체 경로, 복잡 업무에만 대기 등록. 상담 창구 이동과 전체 대화 이관은 구분합니다.')));handoff.append(hw);
+  handoff.append(el('p','',t('官方参考：Kakao Chatbot、상담톡及 Skill API 的实际支持范围以最新官方说明、服务商方案与实测为准。','공식 참고: Kakao Chatbot·상담톡·Skill API의 실제 지원 범위는 최신 공식 문서·서비스 제공업체 조건·테스트 결과를 기준으로 합니다.')));
+  root.append(handoff);
+  const opt=el('section','integration-section');
+  opt.append(el('h2','',t('新增｜13. AI 智能调度、业务自动化与成本优化','추가｜13. AI 지능형 라우팅·업무 자동화·비용 최적화')));
+  opt.append(el('p','sub',t('本章节为新增规划需求，尚未代表已上线。先实现客户消息结构化、待办分派和效果评估，再逐步优化模型与 Token 成本。','본 장은 신규 개발 계획이며 구현 완료를 의미하지 않습니다. 고객 메시지 구조화·업무 배정·성과 평가를 우선하고 모델 및 토큰 비용 최적화는 단계적으로 적용합니다.')));
+  const featureRows=zh?[
+   ['模块','实现内容','优先级'],
+   ['多 AI 模型智能路由','按意图与复杂度选择模型；FAQ 优先规则/低成本模型，复杂报价分析使用高能力模型；数据库查询无需大模型。','P2'],
+   ['Token 与检索优化','优先调用精确业务 API；按 FAQ/报价/订单/Blog 分层检索，限制上下文、去重、缓存并记录检索来源。','P2'],
+   ['客户消息自动结构化','提取产品、规格、材料、数量、交期、包装、附件；关联已有询价，标记缺失字段及需求变更。','P1'],
+   ['业务流程自动分派','依据咨询类型创建客服、报价、技术确认待办，分配负责人，跟踪状态及超时提醒。','P1'],
+   ['AI 调用成本监控','按模型和业务类型记录调用次数、Token、费用、耗时、失败与重试；按日/月汇总。','P2'],
+   ['AI 处理效果评估','衡量自动解决率、人工介入率、报价草稿采纳率、错误率、平均处理时长，并保留审核样本。','P1']
+  ]:[
+   ['기능','구현 내용','우선순위'],
+   ['다중 AI 모델 라우팅','의도와 난이도에 따라 모델 선택. FAQ는 규칙/저비용 모델 우선, 복잡한 견적 분석은 고성능 모델 사용. DB 조회는 모델 호출 없이 처리.','P2'],
+   ['토큰 및 검색 최적화','정확한 업무 API 우선 사용. FAQ/견적/주문/Blog를 분리 검색하고 컨텍스트 축소·중복 제거·캐시·출처 기록.','P2'],
+   ['고객 메시지 구조화','제품·사양·재질·수량·납기·포장·첨부파일 추출. 기존 문의 연결, 누락 항목 및 변경 요청 표시.','P1'],
+   ['업무 자동 배정','문의 유형에 따라 상담·견적·기술 확인 대기 업무 생성, 담당자 지정, 상태 추적 및 지연 알림.','P1'],
+   ['AI 호출 비용 모니터링','모델 및 업무 유형별 호출·토큰·비용·지연·실패·재시도 기록, 일/월 집계.','P2'],
+   ['AI 처리 성과 평가','자동 해결률·상담원 개입률·견적 초안 채택률·오류율·평균 처리 시간 측정 및 검토 사례 보관.','P1']
+  ];
+  const ft=el('table','integration-table');featureRows.forEach((r,i)=>{const tr=el('tr');r.forEach(c=>tr.append(el(i?'td':'th','',c)));ft.append(tr)});opt.append(ft);
+  opt.append(el('div','arch-title',t('新增业务流程','신규 업무 흐름')));
+  const flowSteps=zh?[
+   'Kakao Channel 客户提交咨询、询价或变更要求',
+   'Skill API 校验请求；提取结构化字段并匹配已有询价',
+   '判断是否可直接查 RYSEN WORKS API、FAQ、Blog，或需要调用 AI',
+   '生成已授权回复、报价草稿或内部待办；关键业务由员工审批',
+   '记录审计、模型调用成本、人工介入及处理结果'
+  ]:[
+   '고객이 Kakao Channel로 상담·견적·변경 요청 접수',
+   'Skill API 요청 검증, 필드 추출 및 기존 문의 연결',
+   'RYSEN WORKS API·FAQ·Blog 직접 조회 또는 AI 호출 필요 여부 판단',
+   '허용된 답변·견적 초안·내부 대기 업무 생성, 주요 결정은 직원 승인',
+   '감사 로그·모델 비용·상담원 개입·처리 결과 기록'
+  ];
+  flowSteps.forEach((step,i)=>{if(i)opt.append(el('div','flow-connector','↓'));const f=el('div','flow-step');f.append(el('span','step-number',String(i+1)),el('span','',step));opt.append(f)});
+  opt.append(el('div','arch-title',t('Admin Chatbot 新增页面 / 功能','Admin Chatbot 추가 화면 / 기능')));
+  const pages=zh?[
+   ['模型配置','供应商、模型、任务类型、优先级、备用模型与预算上限'],
+   ['检索策略','订单 API / FAQ / 历史报价 / Blog 的查询规则、缓存与来源'],
+   ['询价管理','结构化字段、缺失项、历史关联、需求变更记录'],
+   ['自动任务','负责人、处理状态、超时提醒、人工审批'],
+   ['AI 成本','Token、调用费用、业务类型、失败与延迟统计'],
+   ['效果统计','自动解决率、人工接管率、报价草稿审核结果']
+  ]:[
+   ['모델 설정','공급사·모델·업무 유형·우선순위·대체 모델·예산 상한'],
+   ['검색 전략','주문 API / FAQ / 과거 견적 / Blog 검색 규칙·캐시·출처'],
+   ['견적 문의 관리','구조화 필드·누락 정보·기존 문의 연결·변경 이력'],
+   ['자동 업무','담당자·처리 상태·지연 알림·직원 승인'],
+   ['AI 비용','토큰·호출 비용·업무 유형·실패·지연 통계'],
+   ['성과 통계','자동 해결률·상담원 전환률·견적 초안 승인 결과']
+  ];
+  const pt=el('table','integration-table');pages.forEach(r=>{const tr=el('tr');r.forEach(c=>tr.append(el('td','',c)));pt.append(tr)});opt.append(pt);
+  opt.append(el('p','',t('实施顺序：P1 先做消息结构化、询价记录、自动待办与效果评估；P2 再做多模型路由、Token 优化和成本看板。正式报价、交期变更、订单创建和生产安排继续由授权员工确认；不得让 AI 自动承诺。','구현 순서: P1은 메시지 구조화·견적 문의 기록·자동 업무·성과 평가, P2는 다중 모델 라우팅·토큰 최적화·비용 대시보드입니다. 정식 견적·납기 변경·주문 생성·생산 일정은 권한 있는 직원이 확인하며 AI의 임의 확약을 금지합니다.')));
+  opt.append(el('p','sub',t('验收要点：同一客户的数量变更关联原询价并保留版本；缺少关键规格时不生成确定报价；每个自动任务可追踪负责人；每次 AI 调用可追踪业务类型与费用；跨客户数据不得泄露。','검수 기준: 동일 고객의 수량 변경은 기존 문의와 연결하고 버전을 보존, 핵심 사양 누락 시 확정 견적 금지, 자동 업무의 담당자 추적, AI 호출별 업무 유형·비용 추적, 고객 간 데이터 노출 금지.')));
+  root.append(opt);
+}
+
+
+function pricingAdd(lang,root){
+ const zh=lang==='zh';const t=(a,b)=>zh?a:b;
+ const makeSection=(number,title,subtitle)=>{const s=el('section','chapter');s.append(el('h2','',number+'  '+title),el('p','sub',subtitle));root.append(s);return s};
+ const tbl=(sec,rows)=>{const table=el('table','integration-table');rows.forEach((r,i)=>{const tr=el('tr');r.forEach(v=>tr.append(el(i?'td':'th','',v)));table.append(tr)});sec.append(table)};
+ const bullets=(sec,arr)=>{const ul=el('ul');arr.forEach(x=>ul.append(el('li','',x)));sec.append(ul)};
+ const a=makeSection('14',t('历史资料清洗、阿里云 OSS 与报价版本管理','과거 자료 정리·알리바바 클라우드 OSS·견적 버전 관리'),t('历史资料规模约 200GB+；客户→年份，部分按订单分目录，少量订单可能混放。此章为拟实施方案。','과거 자료 약 200GB 이상. 고객→연도 구조이며 일부는 주문별 폴더, 일부는 혼합 보관. 본 장은 개발 계획입니다.'));
+ a.append(el('h3','',t('14.1 数据处理与存储职责','14.1 데이터 처리 및 저장 역할')));
+ tbl(a,zh?[['组件','存储内容与职责'],['本地/NAS','保留原始文件与离线备份，先扫描清单、哈希去重、识别版本。'],['Python 导入程序','识别 Excel/PDF/AI 图纸/图片；抽取报价、采购成本、日期、产品规格、数量、币种、文件来源；低置信度待人工审核。'],['PostgreSQL','客户、历史订单、报价版本、人民币采购成本、韩元售价、汇率快照、文件索引与审核记录。'],['阿里云 OSS（私有）','存放经筛选的原件、图纸、图片及预览文件；对象 Key 稳定，数据库保留原路径和关联关系。'],['RYSEN WORKS','历史资料查询、导入审核、报价对比、受控下载；与正式订单表分离。']]:[['구성 요소','저장 데이터 및 역할'],['로컬/NAS','원본 파일과 오프라인 백업 유지, 파일 목록·해시 중복 확인·버전 식별'],['Python 적재 도구','Excel/PDF/AI 도면/이미지 식별, 견적·구매원가·일자·사양·수량·통화·출처 추출, 불확실한 항목은 검토'],['PostgreSQL','고객·과거 주문·견적 버전·위안화 구매원가·원화 판매가·환율 스냅샷·파일 색인·승인 기록'],['알리바바 클라우드 OSS(비공개)','선별한 원본·도면·이미지·미리보기 보관, 안정적인 객체 Key와 원본 경로 보존'],['RYSEN WORKS','과거 자료 검색·적재 검수·견적 비교·권한 기반 다운로드. 정식 주문과 분리']]);
+ a.append(el('h3','',t('14.2 文件关联、版本与上传策略','14.2 파일 연결·버전·업로드 정책')));
+ bullets(a,zh?['订单关联优先级：订单编号精确匹配 → 文件夹/文件名 → 文件内容与规格辅助匹配；不确定时待人工确认。','相同订单的多次报价属于业务版本，不应按重复文件直接删除；按实际报价日期而非文件修改时间判定先后。','先清洗与审核，优先上传高价值资料；大批量 OSS 上传采用分片、断点续传、哈希校验、重试和上传状态记录。','OSS Bucket 设为私有；后端先校验权限，再签发短时下载地址。保留本地备份，不把 OSS 当唯一备份。']:['주문 연결 우선순위: 주문번호 정확 일치 → 폴더/파일명 → 문서 내용·사양 보조 매칭. 불확실하면 수동 확인','동일 주문의 여러 견적은 업무 버전이므로 무조건 중복 삭제하지 않음. 파일 수정일이 아닌 실제 견적일 기준','정리·검수 후 가치 높은 자료부터 업로드. 멀티파트·이어올리기·해시 검증·재시도·상태 기록 적용','OSS 버킷 비공개, 백엔드 권한 확인 후 짧은 유효기간의 다운로드 URL 발급. 로컬 백업 유지']);
+ a.append(el('h3','',t('14.3 历史报价优先级','14.3 과거 견적 우선순위')));
+ bullets(a,zh?['同产品、同规格、相同数量阶梯及商业条件时，优先最新的有效且已确认报价；过期、未审批草稿不得仅因日期新而优先。','保留所有年份报价，展示价格变化；旧报价仅为参考，不能直接代表当前可成交价。','产品规格、BOM、工艺、数量、包装、交期、成本条件变化时重新核算，并记录差异。']:['동일 제품·사양·수량 구간·거래 조건이면 가장 최근의 유효·승인 견적 우선. 미승인 초안은 날짜가 최신이어도 우선하지 않음','연도별 모든 견적을 보존하고 가격 변동 표시. 과거 가격은 현재 확정 판매가가 아님','사양·BOM·공정·수량·포장·납기·원가 조건이 달라지면 재산정하고 차이 기록']);
+ const b=makeSection('15',t('已确认：RYSEN 双币种报价及成本加成规则','확정: RYSEN 이중 통화 견적 및 원가 가산 규칙'),t('以下比例与费用包含关系已由负责人确认；属于第一版业务规则，系统应允许后续调整。','아래 가산율과 비용 포함 관계는 담당자가 확인한 1차 업무 규칙이며, 추후 수정 가능하도록 구현합니다.'));
+ b.append(el('h3','',t('15.1 币种与计算基础','15.1 통화 및 계산 기준')));
+ bullets(b,zh?['公司内部采购单、BOM 与成本核算以人民币 CNY 为主；对韩国客户正式报价通常使用韩元 KRW。','成本加成（Markup）= 成本 ×（1 + 加成率），不等于销售毛利率；历史韩元报价不能替代当前人民币成本。','AI 综合历史报价与人民币成本、加成规则及商务汇率提出韩元草稿；成本公式仅作为可追溯的参考价和合理性检查。']:['사내 구매서·BOM·원가 계산은 주로 CNY, 한국 고객에게는 주로 KRW로 견적','원가 가산율(Markup)은 원가×(1+가산율)이며 매출총이익률과 다름. 과거 원화 견적은 현재 위안화 원가를 대체하지 않음','AI가 과거 견적과 CNY 원가·가산율·업무 환율을 종합해 KRW 초안을 제안하며 원가 공식은 참고가·타당성 검증용']);
+ b.append(el('h3','',t('15.1A AI 智能报价主流程（核心）','15.1A AI 지능형 견적 핵심 흐름')));
+ bullets(b,zh?['① AI 解析客户询价：识别产品、规格、数量、材质、工艺、包装、目标交期，缺失信息先追问。','② AI 检索历史：优先相同产品/规格/数量条件的最新有效且已审核报价，展示来源、日期、币种与差异；无完全匹配则列出相似案例。','③ AI 综合判断：对照当前 BOM/采购成本、产品加成、汇率、数量阶梯及历史成交条件；成本公式生成“校验参考价”，不是强制最终价。','④ AI 生成韩元建议价及解释：列出历史参考价、公式校验价、建议价、差异理由、证据链接与置信度；不确定的费用标注待确认。','⑤ 风险检查：规格无法匹配、来源不足、成本或汇率过期、规则冲突时不得对客户承诺价格，转人工完善。','⑥ 老板/授权员工审核修改并批准，才发送正式报价；保存 AI 草稿、修改原因和最终版本。']:['① AI가 제품·사양·수량·재질·공정·포장·납기를 구조화하고 누락 사항을 질문','② 동일 제품·사양·수량 조건의 최신 유효 승인 견적을 우선 검색하고 출처·일자·통화·차이 표시','③ 현재 BOM/구매 원가·제품별 가산율·환율·수량 구간·과거 거래 조건을 종합 분석. 원가 공식은 검증 참고가일 뿐 최종가 강제 아님','④ 과거 참고가·공식 검증가·AI 제안가·차이 사유·증거 링크·신뢰도를 포함한 KRW 초안 작성','⑤ 사양 불일치·근거 부족·원가/환율 만료·규칙 충돌 시 고객에게 가격 확약 금지, 담당자 검토 요청','⑥ 사장님/권한자가 수정·승인 후 정식 견적 발송, AI 초안·수정 사유·최종 버전 보존']);
+ b.append(el('h3','',t('15.2 已确认产品规则（互斥适用）','15.2 확정 제품별 규칙(중복 적용 금지)')));
+ tbl(b,zh?[['类别','加成率','人民币参考价公式','状态'],['普通 BOM 产品','35%～40%','BOM 成本 × 1.35～1.40','已确认；具体取值由后台规则决定'],['PVC 外协产品','35%','对应成本基数 × 1.35','已确认；不叠加通用 BOM 加成'],['PCB 相关产品','50%','对应成本基数 × 1.50','已确认；不叠加通用 BOM 加成']]:[['분류','가산율','위안화 참고가 계산','상태'],['일반 BOM 제품','35~40%','BOM 원가 × 1.35~1.40','확정. 구체 비율은 관리자 규칙에 따름'],['PVC 외주 제작','35%','해당 원가 기준 × 1.35','확정. 일반 BOM 가산율 중복 적용 금지'],['PCB 관련 제품','50%','해당 원가 기준 × 1.50','확정. 일반 BOM 가산율 중복 적용 금지']]);
+ b.append(el('div','rule-note',t('已确认：普通 BOM 加成 35%～40% 中已经包含约 25%～30% 的人工费及失败/损耗成本，不再额外叠加。25%～30% 是成本构成的估计说明，不是第二次加成。','확정: 일반 BOM 가산율 35~40% 안에 인건비 및 실패·손실 비용 약 25~30%가 포함됩니다. 별도로 중복 가산하지 않습니다. 25~30%는 비용 구성에 대한 추정 설명입니다.')));
+ b.append(el('h3','',t('15.3 汇率、历史报价与审批','15.3 환율·과거 견적·승인')));
+ bullets(b,zh?['汇率服务记录货币对、来源、获取时间、适用日期及本次报价快照；市场汇率不自动等于公司商务结算汇率。','AI 优先参考最新有效的同条件历史报价，并结合当前成本、规则和汇率分析价格是否合理；不强制将成本公式计算值作为最终建议价。成本过期或缺失时标记风险并转人工。','报价公式（示意）：建议 KRW 单价 = 当前 CNY 单位成本 × 产品适用加成系数 × 本次批准的 KRW/CNY 汇率；额外费用如需计入须按明确规则处理。','AI 仅生成带来源的报价草稿；正式报价、折扣、交期与正式订单继续由授权员工确认。']:['환율 서비스는 통화쌍·출처·수집 시각·적용일·견적 시점 스냅샷 기록. 시장 환율과 사내 적용 환율은 다를 수 있음','AI는 동일 조건의 최신 유효 견적을 우선 참고하고 현재 원가·규칙·환율을 함께 분석해 가격을 제안합니다. 원가 공식 결과를 최종 제안가로 강제하지 않으며 누락·만료 시 검토 요청','예시 공식: 제안 KRW 단가 = 현재 CNY 단위원가 × 해당 제품 가산 계수 × 승인된 KRW/CNY 환율. 추가 비용은 별도 확정 규칙에 따름','AI는 근거가 있는 견적 초안만 생성. 정식 견적·할인·납기·정식 주문은 권한 있는 직원이 승인']);
+ b.append(el('h3','',t('15.4 后台配置与追溯','15.4 관리자 설정 및 추적')));
+ tbl(b,zh?[['功能/字段','要求'],['Pricing Rules 管理','产品类别、适用成本基数、加成率、客户例外、启停、有效期、优先级、规则版本；仅授权人员修改。'],['报价记录','cost_cny、cost_date、quote_krw、original_currency、fx_rate_cny_krw、fx_source、fx_timestamp、pricing_rule_version、source_quote_id、approval_status。'],['审计','保留所用 BOM/采购单、历史报价文件、加成规则、汇率快照及审批人员。'],['与历史档案联动','从 PostgreSQL 查询结构化历史记录；原始 Excel/PDF/AI/图片通过阿里云 OSS 私有访问。']]:[['기능/필드','요구사항'],['Pricing Rules 관리','제품 분류·원가 기준·가산율·고객 예외·활성 상태·유효기간·우선순위·규칙 버전. 권한자만 변경'],['견적 기록','cost_cny, cost_date, quote_krw, original_currency, fx_rate_cny_krw, fx_source, fx_timestamp, pricing_rule_version, source_quote_id, approval_status'],['감사 기록','사용한 BOM/구매서·과거 견적 원본·가산 규칙·환율 스냅샷·승인자 보존'],['과거 자료 연동','PostgreSQL 구조화 데이터 조회, Excel/PDF/AI/이미지 원본은 비공개 OSS에서 권한 기반 접근']]);
+ b.append(el('h3','',t('15.4A Admin Chatbot：价格加成规则可视化编辑（新增已确认需求）','15.4A Admin Chatbot: 가격 가산 규칙 직접 편집 (추가 확정 요구사항)')));
+ bullets(b,zh?[
+ '管理员在 RYSEN WORKS → Admin Chatbot → 报价管理 → 价格加成规则中自行新增、编辑、启停和查看规则，无需修改程序代码或 AI 提示词。',
+ '默认预置：普通 BOM 35%～40%、PVC 外协 35%、PCB 相关 50%。这些是首版初始配置，后续以后台已发布且生效的规则为准。',
+ '规则字段：名称、产品类别、具体加成率、适用成本基数、客户/产品例外、优先级、生效日期、失效日期、状态、备注和版本。普通 BOM 必须配置明确的实际比例或可执行的选择条件，不允许 AI 随意选取区间值。',
+ '编辑流程：授权管理员保存草稿 → 校验比例范围、互斥规则和冲突 → 发布生效。未发布、已停用、已过期的规则不得用于新报价；修改前后的版本均保留。',
+ 'AI 每次创建报价草稿时从后端 API 读取当前生效规则，按产品和客户条件匹配，结合历史报价、BOM、采购成本和汇率综合建议价格；AI 不得自行修改加成规则。',
+ '报价草稿保存所用规则 ID、版本、具体加成率、生效时间和计算快照；规则修改不自动覆盖已经生成或审批的历史报价。需要重新报价时显式创建新版本。',
+ '权限：chatbot.pricing.read 可查看，chatbot.pricing.manage 可编辑与发布；Bot 服务角色仅可读取已生效规则。所有修改记录操作者、时间、旧值、新值及原因。',
+ '异常处理：未匹配到规则、同时匹配多个同优先级规则、规则未发布、成本基数不明时，AI 标记待人工处理，不得生成确定报价。'
+ ]:[
+ '관리자는 RYSEN WORKS → Admin Chatbot → 견적 관리 → 가격 가산 규칙에서 규칙을 직접 추가·수정·활성화·비활성화할 수 있습니다. 코드나 AI 프롬프트 수정은 필요하지 않습니다.',
+ '초기 기본값: 일반 BOM 35~40%, PVC 외주 35%, PCB 관련 50%. 이후 견적에는 관리 화면에서 게시되어 유효한 규칙을 적용합니다.',
+ '규칙 항목: 이름, 제품 분류, 실제 가산율, 원가 기준, 고객/제품 예외, 우선순위, 적용 시작·종료일, 상태, 메모, 버전. 일반 BOM은 실제 비율 또는 명확한 선택 기준이 필요하며 AI가 범위 내 값을 임의로 정하면 안 됩니다.',
+ '수정 절차: 권한 있는 관리자가 초안 저장 → 비율·중복·충돌 검사 → 게시 및 적용. 미게시·비활성·만료 규칙은 신규 견적에 적용하지 않으며 모든 버전을 보존합니다.',
+ 'AI는 견적 초안을 작성할 때마다 백엔드 API에서 현재 유효한 규칙을 조회하고 제품·고객 조건에 맞춰 과거 견적·BOM·구매 원가·환율과 함께 분석합니다. AI는 규칙을 직접 수정할 수 없습니다.',
+ '견적 초안에는 적용 규칙 ID·버전·가산율·적용 시각·계산 스냅샷을 저장합니다. 규칙 수정으로 기존 견적을 덮어쓰지 않으며 재견적은 새 버전으로 생성합니다.',
+ '권한: chatbot.pricing.read는 조회, chatbot.pricing.manage는 수정·게시. Bot 서비스 역할은 게시된 유효 규칙만 읽을 수 있습니다. 수정자·시각·이전값·새값·사유를 감사 기록에 보존합니다.',
+ '규칙 미매칭·동일 우선순위 충돌·미게시·원가 기준 불명 시 AI는 담당자 확인 상태로 전환하고 확정 가격을 생성하지 않습니다.'
+ ]);
+ tbl(b,zh?[
+ ['관리자 화면 항목','동작'],
+ ['规则列表','按产品类别、状态、生效日期搜索；显示当前生效版本'],
+ ['新增 / 编辑','输入加成比例与适用范围，支持保存草稿和发布'],
+ ['报价预览','用示例成本与汇率预览校验价，AI 建议价仍须结合历史资料分析'],
+ ['版本与审计','查看历史版本、变更原因、操作人员及影响范围']
+ ]:[
+ ['관리 화면','기능'],
+ ['규칙 목록','제품 분류·상태·적용일 검색, 현재 유효 버전 표시'],
+ ['추가 / 수정','가산율과 적용 범위 입력, 초안 저장 및 게시'],
+ ['견적 미리보기','예시 원가·환율로 검증가 확인. AI 제안가는 과거 자료 종합 분석 필요'],
+ ['버전 및 감사','이전 버전·변경 사유·작업자·적용 범위 조회']
+ ]);
+ b.append(el('h3','',t('15.5 业务拍板（V6.4.1，已确认）','15.5 업무 확정 (V6.4.1)')));
+ bullets(b,zh?[
+  '加成比例：不在代码里写死 35%/40% 等取值。管理员在 Admin Chatbot「价格加成规则」中自行填写具体百分比、类别与生效条件；文档中的 35%～40% / 35% / 50% 仅作首版预置建议，以后台已发布规则为准。',
+  '汇率：第一版由管理员在后台手工维护/录入适用汇率（及可选取整规则）；后续再增加汇率 API 自动拉取。报价草稿必须绑定录入当时的汇率快照。',
+  '第一版不做：运费、税费、模具费、特殊包装等附加费用不进入自动计价；若客户询问，转人工待办或人工在正式报价中另行填写。',
+  '跨客户相似参考：允许。AI 检索相似历史报价时可参考其他客户的已审核案例，但对外回复与草稿说明中不得暴露他客公司名、订单号等可识别信息；访问须记审计。',
+  '200GB 历史资料：开发接入前先完成离线清洗与整理（去重、目录归类、订单关联、低置信度复核）；清洗合格后再分批上传私有 OSS，并写入 PostgreSQL 索引。未清洗完成的原件不进入正式估价检索库。'
+ ]:['가산율: 코드에 35%/40% 등을 고정하지 않음. Admin Chatbot 가격 가산 규칙에서 관리자가 직접 입력. 문서의 비율은 초기 제안일 뿐 게시된 규칙이 우선',
+  '환율: 1차는 관리자가 화면에 수동 입력. 이후 환율 API 연동 가능. 견적 초안은 입력 시점 환율 스냅샷을 고정',
+  '1차 제외: 운임·세금·금형·특수 포장은 자동 견적에 포함하지 않음. 문의 시 상담 대기 또는 정식 견적에서 수기 처리',
+  '고객 간 유사 참고: 허용. 다른 고객의 검수된 사례를 참고할 수 있으나 대외 답변·초안에 타사명·주문번호 등 식별 정보를 노출하지 않으며 조회는 감사 기록',
+  '200GB: 개발 연동 전 오프라인 정리(중복 제거·폴더 정리·주문 연결·저신뢰 검수) 후 비공개 OSS 업로드 및 PostgreSQL 색인. 미정리 원본은 정식 견적 검색에 넣지 않음']);
+}
+function buildToc(lang){
+ const nav=document.getElementById('toc');nav.replaceChildren();nav.append(el('h2','',lang==='zh'?'目录 · 点击跳转':'목차 · 클릭하여 이동'));
+ const grid=el('div','toc-grid');const headings=[...document.querySelectorAll('#content h2, #quote-example h2')];
+ headings.forEach((h,i)=>{const id='section-'+(i+1);h.id=id;const a=el('a','',h.textContent.trim());a.href='#'+id;grid.append(a)});nav.append(grid);
+}
+
+function appendBaseSections(lang,root){const d=DATA[lang];for(const [n,title,desc,items] of d.sections){const section=el('section','section');const head=el('div','sec-head');head.append(el('span','num',n),el('h2','',title));section.append(head,el('p','sub',desc));const cards=el('div','cards');for(const item of items)cards.appendChild(el('div','card',item));section.appendChild(cards);root.appendChild(section)}}
+const quoteExample=document.getElementById('quote-example');
+function v64Add(lang,root){
+ const zh=lang==='zh',t=(a,b)=>zh?a:b;
+ const sec=(num,name,sub)=>{const s=el('section','chapter');s.append(el('h2','',num+'  '+name),el('p','sub',sub));root.append(s);return s};
+ const tbl=(parent,rows)=>{const table=el('table','integration-table');rows.forEach((row,i)=>{const tr=el('tr');row.forEach(x=>tr.append(el(i?'td':'th','',x)));table.append(tr)});parent.append(table)};
+ const bullets=(parent,arr)=>{const ul=el('ul');arr.forEach(x=>ul.append(el('li','',x)));parent.append(ul)};
+ const a=sec('16',t('数据模型、接口与开发顺序','데이터 모델·API·개발 순서'),t('以下是实施建议，不代表现有 RYSEN WORKS 已有这些表或接口；需与实际后端结构核对。','다음은 구현 제안이며 기존 RYSEN WORKS에 해당 테이블/API가 이미 존재한다는 뜻이 아닙니다.'));
+ a.append(el('h3','',t('16.1 建议数据模型','16.1 권장 데이터 모델')));
+ tbl(a,zh?[
+ ['数据表 / 对象','关键字段或用途'],['archive_files','file_id、customer_id、original_path、oss_key、sha256、mime、upload_status、parse_status、review_status'],['historical_orders / order_file_links','历史订单编号、客户、年份、订单关系置信度；不写入正式生产订单表'],['bom_items / supplier_costs','产品版本、物料、数量、供应商、采购单、CNY 成本、有效日期、审核状态'],['historical_quotes / quote_versions','产品指纹、规格、数量阶梯、报价日期、币种、单价、状态、原件关联'],['pricing_rules / pricing_rule_versions','产品类别、成本基数、加成率、优先级、有效期、审核人；版本不可覆盖'],['exchange_rate_snapshots','CNY/KRW 方向、数值、来源、获取时间、商务适用时间、有效性'],['quote_drafts / quote_calculation_lines','报价草稿、成本明细、规则版本、汇率快照、历史比较、审批状态'],['audit_events','操作者、动作、关联对象、时间、结果；敏感数据访问审计']
+ ]:[['테이블 / 객체','주요 필드 또는 용도'],['archive_files','file_id, customer_id, original_path, oss_key, sha256, mime, upload_status, parse_status, review_status'],['historical_orders / order_file_links','과거 주문 번호·고객·연도·연결 신뢰도. 정식 생산 주문 테이블에 자동 생성 금지'],['bom_items / supplier_costs','제품 버전·자재·수량·공급사·구매서·CNY 원가·유효일·검수 상태'],['historical_quotes / quote_versions','제품 식별자·사양·수량 구간·견적일·통화·단가·상태·원본 연결'],['pricing_rules / pricing_rule_versions','제품 분류·원가 기준·가산율·우선순위·유효기간·승인자·불변 버전'],['exchange_rate_snapshots','CNY/KRW 방향·값·출처·수집 시각·업무 적용 시각·유효 여부'],['quote_drafts / quote_calculation_lines','초안·원가 상세·규칙 버전·환율 스냅샷·과거 비교·승인 상태'],['audit_events','작업자·행위·대상·시각·결과 및 민감정보 조회 기록']]);
+ a.append(el('h3','',t('16.2 建议 API（需与现有路由整合）','16.2 권장 API (기존 라우트와 통합 필요)')));
+ tbl(a,zh?[
+ ['接口','职责与边界'],['POST /api/archive/import-jobs','启动只读扫描/解析任务；幂等、断点续扫、状态查询'],['GET /api/archive/files','按客户、年份、订单、文件类型、审核状态搜索'],['POST /api/archive/file-links/review','人工确认或撤销订单与附件关联'],['POST /api/archive/oss-uploads','后台受控上传/校验/重试；私有 Bucket，不返回永久公网 URL'],['GET /api/pricing/rules','查询生效规则；修改走审批与版本管理'],['POST /api/quotes/drafts/calculate','由 AI 综合历史报价、规格、成本、规则及汇率生成草稿；缺关键依据返回人工审核原因'],['POST /api/quotes/drafts/{id}/approve','授权员工审核，留审计日志；发送需单独受控'],['GET /api/quotes/drafts/{id}/explain','返回成本来源、汇率快照、历史比较及差异说明']
+ ]:[['API','책임 및 경계'],['POST /api/archive/import-jobs','읽기 전용 스캔/추출 작업, 멱등·재개·상태 조회'],['GET /api/archive/files','고객·연도·주문·유형·검수 상태 검색'],['POST /api/archive/file-links/review','주문-첨부파일 연결 승인/취소'],['POST /api/archive/oss-uploads','비공개 OSS 업로드·검증·재시도, 영구 공개 URL 금지'],['GET /api/pricing/rules','유효 규칙 조회, 변경은 승인·버전 관리'],['POST /api/quotes/drafts/calculate','AI가 과거 견적·사양·원가·규칙·환율을 종합해 초안 생성, 핵심 근거 누락 시 검토 사유 반환'],['POST /api/quotes/drafts/{id}/approve','권한자 승인·감사 기록, 발송은 별도 통제'],['GET /api/quotes/drafts/{id}/explain','원가 출처·환율 스냅샷·과거 견적 비교 설명']]);
+ a.append(el('h3','',t('16.3 分阶段实施','16.3 단계별 구현')));
+ bullets(a,zh?['阶段 0（开发前，已拍板）：离线清洗整理约 200GB 订单/报价资料（去重、目录归类、订单关联、低置信度复核）；保留原目录与备份。清洗合格前不上 OSS、不进正式估价检索。','阶段 A：对已清洗清单做结构化抽取（Excel/PDF 等），写入待审核索引；仍可不上传 OSS。','阶段 B：合格批次分片上传私有 OSS，PostgreSQL 保留路径/哈希/关联；管理端可检索预览。','阶段 C：Admin Chatbot 加成规则手填发布、汇率手填快照、报价草稿与公式校验、人工审批（第一版不含运费/税/模具/特殊包装）。','阶段 D：AI 综合历史（含跨客户脱敏相似参考）生成 KRW 建议草稿。','阶段 E：Kakao 接入、客户权限、异步回访、人工接管与端到端验收；汇率 API 等增强后置。']:['0단계(개발 전, 확정): 약 200GB 오프라인 정리(중복·폴더·주문 연결·저신뢰 검수). 원본·백업 보존. 정리 전에는 OSS·정식 검색 금지','A단계: 정리된 목록에서 Excel/PDF 등 구조화 추출, 검수 대기 색인(아직 OSS 불필요 가능)','B단계: 합격 배치를 비공개 OSS 업로드, PostgreSQL에 경로·해시·연결 보존, 관리자 검색·미리보기','C단계: Admin Chatbot 가산율 수동 입력·게시, 환율 수동 스냅샷, 견적 초안·공식 검증·승인(1차에 운임·세금·금형·특수포장 제외)','D단계: AI가 과거 자료(타 고객 비식별 유사 참고 포함)로 KRW 초안 제안','E단계: Kakao 연동·권한·비동기 회신·상담원 연결·통합 검수. 환율 API 등은 후속']);
+ 
+ a.append(el('h3','',t('16.4 目前开发进度（可勾选留底）','16.4 현재 개발 진척(체크리스트)')));
+ const progress=el('div','progress-box');
+ progress.append(el('div','progress-status',t('开发环境：阶段 0～B 与 A2 完成 · Stage C / D 完成；E（Kakao）未开始','개발환경: 0~B·A2 완료 · Stage C/D 완료; E(Kakao) 미착수')));
+ progress.append(el('p','progress-meta',t('更新日期：2026-11-03。下列勾选反映仓库/开发环境已落地状态；正式生产发布与 Kakao 另计。','업데이트: 2026-11-03. 아래 체크는 저장소/개발환경 반영 상태이며, 정식 운영 배포와 Kakao는 별도.')));
+ const checklist=(title,items)=>{progress.append(el('h4','',title));const ul=el('ul','checklist');items.forEach(([done,label])=>{const li=el('li',done?'done':'todo');const cb=document.createElement('input');cb.type='checkbox';cb.checked=!!done;cb.addEventListener('change',()=>{li.className=cb.checked?'done':'todo'});li.append(cb,document.createTextNode(' '+label));ul.append(li)});progress.append(ul)};
+ checklist(t('阶段 0 · 离线清洗','0단계 · 오프라인 정리'), zh?[
+  [true,'Batch-1～4 清洗总表已产出（HELLOMISTERLEE / SI LIGHTING / CONNECTED / UNION / 004 / 005 / DDREAM 等）'],
+  [true,'004/005 分列、008 OPTIC 排除、999 BASKET 暂缓口径已执行'],
+  [true,'清洗副本整理至 clean data/orders，并排除锁文件与冗余 zip 策略落地']
+ ]:[
+  [true,'Batch-1~4 정리 총표 산출 완료'],
+  [true,'004/005 분리, 008 OPTIC 제외, 999 BASKET 보류 규칙 적용'],
+  [true,'clean data/orders 정리본 준비 및 잠금/중복 zip 정책 반영']
+ ]);
+ checklist(t('阶段 A · 结构化索引（元数据优先）','A단계 · 구조화 색인(메타데이터 우선)'), zh?[
+  [true,'订单级元数据从 Batch CSV 写入 PostgreSQL（HistoricalOrder，约 1429 单）'],
+  [true,'文件级索引写入 ArchiveFile（约 22950，含 primary_quote / cost 角色）'],
+  [true,'Stage A2：primary_quote .xlsx → HistoricalQuote（rules_v1/openpyxl；不含 cost/PDF/xls/LLM）'],
+  [true,'抽取结果人工审核：Console /console/archive 编辑/通过/驳回/重跑（仅管理员）']
+ ]:[
+  [true,'Batch CSV 주문 메타데이터를 PostgreSQL HistoricalOrder에 적재(~1429)'],
+  [true,'ArchiveFile 파일 색인 적재(~22950, primary_quote/cost 역할 포함)'],
+  [true,'A2: primary_quote .xlsx → HistoricalQuote (rules_v1/openpyxl; cost/PDF/xls/LLM 제외)'],
+  [true,'추출 검수: Console /console/archive 편집·승인·반려·재추출(관리자 전용)']
+ ]);
+ checklist(t('阶段 B · OSS + 管理端检索','B단계 · OSS + 관리자 검색'), zh?[
+  [true,'合格批次上传私有 OSS（桶 rysenworks-erp-media，前缀 archive/）'],
+  [true,'PostgreSQL 保留 oss_key / 路径 / 关联；导入命令 import_archive_index'],
+  [true,'管理后台 /console/archive 可检索与签名预览（仅管理员；非业务端入口）'],
+  [true,'开发环境已更新部署并完成数据导入']
+ ]:[
+  [true,'합격 배치 비공개 OSS 업로드(버킷 rysenworks-erp-media, 접두어 archive/)'],
+  [true,'PostgreSQL에 oss_key/경로/연결 보존, import_archive_index 제공'],
+  [true,'관리 콘솔 /console/archive 검색·서명 미리보기(관리자 전용)'],
+  [true,'개발환경 배포 갱신 및 데이터 적재 완료']
+ ]);
+ checklist(t('阶段 C · 加成 / 汇率 / 公式草稿','C단계 · 가산 / 환율 / 공식 초안'), zh?[
+  [true,'Admin Chatbot 壳：/admin-chatbot（概览、加成规则、汇率、草稿；仅管理员）'],
+  [true,'PricingRule 版本发布 + 手填 ExchangeRateSnapshot + QuoteDraft 公式校验/审批'],
+  [true,'公式：KRW = cost_cny × (1+markup) × fx；无规则/冲突/无汇率阻断；不含运费税模具包装与 AI']
+ ]:[
+  [true,'Admin Chatbot 셸: /admin-chatbot (개요·가산 규칙·환율·초안, 관리자 전용)'],
+  [true,'PricingRule 버전 게시 + 수동 환율 스냅샷 + QuoteDraft 공식 검증/승인'],
+  [true,'공식: KRW = cost_cny × (1+markup) × fx; 규칙 없음/충돌/환율 없음 차단; 운임·세금·금형·특수포장·AI 제외']
+ ]);
+ checklist(t('阶段 D · AI 综合建议草稿','D단계 · AI 종합 제안 초안'), zh?[
+  [true,'关键词召回 HistoricalQuote（approved 或 pending+medium/high）+ 跨客户脱敏'],
+  [true,'Gemini JSON 挑选建议价；不可用时降级中位/公式参考（ai_status=unavailable）'],
+  [true,'智能报价台草稿：公式价并列 AI 建议、风险标签；POST /api/pricing/quote-drafts/suggest/'],
+  [true,'不含报价向量库、不含 Kakao、不自动正式订单']
+ ]:[
+  [true,'HistoricalQuote 키워드 호출(approved 또는 pending+medium/high) + 교차고객 비식별'],
+  [true,'Gemini JSON 제안가; 불가 시 중위/공식 참고(ai_status=unavailable)'],
+  [true,'스마트 견적대: 공식가·AI 제안·리스크; POST /api/pricing/quote-drafts/suggest/'],
+  [true,'견적 벡터DB·Kakao·자동 정식주문 제외']
+ ]);
+ checklist(t('阶段 E · 后续（未开始）','E단계 · 후속(미착수)'), zh?[
+  [false,'阶段 E：Kakao 接入、客户权限、异步回访与端到端验收']
+ ]:[
+  [false,'E단계: Kakao 연동·권한·비동기 회신·통합 검수']
+ ]);
+ a.append(progress);
+
+const b=sec('17',t('验收标准、阻断条件与待确认事项','검수 기준·차단 조건·미확정 사항'),t('把已确认规则与尚未决定的商务政策明确分离，避免将假设写成程序常量。','확정 규칙과 미확정 상업 정책을 분리해 가정을 코드에 고정하지 않습니다.'));
+ b.append(el('h3','',t('17.1 必须阻断自动定价的条件','17.1 자동 가격 산출 차단 조건')));
+ bullets(b,zh?['BOM/采购成本缺失、未审核、明显过期或成本单位不明确。','产品规格、材质、工艺、包装、数量阶梯无法可靠匹配。','无已发布生效的加成规则、同优先级规则冲突或成本基数未确认。','适用汇率未在后台手填、快照缺失或已过期。','客户要求计入运费/税/模具/特殊包装（第一版不自动计价，转人工）。','客户身份未核验、越权访问或报价缺少授权审批。','检索库引用了未完成清洗的历史原件批次。']:['BOM/구매 원가 누락·미검수·만료·단위 불명','제품 사양·재질·공정·포장·수량 구간 매칭 불확실','게시된 유효 가산 규칙 없음·동일 우선순위 충돌·원가 기준 미확정','관리 화면 환율 미입력·스냅샷 누락·만료','운임·세금·금형·특수 포장 요청(1차 자동 견적 제외, 담당자 이관)','고객 본인 확인 실패·권한 초과·승인 누락','미정리 과거 원본 배치를 검색에 사용']);
+ b.append(el('h3','',t('17.2 验收测试（建议）','17.2 권장 검수 테스트')));
+ tbl(b,zh?[
+ ['场景','通过标准'],['同产品不同年份','全部历史版本保留；最新有效且同条件报价优先对比'],['同名不同规格','不得自动判定同产品；显示差异并转人工'],['BOM 成本 ¥100，PCB 加成 50%','人民币参考价 ¥150；不再叠加通用 35%～40%'],['加成规则未发布或未匹配','无生效规则或同类多规则冲突时阻断，不擅自取默认值'],['汇率未手填/快照失效','不输出确定 KRW 价格；记录失败原因'],['重复文件与混合目录','相同哈希可标记重复但保留业务版本，关联需可人工撤销'],['客户 A 请求客户 B 资料','权限拒绝并记录审计；不泄露成本或跨客户价格'],['Kakao 复杂询价','先返回受理提示，后台异步处理，审批后通过受支持渠道回复'],['正式订单创建','历史导入和 Bot 均不得自动创建正式订单']
+ ]:[['시나리오','합격 기준'],['동일 제품·다른 연도','모든 버전 보존, 동일 조건 최신 유효 견적을 우선 비교'],['이름 동일·사양 상이','자동 동일 제품 처리 금지, 차이 표시 후 사람에게 이관'],['BOM 원가 ¥100, PCB 50%','CNY 참고가 ¥150, 일반 35~40% 중복 적용 금지'],['가산 규칙 미게시·미매칭','유효 규칙 없거나 충돌 시 차단, 기본값 임의 적용 금지'],['환율 미입력·스냅샷 만료','확정 KRW 가격 미출력, 사유 기록'],['중복 파일·혼합 폴더','해시 중복 후보 표시, 업무 버전 보존, 연결 취소 가능'],['고객 A가 고객 B 자료 요청','권한 거부·감사 기록, 원가 및 타 고객 가격 비공개'],['Kakao 복잡 문의','접수 안내 후 비동기 처리, 승인 뒤 지원 채널로 회신'],['정식 주문 생성','과거 자료 수집 및 Bot은 정식 주문 자동 생성 금지']]);
+ b.append(el('h3','',t('17.3 已确认 vs 待确认','17.3 확정 vs 미확정')));
+ tbl(b,zh?[
+ ['状态','事项'],
+ ['已确认','内部采购 CNY、对韩报价 KRW；类别加成互斥；人工与失败成本含在普通 BOM 加成说明中；具体加成%由后台手填/发布，不以代码写死。'],
+ ['已确认','汇率第一版后台手填；后续可接 API；草稿绑定汇率快照。'],
+ ['已确认','运费/税费/模具费/特殊包装不进入第一版自动计价。'],
+ ['已确认','允许跨客户相似历史报价参考；对外脱敏；记审计。'],
+ ['已确认','200GB 先离线清洗整理，合格后再上传私有 OSS 并建索引；未清洗不进正式检索。'],
+ ['已确认','正式报价人工审核；正式订单人工创建；历史导入与 Bot 不自动建正式单。'],
+ ['待细化','采购成本有效期策略、报价草稿对客有效期、韩元取整细则（可后台配置）。'],
+ ['待技术验证','Kakao 人工转接、会话记录可见性、异步主动回复与接口限制。']
+ ]:[['상태','항목'],
+ ['확정','사내 구매 CNY·한국 고객 KRW, 분류별 가산 중복 금지, 구체 가산율은 관리 화면 입력·게시'],
+ ['확정','환율 1차 수동 입력, 이후 API 가능, 초안에 환율 스냅샷 고정'],
+ ['확정','운임·세금·금형·특수 포장은 1차 자동 견적 제외'],
+ ['확정','고객 간 유사 견적 참고 허용, 대외 비식별화, 감사 기록'],
+ ['확정','200GB 오프라인 정리 후 비공개 OSS 업로드·색인, 미정리 자료는 정식 검색 제외'],
+ ['확정','정식 견적·정식 주문은 직원 승인/생성, 과거 적재·Bot 자동 주문 금지'],
+ ['세부 예정','구매 원가 유효기간, 초안 유효기간, KRW 반올림(화면 설정 가능)'],
+ ['기술 검증','Kakao 상담 연결·대화 기록·비동기 재응답 및 API 제약']]);
+}
+function render(lang){const d=DATA[lang];document.documentElement.lang=lang==='zh'?'zh-CN':'ko';for(const k of ['title','subtitle','date','intro','summary','sources','disclaimer'])document.getElementById(k).textContent=d[k];document.getElementById('printBtn').textContent=d.print;document.getElementById('zhBtn').classList.toggle('active',lang==='zh');document.getElementById('koBtn').classList.toggle('active',lang==='ko');const root=document.getElementById('content');root.replaceChildren();appendBaseSections(lang,root);integrationAdd(lang,root);for(const group of d.flows){root.append(el('div','flow-title',group.title),diagram(group,lang))}root.append(quoteExample);document.getElementById('example-title').textContent=lang==='zh'?'13 报价计算示例（假设数据）':'13 견적 계산 예시 (가정 데이터)';document.getElementById('example-desc').textContent=lang==='zh'?'示例：PCB 产品已审核单位 BOM 成本 ¥100，适用加成 50%，假设已批准汇率 1 CNY = ₩205；仅展示计算方式，不代表实际报价。':'예시: PCB 제품의 검수된 단위 BOM 원가 ¥100, 가산율 50%, 가정 승인 환율 1 CNY = ₩205. 계산 방식 예시이며 실제 견적이 아닙니다.';document.getElementById('example-card').textContent=lang==='zh'?'规则校验参考价：¥100 × 1.50 × 205 = ₩30,750。AI 还需检索最新有效历史报价、比较规格与数量、分析成本和汇率变化，形成有依据的建议价；建议价不必机械等于公式值，正式报价须人工审批。':'규칙 검증 참고가: ¥100 × 1.50 × 205 = ₩30,750. AI는 최신 유효 과거 견적·사양·수량·원가·환율을 함께 분석해 근거 있는 제안가를 작성합니다. 제안가는 공식 결과와 반드시 같을 필요 없으며 정식 견적은 담당자 승인 후 발송합니다.';pricingAdd(lang,root);v64Add(lang,root);buildToc(lang)}
+render('zh');</script></body></html>

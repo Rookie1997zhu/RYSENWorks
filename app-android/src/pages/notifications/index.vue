@@ -2,14 +2,16 @@
   <AppPage>
     <view class="toolbar">
       <text class="toolbar-title">{{ t('notifications.title') }}</text>
-      <text
+      <AppButton
         v-if="items.length"
-        class="mark-all"
-        :class="{ disabled: markingAll }"
+        variant="text"
+        size="mini"
+        :loading="markingAll"
+        :disabled="markingAll"
         @click="onMarkAllRead"
       >
         {{ t('notifications.markAllRead') }}
-      </text>
+      </AppButton>
     </view>
 
     <view class="filters">
@@ -26,7 +28,7 @@
     </view>
 
     <view v-if="loading && !items.length" class="empty">{{ t('common.loading') }}</view>
-    <view v-else-if="!items.length" class="empty">{{ t('notifications.empty') }}</view>
+    <PageState v-else-if="!items.length" :title="t('notifications.empty')" />
 
     <view
       v-for="item in items"
@@ -39,7 +41,7 @@
         <view class="row-top-left">
           <view v-if="!item.is_read" class="dot" />
           <text class="event">{{ eventLabel(item.event_type) }}</text>
-          <text class="stage-tag">{{ stageLabel(item.stage) }}</text>
+          <StatusChip :label="stageLabel(item.stage)" tone="neutral" />
         </view>
         <text class="time">{{ formatTime(item.created_at) }}</text>
       </view>
@@ -63,7 +65,10 @@ import {
   notificationReadApi,
   notificationUnreadCountApi,
 } from '../../api/index.js'
+import AppButton from '../../components/app/AppButton.vue'
 import AppPage from '../../components/app/AppPage.vue'
+import PageState from '../../components/app/PageState.vue'
+import StatusChip from '../../components/app/StatusChip.vue'
 import { setNavTitle, syncTabBarLocale } from '../../i18n/index.js'
 import { isLoggedIn } from '../../stores/auth.js'
 import { syncNotifyTabBadge } from '../../utils/tabBar.js'
@@ -224,113 +229,104 @@ onReachBottom(() => {
 })
 </script>
 
-<style scoped>
+<style lang="scss" scoped>
+@import '../../styles/tokens.scss';
+
 .toolbar {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 16rpx;
+  margin-bottom: $rw-space-md;
 }
 .toolbar-title {
-  font-size: 32rpx;
+  font-size: $rw-font-section;
   font-weight: 700;
-  color: #1a3a4a;
-}
-.mark-all {
-  font-size: 26rpx;
-  color: #126b62;
-}
-.mark-all.disabled {
-  opacity: 0.5;
+  color: $rw-brand;
 }
 .filters {
   display: flex;
   flex-wrap: wrap;
-  gap: 12rpx;
-  margin-bottom: 16rpx;
+  gap: $rw-space-sm;
+  margin-bottom: $rw-space-md;
 }
 .chip {
   padding: 10rpx 18rpx;
-  border-radius: 999rpx;
-  background: #fff;
-  font-size: 24rpx;
-  color: #667;
+  border-radius: $rw-radius-control;
+  background: $rw-paper;
+  font-size: $rw-font-aux;
+  color: $rw-muted;
+  border: 1px solid $rw-line;
 }
 .chip.active {
-  background: #126b62;
-  color: #fff;
+  background: $rw-secondary-bg;
+  color: $rw-accent;
+  border-color: $rw-accent;
+  font-weight: 600;
 }
 .chip-badge {
   margin-left: 6rpx;
-  font-size: 20rpx;
+  font-size: $rw-font-chip;
 }
 .row {
-  background: #fff;
-  border-radius: 14rpx;
+  background: $rw-paper;
+  border-radius: $rw-radius-card;
   padding: 22rpx;
-  margin-bottom: 16rpx;
+  margin-bottom: $rw-space-md;
   border-left: 6rpx solid transparent;
 }
 .row.unread {
-  border-left-color: #c45c4a;
+  border-left-color: $rw-danger;
 }
 .row-top {
   display: flex;
   justify-content: space-between;
-  gap: 12rpx;
+  gap: $rw-space-sm;
 }
 .row-top-left {
   display: flex;
   align-items: center;
-  gap: 8rpx;
+  gap: $rw-space-xs;
   flex-wrap: wrap;
 }
 .dot {
   width: 12rpx;
   height: 12rpx;
   border-radius: 50%;
-  background: #c45c4a;
+  background: $rw-danger;
 }
 .event {
-  font-size: 26rpx;
+  font-size: $rw-font-aux;
   font-weight: 600;
-  color: #1a3a4a;
-}
-.stage-tag {
-  font-size: 20rpx;
-  color: #126b62;
-  background: #e6f4f2;
-  padding: 2rpx 10rpx;
-  border-radius: 6rpx;
+  color: $rw-brand;
 }
 .time {
-  font-size: 22rpx;
-  color: #889;
+  font-size: $rw-font-chip;
+  color: $rw-muted;
 }
 .order-no {
   display: block;
   margin-top: 10rpx;
-  font-size: 28rpx;
+  font-size: $rw-font-body;
   font-weight: 600;
-  color: #126b62;
+  color: $rw-accent;
 }
 .summary {
   display: block;
-  margin-top: 8rpx;
-  font-size: 26rpx;
-  color: #334;
+  margin-top: $rw-space-xs;
+  font-size: $rw-font-aux;
+  color: $rw-text;
 }
 .actor {
   display: block;
-  margin-top: 8rpx;
-  font-size: 22rpx;
-  color: #889;
+  margin-top: $rw-space-xs;
+  font-size: $rw-font-chip;
+  color: $rw-muted;
 }
 .empty,
 .footer {
   text-align: center;
   padding: 40rpx;
-  color: #889;
-  font-size: 26rpx;
+  color: $rw-muted;
+  font-size: $rw-font-aux;
 }
 </style>
