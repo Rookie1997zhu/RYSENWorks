@@ -521,6 +521,9 @@ class OrderViewSet(viewsets.ModelViewSet):
         )
 
     def _coverImageUrl(self, order) -> str:
+        thumb = (getattr(order, "cover_thumb", "") or "").strip()
+        if thumb:
+            return resignMediaSrc(thumb, self.request)
         src = extractFirstImageSrc(getattr(order, "image_html", "") or "")
         return resignMediaSrc(src, self.request)
 
@@ -820,6 +823,9 @@ class OrderViewSet(viewsets.ModelViewSet):
         serializer.is_valid(raise_exception=True)
         order.image_html = serializer.validated_data.get("image_html", "")
         order.save(update_fields=["image_html", "updated_at"])
+        from apps.orders.cover_thumb import syncOrderCoverThumb
+
+        syncOrderCoverThumb(order)
         return ok(
             OrderSerializer(order, context=self.get_serializer_context()).data,
             message="保存成功",

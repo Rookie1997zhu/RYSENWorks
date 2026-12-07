@@ -350,6 +350,9 @@ class OrderListSerializer(serializers.ModelSerializer):
         return False
 
     def get_cover_image_url(self, obj):
+        thumb = (getattr(obj, "cover_thumb", "") or "").strip()
+        if thumb:
+            return resignMediaSrc(thumb, self.context.get("request"))
         src = extractFirstImageSrc(getattr(obj, "image_html", "") or "")
         return resignMediaSrc(src, self.context.get("request"))
 

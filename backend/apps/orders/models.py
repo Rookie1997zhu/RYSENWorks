@@ -49,6 +49,7 @@ class Order(models.Model):
     start_date = models.DateField(null=True, blank=True)
     remark = models.TextField(blank=True, default="")
     image_html = models.TextField(blank=True, default="")
+    cover_thumb = models.CharField(max_length=512, blank=True, default="")
     current_stage = models.CharField(max_length=20, choices=Stage.choices, default=Stage.ORDER)
     order_type = models.CharField(
         max_length=20,

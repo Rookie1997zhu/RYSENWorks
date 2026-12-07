@@ -175,4 +175,7 @@ def duplicateOrder(*, source: Order, user, validated: dict) -> Order:
     )
     folder_map = _copyFolders(source=source, dest=order, user=user)
     _copyAttachments(source=source, dest=order, user=user, folder_map=folder_map)
+    from apps.orders.cover_thumb import syncOrderCoverThumb
+
+    syncOrderCoverThumb(order)
     return order

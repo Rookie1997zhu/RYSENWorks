@@ -142,11 +142,14 @@ def prefetchOssExistence(names: Iterable[str]) -> None:
 
 
 def prefetchCoverImageExistence(orders: Iterable) -> None:
-    """列表场景预热：提取每张封面图的对象名后并发探测。"""
+    """列表场景预热：优先缩略图对象名，否则首张封面原图。"""
     names = []
     for order in orders or []:
-        src = extractFirstImageSrc(getattr(order, "image_html", "") or "")
-        name = extractRichFilesObjectName(src)
+        thumb = (getattr(order, "cover_thumb", "") or "").strip()
+        name = extractRichFilesObjectName(thumb) if thumb else None
+        if not name:
+            src = extractFirstImageSrc(getattr(order, "image_html", "") or "")
+            name = extractRichFilesObjectName(src)
         if name:
             names.append(name)
     prefetchOssExistence(names)
