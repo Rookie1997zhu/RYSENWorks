@@ -1518,7 +1518,7 @@ onMounted(async () => {
 }
 .cover-card.selected {
   border-color: var(--erp-accent);
-  background: #f0fdfa;
+  background: var(--erp-accent-softer, #f3f5fd);
 }
 .cover-media {
   position: relative;
@@ -1615,13 +1615,13 @@ onMounted(async () => {
   border-top: 3px solid #334155 !important;
 }
 :deep(tr.border-tone-overdue > td) {
-  box-shadow: inset 0 0 0 2px #c62828;
+  background: #fff1f1;
 }
 :deep(tr.border-tone-due_soon > td) {
-  box-shadow: inset 0 0 0 2px #ef6c00;
+  background: #fff6ea;
 }
 :deep(tr.border-tone-early_ship > td) {
-  box-shadow: inset 0 0 0 2px #2e7d32;
+  background: #eef8ee;
 }
 :deep(.stage-tone-order .el-tag),
 .cover-card.stage-tone-order {

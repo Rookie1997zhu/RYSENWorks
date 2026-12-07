@@ -535,7 +535,7 @@ onMounted(async () => {
   color: #fff;
   font-size: 24px;
   font-weight: 600;
-  background: #0f766e;
+  background: var(--erp-accent, #3451d1);
   flex-shrink: 0;
 }
 .avatar-preview img {

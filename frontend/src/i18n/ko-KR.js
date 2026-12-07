@@ -34,6 +34,7 @@ export default {
     bot: 'Bot',
   },
   common: {
+    more: '더보기',
     cancel: '취소',
     confirm: '확인',
     create: '생성',
@@ -80,6 +81,8 @@ export default {
     hint: '데모 계정: admin / purchase / warehouse / production (비밀번호는 역할명+123)',
     success: '로그인 성공',
     failed: '로그인 실패',
+    heroTitle: '주문, 구매, 생산, 출하를 하나의 워크벤치에서.',
+    heroText: '수주부터 납품까지 모든 일정, 문서, 입고 현황을 한곳에서 확인합니다.',
   },
   order: {
     list: '주문 목록',

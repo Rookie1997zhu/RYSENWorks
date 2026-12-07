@@ -69,7 +69,7 @@
               <div class="metric-group-grid">
                 <div v-for="item in group.items" :key="item.key" class="metric-group-item">
                   <span class="metric-group-label">{{ item.label }}</span>
-                  <b class="metric-group-value">{{ item.value }}</b>
+                  <b class="metric-group-value">{{ item.value }}<small v-if="item.sub" class="metric-group-sub">{{ item.sub }}</small></b>
                 </div>
               </div>
             </div>
@@ -82,7 +82,7 @@
             :key="card.key"
             type="button"
             class="metric-card"
-            :class="[card.tone, { active: activeFilter === card.key }]"
+            :class="[card.tone, { active: activeFilter === card.key, 'is-zero': !Number(card.value) }]"
             @click="setFilter(card.key)"
           >
             <div class="metric-value">{{ card.value }}</div>
@@ -894,12 +894,14 @@ const workspaceMetricGroups = computed(() => {
         {
           key: 'purchase_complete',
           label: t('dashboard.metricPurchaseComplete'),
-          value: `${o.purchase_complete_count ?? 0} (${formatRate(o.purchase_complete_rate)})`,
+          value: o.purchase_complete_count ?? 0,
+          sub: formatRate(o.purchase_complete_rate),
         },
         {
           key: 'warehouse_complete',
           label: t('dashboard.metricWarehouseComplete'),
-          value: `${o.warehouse_complete_count ?? 0} (${formatRate(o.warehouse_complete_rate)})`,
+          value: o.warehouse_complete_count ?? 0,
+          sub: formatRate(o.warehouse_complete_rate),
         },
       ],
     },
@@ -1663,131 +1665,135 @@ onBeforeUnmount(() => {
 }
 .metric-groups {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
-  gap: 6px;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 14px;
 }
 .metric-group {
-  border: 1px solid var(--erp-border, #e5e7eb);
+  border: 1px solid var(--erp-border, #e4e7ee);
   border-radius: var(--erp-radius-lg, 12px);
-  padding: 6px 8px;
+  padding: 14px 16px;
   background: #fff;
+  box-shadow: var(--erp-shadow-panel);
   min-width: 0;
 }
 .metric-group-title {
-  margin: 0 0 6px;
+  margin: 0 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-size: 14px;
   font-weight: 700;
-  color: #334155;
+  color: var(--erp-ink, #141a2e);
+}
+.metric-group-title::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--group-dot, var(--erp-accent));
 }
 .metric-group-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 6px 10px;
+  gap: 12px 10px;
 }
 .metric-group-item {
   min-width: 0;
 }
 .metric-group-label {
   display: block;
-  font-size: 13px;
+  font-size: 12px;
   line-height: 1.3;
-  color: var(--erp-muted, #64748b);
+  color: var(--erp-muted, #5a6478);
 }
 .metric-group-value {
   display: block;
-  font-size: 18px;
+  font-size: 20px;
   font-weight: 700;
-  line-height: 1.2;
-  color: #0f172a;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  color: var(--erp-ink, #141a2e);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.metric-group-sub {
+  margin-left: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--erp-muted, #5a6478);
+}
 .metric-group.tone-overview {
-  background: #f8fafc;
+  --group-dot: var(--erp-accent);
 }
 .metric-group.tone-shipping {
-  background: #e7f0f8;
+  --group-dot: var(--erp-stage-shipping, #db2777);
 }
 .metric-group.tone-materials {
-  background: #fff0e7;
+  --group-dot: #ea580c;
 }
 .metric-group.tone-production {
-  background: #e7f5e5;
+  --group-dot: var(--erp-stage-production, #7c3aed);
 }
 .metric-group.tone-approvals {
-  background: #f9eafb;
+  --group-dot: #64748b;
 }
+/* 数字卡：一行显示，窄屏可横向滚动 */
 .metric-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(68px, 1fr);
+  overflow-x: auto;
   margin-bottom: 16px;
+  background: #fff;
+  border: 1px solid var(--erp-border, #e4e7ee);
+  border-radius: var(--erp-radius-lg, 12px);
+  box-shadow: var(--erp-shadow-panel);
 }
 .metric-card {
-  border: 1px solid var(--erp-border, #e5e7eb);
-  border-radius: var(--erp-radius-lg, 12px);
-  background: #fff;
-  padding: 12px 14px;
-  width: fit-content;
+  border: 0;
+  background: transparent;
+  padding: 14px 3px 12px;
   min-width: 0;
   text-align: center;
+  font: inherit;
   cursor: pointer;
-  transition: box-shadow 0.15s ease, transform 0.15s ease, outline-color 0.15s ease;
+  --metric-tone: var(--erp-accent);
+  box-shadow: inset 0 -2px 0 transparent;
+  transition: background 0.15s ease, box-shadow 0.15s ease;
+}
+.metric-card + .metric-card {
+  border-left: 1px solid #eceef3;
 }
 .metric-card:hover {
-  box-shadow: var(--erp-shadow-lg, 0 6px 18px rgba(15, 23, 42, 0.08));
-  transform: translateY(-1px);
+  background: var(--erp-accent-softer, #f3f5fd);
 }
 .metric-card.active {
-  outline: 2px solid var(--erp-accent, #0f766e);
-  outline-offset: 1px;
+  background: var(--erp-accent-soft, #e6eafa);
+  box-shadow: inset 0 -2px 0 var(--erp-accent);
 }
 .metric-value {
-  font-size: 28px;
+  font-size: 24px;
   font-weight: 700;
-  line-height: 1.1;
-  color: #0f172a;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  color: var(--metric-tone);
 }
 .metric-label {
-  margin-top: 6px;
-  font-size: 13px;
-  color: var(--erp-muted, #6b7280);
+  margin-top: 2px;
+  font-size: 11px;
+  white-space: nowrap;
+  color: var(--erp-muted, #5a6478);
 }
-.tone-must {
-  border-color: #fbcfe8;
-  background: linear-gradient(180deg, #fdf2f8 0%, #fff 70%);
-}
-.tone-must .metric-value {
-  color: #be185d;
-}
-.tone-approval {
-  border-color: #ddd6fe;
-  background: linear-gradient(180deg, #f5f3ff 0%, #fff 70%);
-}
-.tone-approval .metric-value {
-  color: #6d28d9;
-}
+.tone-must,
 .tone-danger {
-  border-color: var(--erp-level-overdue-border, #fecaca);
-  background: linear-gradient(180deg, var(--erp-level-overdue-bg, #fff5f5) 0%, #fff 70%);
-}
-.tone-danger .metric-value {
-  color: var(--erp-level-overdue, #dc2626);
+  --metric-tone: #c81e1e;
 }
 .tone-warn {
-  border-color: var(--erp-level-today-border, #fed7aa);
-  background: linear-gradient(180deg, var(--erp-level-today-bg, #fff7ed) 0%, #fff 70%);
+  --metric-tone: #c2410c;
 }
-.tone-warn .metric-value {
-  color: var(--erp-level-today, #ea580c);
-}
-.tone-info {
-  border-color: var(--erp-level-soon-border, #bfdbfe);
-  background: linear-gradient(180deg, var(--erp-level-soon-bg, #eff6ff) 0%, #fff 70%);
-}
-.tone-info .metric-value {
-  color: var(--erp-level-soon, #2563eb);
+.metric-card.is-zero {
+  --metric-tone: #848c9f;
 }
 .panel {
   margin-bottom: 16px;
@@ -1815,14 +1821,17 @@ onBeforeUnmount(() => {
 }
 .section-title-row {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
 .section-count {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--erp-muted, #6b7280);
+  padding: 1px 9px;
+  border-radius: 999px;
+  background: #eceef3;
+  font-size: 12px;
+  font-weight: 600;
+  color: #4a5468;
 }
 .stage-list {
   list-style: none;
@@ -1838,17 +1847,18 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   align-items: center;
   gap: 8px;
-  border: 1px solid var(--erp-border, #e5e7eb);
-  border-radius: 10px;
-  background: #f8fafc;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: #f6f7fa;
   padding: 10px 12px;
+  font: inherit;
   cursor: pointer;
   text-align: left;
 }
 .stage-item:hover,
 .stage-item.active {
-  border-color: var(--erp-accent, #0f766e);
-  background: #f0fdfa;
+  border-color: var(--erp-accent);
+  background: var(--erp-accent-softer, #f3f5fd);
 }
 .stage-name {
   font-size: 13px;
@@ -1922,7 +1932,7 @@ onBeforeUnmount(() => {
 }
 .type-tag {
   display: inline-flex;
-  padding: 1px 6px;
+  padding: 2px 9px;
   border-radius: 999px;
   font-size: 12px;
   font-weight: 600;
@@ -1936,16 +1946,24 @@ onBeforeUnmount(() => {
   color: #6d28d9;
 }
 .level-tag {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
   font-weight: 600;
+  white-space: nowrap;
 }
 .level-tag.overdue {
-  color: var(--erp-level-overdue, #dc2626);
+  background: #fdecec;
+  color: #a31515;
 }
 .level-tag.today {
-  color: var(--erp-level-today, #ea580c);
+  background: #fff0e0;
+  color: #9a3c06;
 }
 .level-tag.soon {
-  color: var(--erp-level-soon, #2563eb);
+  background: #e9f1ff;
+  color: #1d4fb8;
 }
 .empty-hint {
   margin-top: 8px;
@@ -2028,11 +2046,6 @@ onBeforeUnmount(() => {
   }
   .schedule-days {
     max-height: none;
-  }
-}
-@media (max-width: 1400px) {
-  .metric-groups {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 @media (max-width: 900px) {

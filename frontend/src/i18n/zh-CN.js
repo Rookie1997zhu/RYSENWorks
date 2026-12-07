@@ -34,6 +34,7 @@ export default {
     bot: 'Bot',
   },
   common: {
+    more: '更多',
     cancel: '取消',
     confirm: '确认',
     create: '创建',
@@ -80,6 +81,8 @@ export default {
     hint: '演示账号：admin / purchase / warehouse / production（密码均为角色名+123）',
     success: '登录成功',
     failed: '登录失败',
+    heroTitle: '订单、采购、生产、出货，在一个工作台里。',
+    heroText: '从接单到交付的每个节点、每份单据和每次来料，都在同一处跟进。',
   },
   order: {
     list: '订单列表',

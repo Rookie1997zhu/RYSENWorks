@@ -614,7 +614,7 @@ watch(
   color: #fff;
   font-size: 14px;
   font-weight: 600;
-  background: #0f766e;
+  background: var(--erp-accent, #3451d1);
 }
 .comment-avatar img {
   width: 100%;
@@ -639,7 +639,7 @@ watch(
   margin: 0 1px;
   border-radius: 4px;
   background: #ecfdf5;
-  color: #0f766e;
+  color: var(--erp-accent, #3451d1);
   font-weight: 600;
 }
 .comment-head {

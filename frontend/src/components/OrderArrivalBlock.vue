@@ -298,10 +298,9 @@ watch(locale, () => {
 <style scoped>
 .arrival-block {
   margin-bottom: 16px;
-  padding: 12px 14px;
-  border: 1px solid var(--erp-border);
+  padding: 14px 16px;
   border-radius: 10px;
-  background: #fafbfc;
+  background: #f6f7fa;
 }
 .arrival-header {
   display: flex;

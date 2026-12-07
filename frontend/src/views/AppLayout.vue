@@ -1,10 +1,13 @@
 <template>
   <div class="layout">
     <header class="topbar">
-      <div class="brand">
-        <span>{{ t('appName') }}</span>
-        <span v-if="auth.isCustomer" class="brand-sub">{{ t('nav.customerWorkspace') }}</span>
-      </div>
+      <router-link :to="auth.isCustomer ? '/orders' : '/dashboard'" class="brand">
+        <span class="brand-mark">{{ brandInitial }}</span>
+        <span class="brand-text">
+          <span>{{ t('appName') }}</span>
+          <span v-if="auth.isCustomer" class="brand-sub">{{ t('nav.customerWorkspace') }}</span>
+        </span>
+      </router-link>
 
       <nav class="nav desktop-nav">
         <router-link v-if="!auth.isCustomer" to="/dashboard">{{ t('nav.dashboard') }}</router-link>
@@ -21,27 +24,37 @@
           {{ t('nav.approvals') }}
           <span v-if="(auth.isAdmin || auth.isPurchase) && todoCount > 0" class="badge">{{ todoCount }}</span>
         </router-link>
+        <router-link v-if="auth.canAccessCustomers" to="/customers">
+          {{ auth.isCustomer ? t('nav.myEndCustomers') : t('nav.customers') }}
+        </router-link>
+      </nav>
+
+      <div class="nav user desktop-user">
+        <router-link v-if="auth.isAdmin" to="/console">{{ t('nav.console') }}</router-link>
         <router-link to="/notifications" class="notif-link">
           {{ t('nav.notifications') }}
           <span v-if="unread > 0" class="badge">{{ unread }}</span>
         </router-link>
-        <router-link to="/help">{{ t('nav.help') }}</router-link>
-        <router-link v-if="auth.canAccessCustomers" to="/customers">
-          {{ auth.isCustomer ? t('nav.myEndCustomers') : t('nav.customers') }}
-        </router-link>
-        <router-link v-if="auth.isAdmin" to="/console">{{ t('nav.console') }}</router-link>
-      </nav>
-
-      <div class="user desktop-user">
-        <el-select v-model="lang" size="small" style="width: 110px" @change="onLangChange">
-          <el-option label="中文" value="zh-CN" />
-          <el-option label="한국어" value="ko-KR" />
-        </el-select>
-        <router-link to="/profile" class="user-label profile-link">
-          {{ auth.user?.username }}
-          <span class="profile-role">{{ t(`roles.${auth.user?.role}`) }}</span>
-        </router-link>
-        <el-button text type="danger" @click="logout">{{ t('nav.logout') }}</el-button>
+        <el-dropdown trigger="click" @command="onUserCommand">
+          <button type="button" class="user-chip">
+            <span class="avatar">{{ userInitial }}</span>
+            <span class="user-label">{{ auth.user?.username }}</span>
+          </button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="profile">
+                {{ auth.user?.username }}
+                <span class="profile-role">{{ t(`roles.${auth.user?.role}`) }}</span>
+              </el-dropdown-item>
+              <el-dropdown-item command="help">{{ t('nav.help') }}</el-dropdown-item>
+              <el-dropdown-item divided command="lang:zh-CN" :disabled="lang === 'zh-CN'">中文</el-dropdown-item>
+              <el-dropdown-item command="lang:ko-KR" :disabled="lang === 'ko-KR'">한국어</el-dropdown-item>
+              <el-dropdown-item divided command="logout">
+                <span class="logout-text">{{ t('nav.logout') }}</span>
+              </el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
       </div>
 
       <el-button class="menu-btn" text @click="drawerOpen = true">{{ t('nav.menu') }}</el-button>
@@ -103,7 +116,7 @@
 </template>
 
 <script setup>
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
@@ -130,8 +143,21 @@ async function loadUnread() {
   }
 }
 
+const brandInitial = computed(() => String(t('appName') || 'R').charAt(0).toUpperCase())
+const userInitial = computed(() => String(auth.user?.username || '?').charAt(0).toUpperCase())
+
 function onLangChange(val) {
   setLocale(val)
+}
+
+function onUserCommand(command) {
+  if (command === 'profile') router.push('/profile')
+  else if (command === 'help') router.push('/help')
+  else if (command === 'logout') logout()
+  else if (String(command).startsWith('lang:')) {
+    lang.value = command.slice(5)
+    onLangChange(lang.value)
+  }
 }
 
 function logout() {
@@ -178,19 +204,35 @@ defineExpose({ loadUnread })
 .topbar {
   display: flex;
   align-items: center;
-  gap: 24px;
-  padding: 14px 24px;
-  background: rgba(255, 255, 255, 0.92);
-  border-bottom: 1px solid var(--erp-border);
-  backdrop-filter: blur(8px);
+  gap: 4px 20px;
+  flex-wrap: wrap;
+  min-height: 56px;
+  padding: 8px 24px;
+  background: var(--erp-topbar, #141a2e);
   position: sticky;
   top: 0;
   z-index: 20;
 }
 .brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   font-weight: 700;
-  color: var(--erp-accent);
+  font-size: 15px;
+  color: #fff;
   white-space: nowrap;
+}
+.brand-mark {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: var(--erp-accent);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+}
+.brand-text {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -199,21 +241,38 @@ defineExpose({ loadUnread })
 .brand-sub {
   font-size: 12px;
   font-weight: 600;
-  color: var(--erp-muted);
+  color: #b6bdd0;
 }
 .nav {
   display: flex;
-  gap: 16px;
-  flex: 1;
+  align-items: center;
+  gap: 2px;
   flex-wrap: wrap;
 }
-.nav a,
+.desktop-nav {
+  flex: 1;
+}
+.nav a {
+  padding: 7px 12px;
+  border-radius: 8px;
+  color: #b6bdd0;
+  font-size: 14px;
+  white-space: nowrap;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+.nav a:hover {
+  color: #fff;
+}
+.nav a.router-link-active {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font-weight: 600;
+}
 .drawer-nav a {
-  padding: 6px 10px;
+  padding: 8px 10px;
   border-radius: 8px;
   color: var(--erp-muted);
 }
-.nav a.router-link-active,
 .drawer-nav a.router-link-active {
   background: var(--erp-accent-soft);
   color: var(--erp-accent);
@@ -224,67 +283,83 @@ defineExpose({ loadUnread })
 }
 .badge {
   margin-left: 4px;
-  background: #dc2626;
+  background: #d1343a;
   color: #fff;
   border-radius: 999px;
-  padding: 0 6px;
+  padding: 1px 7px;
   font-size: 12px;
+  font-weight: 600;
 }
 .user {
-  display: flex;
+  gap: 4px;
+}
+.user-chip {
+  display: inline-flex;
   align-items: center;
   gap: 8px;
+  margin-left: 6px;
+  padding: 3px 12px 3px 3px;
+  border-radius: 999px;
+  border: 1px solid #3a425c;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.user-chip:hover {
+  border-color: #6b7493;
+}
+.avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #fff;
+  color: var(--erp-topbar, #141a2e);
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 700;
+}
+.user-label {
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.profile-role {
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--erp-accent-soft);
+  color: var(--erp-accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+.logout-text {
+  color: #c81e1e;
 }
 .profile-link {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  max-width: 220px;
-  padding: 6px 12px;
+  padding: 8px 12px;
   border-radius: 10px;
-  border: 1px solid var(--erp-accent);
-  background: var(--erp-accent-soft);
-  color: var(--erp-accent);
+  border: 1px solid var(--erp-border);
+  color: var(--erp-ink);
   font-size: 13px;
-  font-weight: 600;
-  line-height: 1.2;
-  text-decoration: none;
-  cursor: pointer;
-  transition: background 0.15s ease, box-shadow 0.15s ease, color 0.15s ease;
-}
-.profile-link:hover {
-  background: #99f6e4;
-  box-shadow: 0 1px 4px rgba(15, 118, 110, 0.18);
-  color: #0f5f59;
-  text-decoration: none;
-}
-.profile-link.router-link-active {
-  background: var(--erp-accent);
-  color: #fff;
-  border-color: var(--erp-accent);
-}
-.profile-link.router-link-active .profile-role {
-  background: rgba(255, 255, 255, 0.22);
-  color: #fff;
-}
-.profile-role {
-  flex-shrink: 0;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: rgba(15, 118, 110, 0.12);
-  font-size: 12px;
   font-weight: 600;
 }
 .drawer-profile {
   display: flex;
   width: 100%;
-  max-width: none;
   box-sizing: border-box;
   justify-content: space-between;
 }
 .menu-btn {
   display: none;
   margin-left: auto;
+  color: #fff;
 }
 .drawer-nav {
   display: flex;
@@ -299,17 +374,8 @@ defineExpose({ loadUnread })
 
 @media (max-width: 1024px) {
   .topbar {
-    gap: 12px;
-    padding: 12px 16px;
-  }
-  .nav {
-    gap: 8px;
-  }
-  .user-label {
-    max-width: 140px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    gap: 4px 12px;
+    padding: 8px 16px;
   }
 }
 
@@ -322,7 +388,7 @@ defineExpose({ loadUnread })
     display: inline-flex;
   }
   .topbar {
-    padding: 10px 12px;
+    padding: 8px 12px;
   }
 }
 </style>

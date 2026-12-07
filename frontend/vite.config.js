@@ -2,6 +2,9 @@ import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { fileURLToPath, URL } from 'node:url'
 
+// 本地预览可用 VITE_API_PROXY 指向已运行的后端入口（例如 Docker 的 http://localhost）
+const apiTarget = process.env.VITE_API_PROXY || 'http://localhost:8000'
+
 export default defineConfig({
   plugins: [vue()],
   resolve: {
@@ -32,16 +35,16 @@ export default defineConfig({
     host: '0.0.0.0',
     port: 3000,
     proxy: {
-      '/api': 'http://localhost:8000',
-      '/media': 'http://localhost:8000',
+      '/api': apiTarget,
+      '/media': apiTarget,
     },
   },
   preview: {
     host: '0.0.0.0',
     port: 3000,
     proxy: {
-      '/api': 'http://localhost:8000',
-      '/media': 'http://localhost:8000',
+      '/api': apiTarget,
+      '/media': apiTarget,
     },
   },
 })

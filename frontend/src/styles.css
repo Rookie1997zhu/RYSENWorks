@@ -1,14 +1,26 @@
 :root {
-  --erp-bg: #f3f5f7;
+  --erp-bg: #f4f5f8;
   --erp-panel: #ffffff;
-  --erp-ink: #1f2933;
-  --erp-muted: #6b7280;
-  --erp-accent: #0f766e;
-  --erp-accent-soft: #ccfbf1;
-  --erp-border: #e5e7eb;
+  --erp-ink: #141a2e;
+  --erp-muted: #5a6478;
+  --erp-accent: #3451d1;
+  --erp-accent-soft: #e6eafa;
+  --erp-accent-softer: #f3f5fd;
+  --erp-border: #e4e7ee;
+  --erp-topbar: #141a2e;
+
+  /* Element Plus 主色与品牌色统一 */
+  --el-color-primary: #3451d1;
+  --el-color-primary-light-3: #7185df;
+  --el-color-primary-light-5: #9aa8e8;
+  --el-color-primary-light-7: #c2cbf1;
+  --el-color-primary-light-8: #d6dcf6;
+  --el-color-primary-light-9: #ebeefa;
+  --el-color-primary-dark-2: #2a41a7;
+  --el-border-radius-base: 8px;
 
   /* 订单阶段色（与排程页既有视觉一致） */
-  --erp-stage-order: #0f766e;
+  --erp-stage-order: #3451d1;
   --erp-stage-purchase: #2563eb;
   --erp-stage-warehouse: #d97706;
   --erp-stage-production: #7c3aed;
@@ -31,6 +43,7 @@
   --erp-radius-md: 8px;
   --erp-radius-lg: 12px;
   --erp-radius-pill: 999px;
+  --erp-shadow-panel: 0 1px 2px rgba(20, 26, 46, 0.05), 0 8px 20px rgba(20, 26, 46, 0.04);
   --erp-shadow-sm: 0 1px 4px rgba(15, 23, 42, 0.08);
   --erp-shadow-md: 0 4px 14px rgba(15, 23, 42, 0.06);
   --erp-shadow-lg: 0 6px 18px rgba(15, 23, 42, 0.08);
@@ -44,7 +57,7 @@ body {
   margin: 0;
   font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   color: var(--erp-ink);
-  background: linear-gradient(180deg, #e8eef2 0%, var(--erp-bg) 40%, #eef2f5 100%);
+  background: var(--erp-bg);
   min-height: 100vh;
 }
 
@@ -62,6 +75,31 @@ a {
   border: 1px solid var(--erp-border);
   border-radius: 12px;
   padding: 20px;
+  box-shadow: var(--erp-shadow-panel);
+}
+
+/* 表格：浅灰表头、深色正文、淡主色悬停 */
+.el-table {
+  --el-table-header-bg-color: #f6f7fa;
+  --el-table-header-text-color: #4a5468;
+  --el-table-text-color: #2a3142;
+  --el-table-row-hover-bg-color: var(--erp-accent-softer);
+  --el-table-current-row-bg-color: var(--erp-accent-soft);
+  --el-table-border-color: #eceef3;
+}
+.el-table th.el-table__cell {
+  font-size: 12px;
+  font-weight: 600;
+}
+.el-table .el-table__cell {
+  padding: 10px 0;
+}
+
+/* 危险按钮默认低调，悬停才变实心红 */
+.el-button--danger:not(.is-link):not(.is-text):not(.is-plain):not(.is-disabled) {
+  --el-button-bg-color: #fff;
+  --el-button-text-color: #c81e1e;
+  --el-button-border-color: #f1c9c9;
 }
 
 .page-title {

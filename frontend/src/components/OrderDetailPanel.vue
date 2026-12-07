@@ -5,6 +5,7 @@
         <div>
           <div class="title-row">
             <h2 class="page-title" style="margin-bottom: 4px">{{ order.order_no }}</h2>
+            <span v-if="overdueLabel" class="overdue-pill">{{ overdueLabel }}</span>
           </div>
           <div class="meta-lines muted">
             <p class="meta-line">
@@ -22,30 +23,28 @@
         </div>
         <div class="meta-actions">
           <div class="meta-action-buttons">
-            <el-button
-              v-if="order && !loading && auth.canManageOrders"
-              @click="emit('request-duplicate', order)"
+            <el-dropdown
+              v-if="order && !loading"
+              trigger="click"
+              :disabled="deleting || rollingBack"
+              @command="onMoreCommand"
             >
-              {{ t('order.duplicate') }}
-            </el-button>
-            <el-button
-              v-if="order && !loading && auth.canDeleteOrders"
-              type="danger"
-              :loading="deleting"
-              @click="deleteOrder"
-            >
-              {{ t('order.delete') }}
-            </el-button>
-            <el-button v-if="order && !loading" @click="printDetail">
-              {{ t('order.print') }}
-            </el-button>
-            <el-button
-              v-if="isSampleOrder ? canManageSampleLifecycle && order.current_stage === 'done' : auth.canRollback(order.current_stage)"
-              :loading="rollingBack"
-              @click="rollback"
-            >
-              {{ isSampleOrder ? t('order.sampleRollback') : t('order.rollback') }}
-            </el-button>
+              <el-button :loading="deleting || rollingBack">{{ t('common.more') }}</el-button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item v-if="auth.canManageOrders" command="duplicate">
+                    {{ t('order.duplicate') }}
+                  </el-dropdown-item>
+                  <el-dropdown-item command="print">{{ t('order.print') }}</el-dropdown-item>
+                  <el-dropdown-item v-if="canRollbackOrder" command="rollback">
+                    {{ isSampleOrder ? t('order.sampleRollback') : t('order.rollback') }}
+                  </el-dropdown-item>
+                  <el-dropdown-item v-if="auth.canDeleteOrders" divided command="delete">
+                    <span class="danger-text">{{ t('order.delete') }}</span>
+                  </el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
             <el-button v-if="showClose" @click="emit('close')">
               {{ t('order.closeDetail') }}
             </el-button>
@@ -218,7 +217,7 @@
         </div>
         <div v-if="!imageEditing">
           <div v-if="order.image_html" class="rich-readonly" v-html="order.image_html" />
-          <p v-else class="muted">{{ t('order.noImages') }}</p>
+          <p v-else class="image-empty">{{ t('order.noImages') }}</p>
         </div>
         <RichTextEditor
           v-else
@@ -334,19 +333,16 @@
 
       <template v-if="!isSampleOrder">
         <div class="stage-bar">
-          <button
-            v-for="s in stageKeys"
-            :key="s"
-            class="stage-chip"
-            :class="chipClass(s)"
-            @click="activeStage = s"
-            type="button"
-          >
-            <span class="mark">{{ stageMark(s) }}</span>
-            {{ t(`order.stages.${s}`) }}
-          </button>
-          <span class="stage-chip" :class="{ done: order.current_stage === 'done' }">
-            <span class="mark">{{ order.current_stage === 'done' ? '✓' : '○' }}</span>
+          <template v-for="(s, idx) in stageKeys" :key="s">
+            <span v-if="idx > 0" class="stage-line" :class="{ reached: chipClass(s).done || chipClass(s).current }" />
+            <button class="stage-chip" :class="chipClass(s)" type="button" @click="activeStage = s">
+              <span class="mark">{{ chipClass(s).done ? '✓' : '' }}</span>
+              {{ t(`order.stages.${s}`) }}
+            </button>
+          </template>
+          <span class="stage-line" :class="{ reached: order.current_stage === 'done' }" />
+          <span class="stage-chip is-static" :class="{ done: order.current_stage === 'done' }">
+            <span class="mark">{{ order.current_stage === 'done' ? '✓' : '' }}</span>
             {{ t('order.stages.done') }}
           </span>
           <el-tag
@@ -398,6 +394,7 @@ import {
 } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 import { formatDateTime } from '@/utils/formatDateTime'
+import { formatAttentionOffset } from '@/utils/attention'
 import EmptyState from '@/components/EmptyState.vue'
 import OrderArrivalBlock from '@/components/OrderArrivalBlock.vue'
 import StageFileTree from '@/components/StageFileTree.vue'
@@ -418,6 +415,29 @@ const { t, locale } = useI18n()
 const auth = useAuthStore()
 const order = ref(null)
 const isSampleOrder = computed(() => order.value?.order_type === 'sample')
+const canRollbackOrder = computed(() => {
+  if (!order.value) return false
+  return isSampleOrder.value
+    ? canManageSampleLifecycle.value && order.value.current_stage === 'done'
+    : auth.canRollback(order.value.current_stage)
+})
+const overdueLabel = computed(() => {
+  const o = order.value
+  if (!o || isSampleOrder.value || o.current_stage === 'done' || !o.delivery_date) return ''
+  const due = new Date(`${o.delivery_date}T00:00:00`)
+  if (Number.isNaN(due.getTime())) return ''
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const offset = Math.round((due - today) / 86400000)
+  return offset < 0 ? formatAttentionOffset(t, offset) : ''
+})
+
+function onMoreCommand(command) {
+  if (command === 'duplicate') emit('request-duplicate', order.value)
+  else if (command === 'print') printDetail()
+  else if (command === 'rollback') rollback()
+  else if (command === 'delete') deleteOrder()
+}
 const canManageSampleLifecycle = computed(() => auth.isAdmin || auth.isPurchase)
 // 共享给子面板（如出货单），避免它们重复请求同一份订单详情
 provide('orderDetail', order)
@@ -908,7 +928,24 @@ defineExpose({ reload: load })
 }
 .title-row {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.title-row .page-title {
+  font-size: 24px;
+}
+.overdue-pill {
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: #fdecec;
+  color: #a31515;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.danger-text {
+  color: #c81e1e;
 }
 .meta {
   display: flex;
@@ -948,10 +985,9 @@ defineExpose({ reload: load })
 }
 .milestones-block {
   margin-bottom: 16px;
-  padding: 12px 14px;
-  border: 1px solid var(--erp-border);
+  padding: 14px 16px;
   border-radius: 10px;
-  background: #fafbfc;
+  background: #f6f7fa;
 }
 .milestones-header {
   display: flex;
@@ -1049,8 +1085,9 @@ defineExpose({ reload: load })
   border: 1px solid var(--erp-border);
 }
 .milestone-row.overdue {
-  border-color: #fca5a5;
-  background: #fef2f2;
+  border-color: #f6d5d5;
+  background: #fff7f7;
+  box-shadow: inset 3px 0 0 #dc2626;
 }
 .milestone-row.done {
   opacity: 0.85;
@@ -1080,7 +1117,10 @@ defineExpose({ reload: load })
   color: #047857;
 }
 .overdue-tag {
-  color: #b91c1c;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #fdecec;
+  color: #a31515;
   font-weight: 600;
 }
 .milestone-actions {
@@ -1091,8 +1131,31 @@ defineExpose({ reload: load })
 .stage-bar {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  align-items: center;
+  gap: 6px 4px;
   margin-bottom: 20px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f6f7fa;
+}
+.stage-line {
+  flex: 1 1 16px;
+  max-width: 56px;
+  height: 2px;
+  border-radius: 1px;
+  background: #d9dde6;
+}
+.stage-line.reached {
+  background: var(--erp-accent);
+}
+.image-empty {
+  margin: 0;
+  padding: 22px 12px;
+  border: 1px dashed #c9cfda;
+  border-radius: 10px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--erp-muted);
 }
 .image-section {
   margin-bottom: 20px;
@@ -1129,51 +1192,65 @@ defineExpose({ reload: load })
   align-self: center;
 }
 .stage-chip {
-  border: 1px solid var(--erp-border);
-  background: #fff;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: transparent;
   border-radius: 999px;
-  padding: 8px 14px;
+  padding: 5px 12px 5px 6px;
+  font: inherit;
+  font-size: 13px;
   cursor: pointer;
   color: var(--erp-muted);
   font-weight: 500;
   line-height: 1.2;
-  transition:
-    background-color 0.18s ease,
-    border-color 0.18s ease,
-    color 0.18s ease,
-    box-shadow 0.18s ease,
-    transform 0.18s ease;
+  white-space: nowrap;
+  transition: background-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
 }
-.stage-chip:hover:not(.active) {
-  border-color: color-mix(in srgb, var(--erp-accent) 45%, var(--erp-border));
-  color: var(--erp-accent);
+.stage-chip.is-static {
+  cursor: default;
 }
-/* 业务当前阶段（未选中查看时）：浅绿底 + 描边，与未来阶段区分 */
-.stage-chip.current:not(.active) {
-  background: var(--erp-accent-soft);
-  border-color: color-mix(in srgb, var(--erp-accent) 55%, var(--erp-border));
-  color: var(--erp-accent);
-  font-weight: 600;
-}
-.stage-chip.done:not(.active) {
-  color: #047857;
-  border-color: color-mix(in srgb, #047857 28%, var(--erp-border));
-  background: #f0fdf4;
-}
-/* 正在查看的阶段：实心强调，切换时一眼能看出 */
-.stage-chip.active {
-  border-color: var(--erp-accent);
-  background: var(--erp-accent);
-  color: #fff;
-  font-weight: 700;
-  box-shadow: 0 0 0 3px var(--erp-accent-soft);
-  transform: translateY(-1px);
-}
-.stage-chip.active .mark {
-  color: #fff;
+.stage-chip:hover:not(.active):not(.is-static) {
+  background: #eceef3;
 }
 .mark {
-  margin-right: 4px;
+  width: 20px;
+  height: 20px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 2px solid #c9cfda;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  color: #fff;
+}
+/* 已完成阶段：实心主色圆 + 对勾 */
+.stage-chip.done {
+  color: var(--erp-ink);
+  font-weight: 600;
+}
+.stage-chip.done .mark {
+  border-color: var(--erp-accent);
+  background: var(--erp-accent);
+}
+/* 业务当前阶段：主色圆环 + 圆点 */
+.stage-chip.current {
+  color: var(--erp-accent);
+  font-weight: 700;
+}
+.stage-chip.current .mark {
+  border-color: var(--erp-accent);
+  background: radial-gradient(circle, var(--erp-accent) 0 4px, transparent 5px);
+}
+/* 正在查看的阶段：白底胶囊，切换时一眼能看出 */
+.stage-chip.active {
+  background: #fff;
+  color: var(--erp-accent);
+  font-weight: 700;
+  box-shadow: 0 0 0 1px var(--erp-accent), 0 2px 6px rgba(52, 81, 209, 0.16);
 }
 
 @media (max-width: 768px) {
@@ -1197,9 +1274,8 @@ defineExpose({ reload: load })
   .meta-creator {
     text-align: left;
   }
-  .stage-chip {
-    padding: 6px 10px;
-    font-size: 13px;
+  .stage-line {
+    max-width: 20px;
   }
 }
 </style>

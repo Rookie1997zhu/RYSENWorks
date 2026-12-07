@@ -137,7 +137,7 @@ onMounted(() => load({ page: 1 }))
   cursor: pointer;
 }
 .notif-item.unread {
-  background: #f0fdfa;
+  background: var(--erp-accent-softer, #f3f5fd);
   margin: 0 -12px;
   padding-left: 12px;
   padding-right: 12px;
