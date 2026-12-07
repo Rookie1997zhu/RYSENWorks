@@ -1,20 +1,31 @@
 <template>
   <div class="page">
     <h2 class="page-title">{{ t('hs.title') }}</h2>
-    <p class="muted disclaimer">{{ t('hs.disclaimer') }}</p>
-    <p class="muted meta">{{ t('hs.portalSource') }}</p>
-    <p class="muted meta">{{ t('hs.portalUpdated') }}</p>
-    <p class="muted meta">{{ t('hs.tariffScope') }}</p>
-    <p class="muted meta">{{ metaText }}</p>
-    <div class="search-row">
-      <el-input v-model="query" :placeholder="t('hs.query')" clearable @keyup.enter="runSearch(1)" />
-      <el-button type="primary" :loading="searching" @click="runSearch(1)">{{ t('common.search') }}</el-button>
-      <el-switch v-if="aiAvailable" v-model="aiEnabled" :active-text="t('hs.aiSearch')" />
-      <el-button v-if="recommendEnabled" @click="recommendOpen = true">{{ t('hs.recommend') }}</el-button>
-    </div>
-    <p class="muted hint">{{ aiAvailable && aiEnabled ? t('hs.aiHint') : t('hs.emptyHint') }}</p>
-    <p v-if="aiNotice" class="muted hint">{{ aiNotice }}</p>
-    <p v-if="keywordText" class="muted hint">{{ t('hs.keywords', { words: keywordText }) }}</p>
+    <section class="panel search-panel">
+      <div class="search-row">
+        <el-input
+          v-model="query"
+          class="search-input"
+          size="large"
+          :placeholder="t('hs.query')"
+          clearable
+          @keyup.enter="runSearch(1)"
+        />
+        <el-button type="primary" size="large" :loading="searching" @click="runSearch(1)">{{ t('common.search') }}</el-button>
+        <el-button v-if="recommendEnabled" size="large" @click="recommendOpen = true">{{ t('hs.recommend') }}</el-button>
+        <el-switch v-if="aiAvailable" v-model="aiEnabled" :active-text="t('hs.aiSearch')" />
+      </div>
+      <p class="muted hint">{{ aiAvailable && aiEnabled ? t('hs.aiHint') : t('hs.emptyHint') }}</p>
+      <p v-if="aiNotice" class="hint notice">{{ aiNotice }}</p>
+      <p v-if="keywordText" class="muted hint">{{ t('hs.keywords', { words: keywordText }) }}</p>
+      <ul class="notes">
+        <li>{{ t('hs.disclaimer') }}</li>
+        <li>{{ t('hs.portalSource') }}</li>
+        <li>{{ t('hs.portalUpdated') }}</li>
+        <li>{{ t('hs.tariffScope') }}</li>
+        <li>{{ metaText }}</li>
+      </ul>
+    </section>
 
     <section class="panel">
       <el-tabs v-model="tab">
@@ -302,33 +313,51 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-.disclaimer,
-.meta,
-.hint {
-  margin: -8px 0 12px;
-}
-.meta,
-.hint {
-  margin-top: 0;
-}
 .panel {
   margin-bottom: 16px;
 }
 .search-row {
   display: flex;
-  gap: 8px;
+  gap: 10px;
   align-items: center;
   flex-wrap: wrap;
-  max-width: 860px;
-  margin-bottom: 8px;
+}
+.search-input {
+  flex: 1 1 320px;
+  max-width: 640px;
+}
+.hint {
+  margin: 10px 0 0;
+  font-size: 13px;
+}
+.hint.notice {
+  color: #c2410c;
+}
+.notes {
+  margin: 16px 0 0;
+  padding: 12px 16px 12px 32px;
+  border-radius: 8px;
+  background: #f6f7fa;
+  color: var(--erp-muted);
+  font-size: 12px;
+  line-height: 1.8;
 }
 .source-tag {
   display: inline-block;
   margin-right: 4px;
-  padding: 0 6px;
-  border-radius: 10px;
-  background: #e8f3f6;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--erp-accent-soft);
+  color: var(--erp-accent);
   font-size: 12px;
+  font-weight: 600;
+}
+.panel :deep(.el-table__row) {
+  cursor: pointer;
+}
+.panel :deep(.el-table td.el-table__cell:first-child) {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 .pager,
 .tariff-tools,

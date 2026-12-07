@@ -40,9 +40,9 @@
       />
     </div>
 
-    <div class="panel">
+    <div class="panel list-panel">
       <el-table :data="rows" v-loading="loading" @row-click="openRow">
-        <el-table-column prop="doc_no" :label="t('approval.docNo')" min-width="160" />
+        <el-table-column prop="doc_no" :label="t('approval.docNo')" min-width="160" class-name="cell-docno" />
         <el-table-column :label="t('approval.formType')" min-width="140">
           <template #default="{ row }">{{ t(`approval.types.${row.form_type}`) }}</template>
         </el-table-column>
@@ -54,7 +54,7 @@
         </el-table-column>
         <el-table-column :label="t('approval.status')" width="110">
           <template #default="{ row }">
-            <el-tag :type="statusType(row.status)">{{ t(`approval.statuses.${row.status}`) }}</el-tag>
+            <el-tag :type="statusType(row.status)" round effect="light">{{ t(`approval.statuses.${row.status}`) }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column prop="amount" :label="t('approval.total')" width="110" />
@@ -208,7 +208,14 @@ onMounted(() => {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin: 12px 0;
+  margin: 4px 0 12px;
+}
+.list-panel :deep(.el-table__row) {
+  cursor: pointer;
+}
+.list-panel :deep(.cell-docno) {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 .pager {
   display: flex;

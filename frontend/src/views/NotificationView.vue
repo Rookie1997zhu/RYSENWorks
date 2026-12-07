@@ -4,7 +4,7 @@
       <h2 class="page-title">{{ t('notification.title') }}</h2>
       <el-button @click="markAll">{{ t('notification.markAllRead') }}</el-button>
     </div>
-    <div class="panel" v-loading="loading">
+    <div class="panel notif-panel" v-loading="loading">
       <EmptyState v-if="!loading && items.length === 0" :text="t('notification.empty')" />
       <div
         v-for="n in items"
@@ -13,14 +13,16 @@
         :class="{ unread: !n.is_read }"
         @click="open(n)"
       >
-        <div class="line">
-          <strong>{{ n.order_no }}</strong>
-          <span>· {{ stageLabel(n.stage) }}</span>
-          <span>· {{ n.actor_name }}</span>
-          <span>· {{ eventLabel(n.event_type) }}</span>
+        <i class="notif-dot" aria-hidden="true" />
+        <div class="notif-body">
+          <div class="line">
+            <strong class="order-no">{{ n.order_no }}</strong>
+            <span class="event-tag">{{ eventLabel(n.event_type) }}</span>
+            <span class="meta">{{ stageLabel(n.stage) }} · {{ n.actor_name }}</span>
+            <span class="time">{{ formatTime(n.created_at) }}</span>
+          </div>
+          <div class="summary">{{ n.summary }}</div>
         </div>
-        <div class="summary">{{ n.summary }}</div>
-        <div class="muted time">{{ formatTime(n.created_at) }}</div>
       </div>
       <div v-if="pagination.count > 0" class="pager">
         <el-pagination
@@ -131,32 +133,88 @@ onMounted(() => load({ page: 1 }))
   gap: 12px;
   flex-wrap: wrap;
 }
-.notif-item {
-  padding: 12px 0;
-  border-bottom: 1px solid var(--erp-border);
-  cursor: pointer;
+.header-row {
+  margin-bottom: 16px;
 }
-.notif-item.unread {
-  background: var(--erp-accent-softer, #f3f5fd);
-  margin: 0 -12px;
-  padding-left: 12px;
-  padding-right: 12px;
-  border-radius: 8px;
+.header-row .page-title {
+  margin: 0;
+}
+.notif-panel {
+  padding: 0;
+  overflow: hidden;
+}
+.notif-item {
+  display: flex;
+  gap: 12px;
+  padding: 14px 20px;
+  border-bottom: 1px solid #eceef3;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+.notif-item:hover {
+  background: var(--erp-accent-softer);
+}
+.notif-dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  margin-top: 7px;
+  border-radius: 50%;
+  background: transparent;
+}
+.notif-item.unread .notif-dot {
+  background: var(--erp-accent);
+}
+.notif-body {
+  flex: 1;
+  min-width: 0;
 }
 .line {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  align-items: center;
+  gap: 4px 10px;
+}
+.order-no {
+  font-weight: 600;
+  color: #4a5468;
+}
+.notif-item.unread .order-no {
+  font-weight: 700;
+  color: var(--erp-ink);
+}
+.event-tag {
+  padding: 1px 9px;
+  border-radius: 999px;
+  background: #eceef3;
+  color: #4a5468;
+  font-size: 12px;
+  font-weight: 600;
+}
+.notif-item.unread .event-tag {
+  background: var(--erp-accent-soft);
+  color: var(--erp-accent);
+}
+.meta {
+  font-size: 12px;
+  color: var(--erp-muted);
+}
+.time {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--erp-muted);
+  font-variant-numeric: tabular-nums;
 }
 .summary {
   margin-top: 4px;
+  color: var(--erp-muted);
+  overflow-wrap: anywhere;
 }
-.time {
-  margin-top: 4px;
-  font-size: 12px;
+.notif-item.unread .summary {
+  color: var(--erp-ink);
 }
 .pager {
-  margin-top: 12px;
+  padding: 12px 16px;
   display: flex;
   justify-content: flex-end;
 }

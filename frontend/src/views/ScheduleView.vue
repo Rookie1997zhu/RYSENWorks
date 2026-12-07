@@ -986,6 +986,13 @@ watch(locale, () => {
   pointer-events: auto;
 }
 
+@media (max-width: 768px) {
+  /* 窄屏格子放不下节日名，只保留下面的节日条 */
+  :deep(.holiday-cell-label) {
+    display: none;
+  }
+}
+
 :deep(.holiday-cell-label.is-off) {
   background: #fdf0c8;
   color: #7a5200;
