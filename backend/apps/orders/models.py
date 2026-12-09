@@ -537,6 +537,7 @@ class DocumentSmartImport(models.Model):
     class PairStatus(models.TextChoices):
         NOT_APPLICABLE = "not_applicable", "不适用"
         CREATED = "created", "已创建"
+        OVERWRITTEN = "overwritten", "已覆盖"
         SKIPPED_EXISTS = "skipped_exists", "已有跳过"
         SKIPPED_PERMISSION = "skipped_permission", "无权限跳过"
 

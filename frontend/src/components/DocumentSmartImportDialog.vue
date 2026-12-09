@@ -116,7 +116,7 @@ const props = defineProps({
   orderId: { type: [Number, String], required: true },
   targetKind: { type: String, required: true },
 })
-const emit = defineEmits(['update:modelValue', 'confirmed'])
+const emit = defineEmits(['update:modelValue', 'confirmed', 'open-pair'])
 const { t } = useI18n()
 const auth = useAuthStore()
 const permissionCode = {
@@ -181,17 +181,78 @@ function formatSource(source) {
   return ''
 }
 
-function resultText(data) {
-  if (data.target_kind === 'shipment') return t('documentSmart.resultShipment')
-  if (data.target_kind === 'ordersheet') {
-    if (data.pair_status === 'created') return t('documentSmart.resultOrdersheetCreated')
-    if (data.pair_status === 'skipped_exists') return t('documentSmart.resultOrdersheetSkipped')
-    if (data.pair_status === 'skipped_permission') return t('documentSmart.resultOrdersheetNoPerm')
-  }
-  if (data.pair_status === 'created') return t('documentSmart.resultProformaCreated')
-  if (data.pair_status === 'skipped_exists') return t('documentSmart.resultProformaSkipped')
-  if (data.pair_status === 'skipped_permission') return t('documentSmart.resultProformaNoPerm')
+function primaryResultText(data) {
+  if (data.target_kind === 'ordersheet') return t('documentSmart.resultOrdersheetOk')
+  if (data.target_kind === 'proforma') return t('documentSmart.resultProformaOk')
   return t('documentSmart.resultShipment')
+}
+
+function pairInfoText(data) {
+  if (data.target_kind === 'ordersheet') {
+    if (data.pair_status === 'created') return t('documentSmart.resultOrdersheetPairCreated')
+    if (data.pair_status === 'overwritten') return t('documentSmart.resultOrdersheetPairOverwritten')
+    if (data.pair_status === 'skipped_exists') return t('documentSmart.resultOrdersheetPairSkipped')
+    if (data.pair_status === 'skipped_permission') return t('documentSmart.resultOrdersheetPairNoPerm')
+  }
+  if (data.target_kind === 'proforma') {
+    if (data.pair_status === 'created') return t('documentSmart.resultProformaPairCreated')
+    if (data.pair_status === 'overwritten') return t('documentSmart.resultProformaPairOverwritten')
+    if (data.pair_status === 'skipped_exists') return t('documentSmart.resultProformaPairSkipped')
+    if (data.pair_status === 'skipped_permission') return t('documentSmart.resultProformaPairNoPerm')
+  }
+  return ''
+}
+
+function overwriteConfirmMessage(errors) {
+  const lines = [t('documentSmart.overwriteBody')]
+  const primary = errors?.primary
+  if (primary?.kind === 'ordersheet') {
+    lines.push(t('documentSmart.overwritePrimaryOrdersheet', { id: primary.id }))
+  } else if (primary?.kind === 'proforma') {
+    lines.push(t('documentSmart.overwritePrimaryProforma', { id: primary.id }))
+  }
+  const pair = errors?.pair
+  if (pair?.kind === 'ordersheet') {
+    lines.push(t('documentSmart.overwritePairOrdersheet', { id: pair.id }))
+  } else if (pair?.kind === 'proforma') {
+    lines.push(t('documentSmart.overwritePairProforma', { id: pair.id }))
+  }
+  return lines.join('\n')
+}
+
+async function notifyConfirmResult(data) {
+  ElMessage.success(primaryResultText(data))
+  const pairInfo = pairInfoText(data)
+  if (data.target_kind === 'shipment' || !data.pair_status || data.pair_status === 'not_applicable') {
+    return
+  }
+  if (data.pair_status === 'created' || data.pair_status === 'overwritten') {
+    const askKey =
+      data.target_kind === 'ordersheet'
+        ? data.pair_status === 'overwritten'
+          ? 'documentSmart.pairOverwrittenAskProforma'
+          : 'documentSmart.pairCreatedAskProforma'
+        : data.pair_status === 'overwritten'
+          ? 'documentSmart.pairOverwrittenAskOrdersheet'
+          : 'documentSmart.pairCreatedAskOrdersheet'
+    const confirmLabel =
+      data.target_kind === 'ordersheet'
+        ? t('documentSmart.editPairProforma')
+        : t('documentSmart.editPairOrdersheet')
+    try {
+      await ElMessageBox.confirm(pairInfo || t(askKey), t(askKey), {
+        type: 'success',
+        confirmButtonText: confirmLabel,
+        cancelButtonText: t('documentSmart.pairCreatedCancel'),
+        distinguishCancelAndClose: true,
+      })
+      emit('open-pair', data)
+    } catch {
+      // user cancelled or closed — keep primary editor flow only
+    }
+    return
+  }
+  if (pairInfo) ElMessage.info(pairInfo)
 }
 
 function applyJob(data) {
@@ -280,10 +341,30 @@ async function confirmJob() {
   confirming.value = true
   try {
     await documentSmartImportUpdateApi(props.orderId, job.value.id, buildPreview())
-    const res = await documentSmartImportConfirmApi(props.orderId, job.value.id)
-    await ElMessageBox.alert(resultText(res.data), t('documentSmart.title'))
-    emit('confirmed', res.data)
+    let res
+    try {
+      res = await documentSmartImportConfirmApi(props.orderId, job.value.id, { overwrite: false })
+    } catch (error) {
+      if (error?.code !== 'DOC_SMART_OVERWRITE_REQUIRED') throw error
+      try {
+        await ElMessageBox.confirm(
+          overwriteConfirmMessage(error.errors),
+          t('documentSmart.overwriteTitle'),
+          {
+            type: 'warning',
+            confirmButtonText: t('documentSmart.overwriteConfirm'),
+            cancelButtonText: t('documentSmart.overwriteCancel'),
+            distinguishCancelAndClose: true,
+          },
+        )
+      } catch {
+        return
+      }
+      res = await documentSmartImportConfirmApi(props.orderId, job.value.id, { overwrite: true })
+    }
     emit('update:modelValue', false)
+    emit('confirmed', res.data)
+    await notifyConfirmResult(res.data)
   } catch (error) {
     ElMessage.error(error?.message || t('documentSmart.failed'))
   } finally {

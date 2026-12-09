@@ -3,9 +3,16 @@
     <div class="section-head">
       <h3>{{ t('proforma.title') }}</h3>
       <div class="head-actions">
-        <el-button v-if="canCreate" size="small" type="primary" @click="openDialog">
-          {{ t('proforma.open') }}
-        </el-button>
+        <el-badge
+          v-if="canCreate"
+          :value="proformas.length"
+          :hidden="!proformas.length"
+          :max="99"
+        >
+          <el-button size="small" type="primary" @click="openDialog">
+            {{ t('proforma.open') }}
+          </el-button>
+        </el-badge>
         <el-button v-if="canCreate" size="small" @click="smartImportVisible = true">
           {{ t('proforma.smartImport') }}
         </el-button>
@@ -307,6 +314,7 @@
       :order-id="orderId"
       target-kind="proforma"
       @confirmed="onSmartConfirmed"
+      @open-pair="onOpenPair"
     />
   </section>
 </template>
@@ -342,7 +350,7 @@ const props = defineProps({
   orderId: { type: [Number, String], required: true },
 })
 
-const emit = defineEmits(['changed'])
+const emit = defineEmits(['changed', 'open-pair'])
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -1028,12 +1036,38 @@ function startPoll() {
 }
 
 
+async function openEditById(id) {
+  await loadList()
+  const target =
+    proformas.value.find((item) => item.id === id) || proformas.value[0] || null
+  if (!target) return
+  applyProforma(target)
+  await loadDocuments({ preferNewest: true, silent: true })
+  dialogVisible.value = true
+  if (['pending', 'processing'].includes(target.generation_status)) {
+    generating.value = true
+    startPoll()
+  }
+}
+
 async function onSmartConfirmed(result) {
   await loadList()
   const created = proformas.value.find((item) => item.id === result.result_proforma)
   if (created) applyProforma(created)
+  await loadDocuments({ preferNewest: true })
+  if (['pending', 'processing'].includes(proforma.value?.generation_status)) {
+    generating.value = true
+    startPoll()
+  }
+  dialogVisible.value = true
   emit('changed')
 }
+
+function onOpenPair(result) {
+  emit('open-pair', result)
+}
+
+defineExpose({ openEditById })
 
 async function generateDocument() {
   if (!proforma.value?.id) {

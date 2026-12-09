@@ -24,7 +24,7 @@ from apps.orders.document_smart_extract import (
     extractDocumentPreview,
 )
 from apps.orders.models import DocumentSmartImport, Order
-from apps.ordersheets.models import Ordersheet, OrdersheetImage, OrdersheetItem
+from apps.ordersheets.models import Ordersheet, OrdersheetImage, OrdersheetItem, OrdersheetItemImage
 from apps.ordersheets.prefill import ordersheetItemsFromProforma, proformaItemsFromOrdersheet
 from apps.ordersheets.tasks import enqueue_ordersheet_document_generation
 from apps.proformas.models import ProformaImage, ProformaInvoice, ProformaInvoiceItem
@@ -64,7 +64,12 @@ def publicPreview(preview: dict | None) -> dict:
             continue
         clean = dict(row)
         clean.pop("image_bytes", None)
-        clean["has_image"] = bool(clean.get("has_image") or clean.get("image_token"))
+        clean.pop("extra_image_bytes", None)
+        extras = clean.get("extra_image_tokens") or []
+        clean["has_image"] = bool(
+            clean.get("has_image") or clean.get("image_token") or extras
+        )
+        clean["has_extra_images"] = bool(extras)
         items.append(clean)
     data["items"] = items
     return data
@@ -114,14 +119,22 @@ def _attachImageTokens(preview: dict) -> dict:
     for row in preview.get("items") or []:
         item = dict(row)
         blob = item.pop("image_bytes", None)
+        extras = item.pop("extra_image_bytes", None) or []
         if blob:
             token = uuid.uuid4().hex
             images[token] = base64.b64encode(blob).decode("ascii")
             item["image_token"] = token
-            item["has_image"] = True
         else:
             item["image_token"] = ""
-            item["has_image"] = False
+        extra_tokens = []
+        for extra_blob in extras:
+            if not extra_blob:
+                continue
+            token = uuid.uuid4().hex
+            images[token] = base64.b64encode(extra_blob).decode("ascii")
+            extra_tokens.append(token)
+        item["extra_image_tokens"] = extra_tokens
+        item["has_image"] = bool(item["image_token"] or extra_tokens)
         items.append(item)
     preview = dict(preview)
     preview["items"] = items
@@ -229,11 +242,18 @@ def updateDocumentSmartImportPreview(*, job: DocumentSmartImport, preview: dict)
         previous = old_items[idx] if idx < len(old_items) else {}
         item = dict(row)
         item.pop("image_bytes", None)
+        item.pop("extra_image_bytes", None)
         token = str(item.get("image_token") or "")
         if token not in images:
             token = str(previous.get("image_token") or "")
             item["image_token"] = token
-        item["has_image"] = bool(token and token in images)
+        extra_tokens = []
+        for raw_token in item.get("extra_image_tokens") or previous.get("extra_image_tokens") or []:
+            extra = str(raw_token or "")
+            if extra and extra in images:
+                extra_tokens.append(extra)
+        item["extra_image_tokens"] = extra_tokens
+        item["has_image"] = bool((token and token in images) or extra_tokens)
         item["line_no"] = idx + 1
         cleaned.append(item)
     header = preview.get("header") if isinstance(preview.get("header"), dict) else dict(old.get("header") or {})
@@ -257,15 +277,18 @@ def updateDocumentSmartImportPreview(*, job: DocumentSmartImport, preview: dict)
     return job
 
 
-def _imageBytes(preview: dict, row: dict) -> bytes:
-    token = str(row.get("image_token") or "")
-    raw = (preview.get("_images") or {}).get(token) or ""
+def _tokenBytes(preview: dict, token: str) -> bytes:
+    raw = (preview.get("_images") or {}).get(str(token or "")) or ""
     if not raw:
         return b""
     try:
         return base64.b64decode(raw)
     except Exception:
         return b""
+
+
+def _imageBytes(preview: dict, row: dict) -> bytes:
+    return _tokenBytes(preview, str(row.get("image_token") or ""))
 
 
 def _saveImage(model, owner_field: str, owner, raw: bytes, index: int):
@@ -302,27 +325,82 @@ def _blocking(preview: dict, kind: str) -> list[str]:
     return messages
 
 
-def _createOrdersheet(order, actor, preview) -> Ordersheet:
-    header = preview.get("header") or {}
-    sheet = Ordersheet.objects.create(
-        order=order,
-        created_by=actor,
-        customer_display=str(header.get("customer_display") or "")[:300],
-        end_customer_display=str(header.get("end_customer_display") or "")[:300],
-        order_date=_isoDate(header.get("order_date")) or timezone.localdate(),
-        export_date=_isoDate(header.get("export_date")) or order.delivery_date,
-        export_method=str(header.get("export_method") or "")[:200],
-        note=str(header.get("note") or "")[:500],
-        status=Ordersheet.Status.DRAFT,
-        generation_status=Ordersheet.GenerationStatus.PENDING,
+def _latestDraftOrdersheet(order) -> Ordersheet | None:
+    return (
+        Ordersheet.objects.filter(order=order, status=Ordersheet.Status.DRAFT)
+        .order_by("-id")
+        .first()
     )
-    for idx, row in enumerate(preview.get("items") or [], start=1):
+
+
+def _latestDraftProforma(order) -> ProformaInvoice | None:
+    return (
+        ProformaInvoice.objects.filter(order=order, status=ProformaInvoice.Status.DRAFT)
+        .order_by("-id")
+        .first()
+    )
+
+
+def _draftTarget(kind: str, obj) -> dict:
+    return {"kind": kind, "id": obj.id, "status": obj.status}
+
+
+def _collectOverwriteTargets(order, kind: str) -> dict:
+    targets: dict = {}
+    if kind == TARGET_ORDERSHEET:
+        sheet = _latestDraftOrdersheet(order)
+        if sheet:
+            targets["primary"] = _draftTarget(TARGET_ORDERSHEET, sheet)
+        pi = _latestDraftProforma(order)
+        if pi:
+            targets["pair"] = _draftTarget(TARGET_PROFORMA, pi)
+    elif kind == TARGET_PROFORMA:
+        pi = _latestDraftProforma(order)
+        if pi:
+            targets["primary"] = _draftTarget(TARGET_PROFORMA, pi)
+        sheet = _latestDraftOrdersheet(order)
+        if sheet:
+            targets["pair"] = _draftTarget(TARGET_ORDERSHEET, sheet)
+    return targets
+
+
+def _clearOrdersheetContent(sheet: Ordersheet) -> None:
+    OrdersheetItem.objects.filter(ordersheet=sheet).delete()
+    OrdersheetImage.objects.filter(ordersheet=sheet).delete()
+
+
+def _clearProformaContent(proforma: ProformaInvoice) -> None:
+    ProformaInvoiceItem.objects.filter(proforma=proforma).delete()
+    ProformaImage.objects.filter(proforma=proforma).delete()
+
+
+def _applyOrdersheetHeader(sheet: Ordersheet, order, preview: dict) -> None:
+    header = preview.get("header") or {}
+    sheet.customer_display = str(header.get("customer_display") or "")[:300]
+    sheet.end_customer_display = str(header.get("end_customer_display") or "")[:300]
+    sheet.order_date = _isoDate(header.get("order_date")) or timezone.localdate()
+    sheet.export_date = _isoDate(header.get("export_date")) or order.delivery_date
+    sheet.export_method = str(header.get("export_method") or "")[:200]
+    sheet.note = str(header.get("note") or "")[:500]
+    sheet.design_issue = str(header.get("design_issue") or "")
+    sheet.status = Ordersheet.Status.DRAFT
+    sheet.generation_status = Ordersheet.GenerationStatus.PENDING
+
+
+def _fillOrdersheetItems(sheet: Ordersheet, preview: dict) -> None:
+    image_index = 0
+    line_no = 0
+    for row in preview.get("items") or []:
         if row.get("excluded"):
             continue
-        image = _saveImage(OrdersheetImage, "ordersheet", sheet, _imageBytes(preview, row), idx)
-        OrdersheetItem.objects.create(
+        line_no += 1
+        image_index += 1
+        image = _saveImage(
+            OrdersheetImage, "ordersheet", sheet, _imageBytes(preview, row), image_index
+        )
+        item = OrdersheetItem.objects.create(
             ordersheet=sheet,
-            line_no=idx,
+            line_no=line_no,
             description=str(row.get("description") or "")[:300],
             model_no=str(row.get("model_no") or "")[:200],
             quantity=_decimal(row.get("quantity"), Decimal("0")),
@@ -331,40 +409,76 @@ def _createOrdersheet(order, actor, preview) -> Ordersheet:
             hs_code=str(row.get("hs_code") or "")[:50],
             image=image,
         )
+        for extra_token in row.get("extra_image_tokens") or []:
+            raw = _tokenBytes(preview, extra_token)
+            if not raw:
+                continue
+            image_index += 1
+            extra = _saveImage(OrdersheetImage, "ordersheet", sheet, raw, image_index)
+            if extra is None:
+                continue
+            OrdersheetItemImage.objects.create(
+                item=item,
+                image=extra,
+                sort_order=item.extra_images.count() + 1,
+            )
+
+
+def _createOrdersheet(order, actor, preview) -> Ordersheet:
+    sheet = Ordersheet.objects.create(
+        order=order,
+        created_by=actor,
+        status=Ordersheet.Status.DRAFT,
+        generation_status=Ordersheet.GenerationStatus.PENDING,
+    )
+    _applyOrdersheetHeader(sheet, order, preview)
+    sheet.save()
+    _fillOrdersheetItems(sheet, preview)
     return sheet
 
 
-def _createProforma(order, actor, preview) -> ProformaInvoice:
+def _overwriteOrdersheet(sheet: Ordersheet, order, preview: dict) -> Ordersheet:
+    _clearOrdersheetContent(sheet)
+    _applyOrdersheetHeader(sheet, order, preview)
+    sheet.save()
+    _fillOrdersheetItems(sheet, preview)
+    return sheet
+
+
+def _applyProformaHeader(proforma: ProformaInvoice, order, preview: dict) -> None:
     header = preview.get("header") or {}
     issue_date = _isoDate(header.get("issue_date")) or timezone.localdate()
-    proforma = ProformaInvoice.objects.create(
-        order=order,
-        created_by=actor,
-        customer=order.customer,
-        pi_no=str(header.get("pi_no") or "")[:64] or defaultPiNo(issue_date),
-        issue_date=issue_date,
-        customer_name=str(header.get("customer_name") or "")[:200],
-        customer_contact=str(header.get("customer_contact") or "")[:100],
-        customer_phone=str(header.get("customer_phone") or "")[:50],
-        customer_fax=str(header.get("customer_fax") or "")[:50],
-        customer_address=str(header.get("customer_address") or ""),
-        payment_terms=str(header.get("payment_terms") or ""),
-        remark=str(header.get("remark") or ""),
-        exchange_rate=_decimal(header.get("exchange_rate")),
-        order_amount_krw=_decimal(header.get("order_amount_krw")),
-        freight_note=str(header.get("freight_note") or "")[:200],
-        freight_amount=_decimal(header.get("freight_amount")),
-        status=ProformaInvoice.Status.DRAFT,
-        generation_status=ProformaInvoice.GenerationStatus.PENDING,
-    )
-    for idx, row in enumerate(preview.get("items") or [], start=1):
+    proforma.customer = order.customer
+    proforma.pi_no = str(header.get("pi_no") or "")[:64] or defaultPiNo(issue_date)
+    proforma.issue_date = issue_date
+    proforma.customer_name = str(header.get("customer_name") or "")[:200]
+    proforma.customer_contact = str(header.get("customer_contact") or "")[:100]
+    proforma.customer_phone = str(header.get("customer_phone") or "")[:50]
+    proforma.customer_fax = str(header.get("customer_fax") or "")[:50]
+    proforma.customer_address = str(header.get("customer_address") or "")
+    proforma.payment_terms = str(header.get("payment_terms") or "")
+    proforma.remark = str(header.get("remark") or "")
+    proforma.exchange_rate = _decimal(header.get("exchange_rate"))
+    proforma.order_amount_krw = _decimal(header.get("order_amount_krw"))
+    proforma.freight_note = str(header.get("freight_note") or "")[:200]
+    proforma.freight_amount = _decimal(header.get("freight_amount"))
+    proforma.status = ProformaInvoice.Status.DRAFT
+    proforma.generation_status = ProformaInvoice.GenerationStatus.PENDING
+
+
+def _fillProformaItems(proforma: ProformaInvoice, preview: dict) -> None:
+    line_no = 0
+    for row in preview.get("items") or []:
         if row.get("excluded"):
             continue
-        image = _saveImage(ProformaImage, "proforma", proforma, _imageBytes(preview, row), idx)
+        line_no += 1
+        image = _saveImage(
+            ProformaImage, "proforma", proforma, _imageBytes(preview, row), line_no
+        )
         ProformaInvoiceItem.objects.create(
             proforma=proforma,
-            line_no=idx,
-            source_line_no=str(idx),
+            line_no=line_no,
+            source_line_no=str(line_no),
             model_name=str(row.get("model_name") or row.get("description") or "")[:200],
             quantity=_decimal(row.get("quantity"), Decimal("0")),
             unit_price=_decimal(row.get("unit_price"), Decimal("0")),
@@ -372,7 +486,48 @@ def _createProforma(order, actor, preview) -> ProformaInvoice:
             remark=str(row.get("remark") or ""),
             image=image,
         )
+
+
+def _createProforma(order, actor, preview) -> ProformaInvoice:
+    proforma = ProformaInvoice.objects.create(
+        order=order,
+        created_by=actor,
+        customer=order.customer,
+        status=ProformaInvoice.Status.DRAFT,
+        generation_status=ProformaInvoice.GenerationStatus.PENDING,
+    )
+    _applyProformaHeader(proforma, order, preview)
+    proforma.save()
+    _fillProformaItems(proforma, preview)
     return proforma
+
+
+def _overwriteProforma(proforma: ProformaInvoice, order, preview: dict) -> ProformaInvoice:
+    _clearProformaContent(proforma)
+    _applyProformaHeader(proforma, order, preview)
+    proforma.save()
+    _fillProformaItems(proforma, preview)
+    return proforma
+
+
+def _overwriteProformaFromOrdersheet(proforma: ProformaInvoice, primary: Ordersheet) -> ProformaInvoice:
+    _clearProformaContent(proforma)
+    proforma.status = ProformaInvoice.Status.DRAFT
+    proforma.generation_status = ProformaInvoice.GenerationStatus.PENDING
+    proforma.save(update_fields=["status", "generation_status", "updated_at"])
+    for payload in proformaItemsFromOrdersheet(primary, proforma):
+        ProformaInvoiceItem.objects.create(proforma=proforma, **payload)
+    return proforma
+
+
+def _overwriteOrdersheetFromProforma(sheet: Ordersheet, primary: ProformaInvoice) -> Ordersheet:
+    _clearOrdersheetContent(sheet)
+    sheet.status = Ordersheet.Status.DRAFT
+    sheet.generation_status = Ordersheet.GenerationStatus.PENDING
+    sheet.save(update_fields=["status", "generation_status", "updated_at"])
+    for payload in ordersheetItemsFromProforma(primary, sheet):
+        OrdersheetItem.objects.create(ordersheet=sheet, **payload)
+    return sheet
 
 
 def _createShipment(order, actor, preview) -> Shipment:
@@ -427,12 +582,22 @@ def _createShipment(order, actor, preview) -> Shipment:
     return shipment
 
 
-def _pair(order, actor, primary, kind: str):
+def _pair(order, actor, primary, kind: str, *, overwrite: bool = False):
     if kind == TARGET_SHIPMENT:
         return DocumentSmartImport.PairStatus.NOT_APPLICABLE, None, None
     if kind == TARGET_ORDERSHEET:
         if not userHasPermission(actor, "pi.create"):
             return DocumentSmartImport.PairStatus.SKIPPED_PERMISSION, None, None
+        draft = _latestDraftProforma(order)
+        if draft is not None:
+            if not overwrite:
+                raise DocumentSmartError(
+                    "DOC_SMART_OVERWRITE_REQUIRED",
+                    "本订单已有草稿，确认后将覆盖",
+                    errors={"pair": _draftTarget(TARGET_PROFORMA, draft)},
+                )
+            proforma = _overwriteProformaFromOrdersheet(draft, primary)
+            return DocumentSmartImport.PairStatus.OVERWRITTEN, None, proforma
         if ProformaInvoice.objects.filter(order=order).exists():
             return DocumentSmartImport.PairStatus.SKIPPED_EXISTS, None, None
         issue_date = timezone.localdate()
@@ -450,6 +615,16 @@ def _pair(order, actor, primary, kind: str):
         return DocumentSmartImport.PairStatus.CREATED, None, proforma
     if not userHasPermission(actor, "ordersheet.create"):
         return DocumentSmartImport.PairStatus.SKIPPED_PERMISSION, None, None
+    draft = _latestDraftOrdersheet(order)
+    if draft is not None:
+        if not overwrite:
+            raise DocumentSmartError(
+                "DOC_SMART_OVERWRITE_REQUIRED",
+                "本订单已有草稿，确认后将覆盖",
+                errors={"pair": _draftTarget(TARGET_ORDERSHEET, draft)},
+            )
+        sheet = _overwriteOrdersheetFromProforma(draft, primary)
+        return DocumentSmartImport.PairStatus.OVERWRITTEN, sheet, None
     if Ordersheet.objects.filter(order=order).exists():
         return DocumentSmartImport.PairStatus.SKIPPED_EXISTS, None, None
     sheet = Ordersheet.objects.create(
@@ -466,7 +641,9 @@ def _pair(order, actor, primary, kind: str):
 
 
 @transaction.atomic
-def confirmDocumentSmartImport(*, job: DocumentSmartImport, actor) -> DocumentSmartImport:
+def confirmDocumentSmartImport(
+    *, job: DocumentSmartImport, actor, overwrite: bool = False
+) -> DocumentSmartImport:
     locked = DocumentSmartImport.objects.select_for_update().get(pk=job.pk)
     if locked.status == DocumentSmartImport.Status.CONFIRMED:
         return locked
@@ -481,16 +658,33 @@ def confirmDocumentSmartImport(*, job: DocumentSmartImport, actor) -> DocumentSm
     if blocking:
         raise DocumentSmartError("DOC_SMART_NEEDS_REVIEW", "；".join(blocking[:5]))
     order = locked.order
+    targets = _collectOverwriteTargets(order, locked.target_kind)
+    if targets and not overwrite:
+        raise DocumentSmartError(
+            "DOC_SMART_OVERWRITE_REQUIRED",
+            "本订单已有草稿，确认后将覆盖",
+            errors=targets,
+        )
     if locked.target_kind == TARGET_ORDERSHEET:
-        primary = _createOrdersheet(order, actor, preview)
+        draft = _latestDraftOrdersheet(order)
+        if draft is not None and overwrite:
+            primary = _overwriteOrdersheet(draft, order, preview)
+        else:
+            primary = _createOrdersheet(order, actor, preview)
         locked.result_ordersheet = primary
     elif locked.target_kind == TARGET_PROFORMA:
-        primary = _createProforma(order, actor, preview)
+        draft = _latestDraftProforma(order)
+        if draft is not None and overwrite:
+            primary = _overwriteProforma(draft, order, preview)
+        else:
+            primary = _createProforma(order, actor, preview)
         locked.result_proforma = primary
     else:
         primary = _createShipment(order, actor, preview)
         locked.result_shipment = primary
-    pair_status, pair_sheet, pair_pi = _pair(order, actor, primary, locked.target_kind)
+    pair_status, pair_sheet, pair_pi = _pair(
+        order, actor, primary, locked.target_kind, overwrite=overwrite
+    )
     locked.pair_status = pair_status
     locked.pair_ordersheet = pair_sheet
     locked.pair_proforma = pair_pi

@@ -145,10 +145,20 @@ class DocumentSmartImportConfirmView(APIView):
         if denied:
             return denied
         existed = job.status == DocumentSmartImport.Status.CONFIRMED
+        overwrite = bool(request.data.get("overwrite"))
         try:
-            job = confirmDocumentSmartImport(job=job, actor=request.user)
+            job = confirmDocumentSmartImport(
+                job=job, actor=request.user, overwrite=overwrite
+            )
         except DocumentSmartError as exc:
-            return fail(exc.code, exc.message, request=request, status=400)
+            status = 409 if exc.code == "DOC_SMART_OVERWRITE_REQUIRED" else 400
+            return fail(
+                exc.code,
+                exc.message,
+                errors=getattr(exc, "errors", None),
+                request=request,
+                status=status,
+            )
         return ok(
             DocumentSmartImportSerializer(job).data,
             message="已确认",

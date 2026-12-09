@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import re
 from copy import copy
 from io import BytesIO
@@ -11,7 +12,11 @@ from django.core.files.base import ContentFile
 from django.db import transaction
 from django.utils import timezone
 from openpyxl.drawing.image import Image as XLImage
+from openpyxl.drawing.spreadsheet_drawing import AnchorMarker, OneCellAnchor
+from openpyxl.drawing.xdr import XDRPositiveSize2D
+from openpyxl.styles import Alignment
 from openpyxl.utils.cell import coordinate_to_tuple
+from openpyxl.utils.units import pixels_to_EMU
 
 from apps.common.oss_storage import cleanupTempPath, materializeStorageFile, scheduleStorageDeletesAfterCommit
 from apps.orders.models import Order, StageAttachment
@@ -30,10 +35,46 @@ DESIGN_LABEL_ROW_TEMPLATE = 9
 DESIGN_CONTENT_ROW_TEMPLATE = 10
 LAST_COL = 9
 
-IMAGE_COL_WIDTH_PX = 140
-IMAGE_MAX_HEIGHT_PX = 90
+IMAGE_COL_WIDTH_PX = 280
+IMAGE_MAX_HEIGHT_PX = 220
 IMAGE_MAX_COUNT = 100
 DEFAULT_ROW_HEIGHT = 60
+IMAGE_COL_INDEX = 2  # column C, 0-based
+DESIGN_ISSUE_CHARS_PER_LINE = 80
+DESIGN_ISSUE_LINE_HEIGHT = 15
+DESIGN_ISSUE_MIN_HEIGHT = 45
+DESIGN_ISSUE_MAX_HEIGHT = 300
+
+
+def _fitDesignIssueRow(ws, row_1based: int, text: str) -> None:
+    """Wrap Design Issue text and raise row height so long content is not clipped."""
+    cell = ws.cell(row_1based, 1)
+    cell.alignment = Alignment(wrap_text=True, vertical="top", horizontal="left")
+    raw = text or ""
+    end_row = row_1based
+    for merged in ws.merged_cells.ranges:
+        if (
+            merged.min_row <= row_1based <= merged.max_row
+            and merged.min_col <= 1 <= merged.max_col
+        ):
+            end_row = merged.max_row
+            break
+    span = max(1, end_row - row_1based + 1)
+    if not raw.strip():
+        for row in range(row_1based, end_row + 1):
+            ws.row_dimensions[row].height = DESIGN_ISSUE_MIN_HEIGHT / span
+        return
+    lines = 0
+    for part in raw.splitlines() or [""]:
+        chunk = part.strip() or " "
+        lines += max(1, math.ceil(len(chunk) / DESIGN_ISSUE_CHARS_PER_LINE))
+    height = min(
+        max(DESIGN_ISSUE_MIN_HEIGHT, lines * DESIGN_ISSUE_LINE_HEIGHT),
+        DESIGN_ISSUE_MAX_HEIGHT,
+    )
+    per_row = height / span
+    for row in range(row_1based, end_row + 1):
+        ws.row_dimensions[row].height = per_row
 
 
 def _safeName(text: str, max_len: int = 40) -> str:
@@ -164,10 +205,34 @@ def _itemImages(item):
     return images
 
 
+def _scaleEmbedSize(width: float, height: float) -> tuple[int, int]:
+    """Keep original pixels unless either side exceeds the embed cap."""
+    w, h = float(width or 1), float(height or 1)
+    scale = min(IMAGE_COL_WIDTH_PX / w, IMAGE_MAX_HEIGHT_PX / h, 1.0)
+    return max(1, int(w * scale)), max(1, int(h * scale))
+
+
+def _addImageWithOffset(ws, img: XLImage, row_1based: int, col_off_px: int = 0) -> None:
+    marker = AnchorMarker(
+        col=IMAGE_COL_INDEX,
+        colOff=pixels_to_EMU(max(0, col_off_px)),
+        row=row_1based - 1,
+        rowOff=0,
+    )
+    img.anchor = OneCellAnchor(
+        _from=marker,
+        ext=XDRPositiveSize2D(pixels_to_EMU(img.width), pixels_to_EMU(img.height)),
+    )
+    ws.add_image(img)
+
+
 def _writeItemImages(ws, items, first_data_row: int) -> list[tuple[str, bool]]:
     temps: list[tuple[str, bool]] = []
     written = 0
     for idx, item in enumerate(items):
+        row = first_data_row + idx
+        col_off = 0
+        row_height = DEFAULT_ROW_HEIGHT
         for image in _itemImages(item):
             if written >= IMAGE_MAX_COUNT:
                 break
@@ -179,16 +244,14 @@ def _writeItemImages(ws, items, first_data_row: int) -> list[tuple[str, bool]]:
             temps.append((path, is_temp))
             try:
                 img = XLImage(path)
-                w, h = float(img.width or 1), float(img.height or 1)
-                scale = min(IMAGE_COL_WIDTH_PX / w, IMAGE_MAX_HEIGHT_PX / h)
-                img.width = int(w * scale)
-                img.height = int(h * scale)
-                row = first_data_row + idx
-                ws.add_image(img, f"C{row}")
-                ws.row_dimensions[row].height = DEFAULT_ROW_HEIGHT
+                img.width, img.height = _scaleEmbedSize(img.width, img.height)
+                _addImageWithOffset(ws, img, row, col_off)
+                col_off += int(img.width) + 4
+                row_height = max(row_height, int(img.height * 0.75))
                 written += 1
             except Exception:
                 logger.exception("embed ordersheet image failed item=%s", item.id)
+        ws.row_dimensions[row].height = row_height
     return temps
 
 
@@ -272,7 +335,9 @@ def renderOrdersheetWorkbook(ordersheet: Ordersheet) -> tuple[str, bytes]:
     _set(ws, f"G{sum_row}", f"=SUM(F{FIRST_DATA_ROW}:G{last_data})")
     if not (ws[f"A{design_label}"].value or "").strip():
         _set(ws, f"A{design_label}", "Design Issue")
-    _set(ws, f"A{design_content}", ordersheet.design_issue or "")
+    design_text = ordersheet.design_issue or ""
+    _set(ws, f"A{design_content}", design_text)
+    _fitDesignIssueRow(ws, design_content, design_text)
 
     try:
         ws.print_area = None

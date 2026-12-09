@@ -9,6 +9,16 @@
         <el-button v-if="canCreate" size="small" @click="smartImportVisible = true">
           {{ t('ordersheet.smartImport') }}
         </el-button>
+        <el-button
+          v-if="canDelete && sheet"
+          size="small"
+          type="danger"
+          plain
+          :loading="deleting"
+          @click="deleteCurrentSheet"
+        >
+          {{ t('ordersheet.deleteSheet') }}
+        </el-button>
         <el-select
           v-if="sheets.length > 1"
           v-model="activeId"
@@ -227,6 +237,7 @@
       :order-id="orderId"
       target-kind="ordersheet"
       @confirmed="onSmartConfirmed"
+      @open-pair="onOpenPair"
     />
   </section>
 </template>
@@ -239,6 +250,7 @@ import EmptyState from '@/components/EmptyState.vue'
 import SheetFullscreen from '@/components/SheetFullscreen.vue'
 import {
   ordersheetCreateApi,
+  ordersheetDeleteApi,
   ordersheetDocumentDeleteApi,
   ordersheetDocumentListApi,
   ordersheetGenerateDocumentApi,
@@ -258,7 +270,7 @@ const PdfViewer = defineAsyncComponent(() => import('@/components/PdfViewer.vue'
 const props = defineProps({
   orderId: { type: [Number, String], required: true },
 })
-const emit = defineEmits(['changed'])
+const emit = defineEmits(['changed', 'open-pair'])
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -266,9 +278,11 @@ const sharedOrderDetail = inject('orderDetail', null)
 
 const canCreate = computed(() => auth.can('ordersheet.create'))
 const canWrite = computed(() => auth.can('ordersheet.edit'))
+const canDelete = computed(() => auth.can('ordersheet.delete'))
 
 const loading = ref(false)
 const saving = ref(false)
+const deleting = ref(false)
 const generating = ref(false)
 const smartImportVisible = ref(false)
 const sheets = ref([])
@@ -348,7 +362,7 @@ const sheetColumns = computed(() => [
     display: (_row, index) => index + 1,
   },
   { key: 'description', label: t('ordersheet.description'), type: 'text', width: 200, fixed: true },
-  { key: 'image', label: t('ordersheet.picture'), type: 'image', width: 120 },
+  { key: 'image', label: t('ordersheet.picture'), type: 'image', width: 180 },
   { key: 'model_no', label: t('ordersheet.modelNo'), type: 'text', width: 140 },
   { key: 'quantity', label: t('ordersheet.quantity'), type: 'number', width: 100 },
   { key: 'spare_quantity', label: t('ordersheet.spareQuantity'), type: 'number', width: 100 },
@@ -549,6 +563,32 @@ function onSelectSheet(id) {
   applySheet(sheets.value.find((s) => s.id === id) || null)
 }
 
+async function deleteCurrentSheet() {
+  const id = sheet.value?.id
+  if (!id || !canDelete.value) return
+  try {
+    await ElMessageBox.confirm(t('ordersheet.deleteSheetConfirm'), t('ordersheet.deleteSheet'))
+  } catch {
+    return
+  }
+  deleting.value = true
+  try {
+    await ordersheetDeleteApi(id)
+    dialogVisible.value = false
+    ElMessage.success(t('ordersheet.deleted'))
+    activeId.value = null
+    sheet.value = null
+    applySheet(null)
+    await loadList()
+    await loadDocuments()
+    emit('changed')
+  } catch (e) {
+    ElMessage.error(e?.message || t('ordersheet.saveFailed'))
+  } finally {
+    deleting.value = false
+  }
+}
+
 async function openDialog() {
   if (!sheet.value && canWrite.value) await createBlank()
   await loadDocuments({ silent: true })
@@ -743,12 +783,38 @@ async function generateDocument() {
   }
 }
 
+async function openEditById(id) {
+  await loadList()
+  const target =
+    sheets.value.find((item) => item.id === id) || sheets.value[0] || null
+  if (!target) return
+  applySheet(target)
+  await loadDocuments({ preferNewest: true, silent: true })
+  dialogVisible.value = true
+  if (['pending', 'processing'].includes(target.generation_status)) {
+    generating.value = true
+    startPoll()
+  }
+}
+
 async function onSmartConfirmed(result) {
   await loadList()
   const created = sheets.value.find((item) => item.id === result.result_ordersheet)
   if (created) applySheet(created)
+  await loadDocuments({ preferNewest: true })
+  if (['pending', 'processing'].includes(sheet.value?.generation_status)) {
+    generating.value = true
+    startPoll()
+  }
+  dialogVisible.value = true
   emit('changed')
 }
+
+function onOpenPair(result) {
+  emit('open-pair', result)
+}
+
+defineExpose({ openEditById })
 
 watch(
   () => props.orderId,

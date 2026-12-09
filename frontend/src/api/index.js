@@ -663,8 +663,8 @@ export function documentSmartImportUpdateApi(orderId, importId, preview) {
   return http.patch(`/orders/${orderId}/document-smart-imports/${importId}/`, { preview })
 }
 
-export function documentSmartImportConfirmApi(orderId, importId) {
-  return http.post(`/orders/${orderId}/document-smart-imports/${importId}/confirm/`)
+export function documentSmartImportConfirmApi(orderId, importId, payload = {}) {
+  return http.post(`/orders/${orderId}/document-smart-imports/${importId}/confirm/`, payload)
 }
 
 export function documentSmartImportCancelApi(orderId, importId) {

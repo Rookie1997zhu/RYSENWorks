@@ -3,15 +3,19 @@
     <!-- 一键 Ordersheet：仅订单阶段（先于 PI） -->
     <OrdersheetPanel
       v-if="stage === 'order' && auth.can('ordersheet.view')"
+      ref="ordersheetPanelRef"
       :order-id="orderId"
       @changed="emit('changed')"
+      @open-pair="onOrdersheetOpenPair"
     />
 
     <!-- 一键PI：仅订单阶段 -->
     <ProformaInvoicePanel
       v-if="stage === 'order' && auth.can('pi.view')"
+      ref="proformaPanelRef"
       :order-id="orderId"
       @changed="emit('changed')"
+      @open-pair="onProformaOpenPair"
     />
 
     <!-- 采购单提取核对表：采购阶段，仅采购/管理员 -->
@@ -261,7 +265,21 @@ const filesDialogVisible = ref(false)
 const filesSummary = ref('')
 
 const purchasePoPanelRef = ref(null)
+const ordersheetPanelRef = ref(null)
+const proformaPanelRef = ref(null)
 let commentsLoadSeq = 0
+
+function onOrdersheetOpenPair(result) {
+  const pairId = result?.pair_proforma
+  if (!pairId) return
+  proformaPanelRef.value?.openEditById?.(pairId)
+}
+
+function onProformaOpenPair(result) {
+  const pairId = result?.pair_ordersheet
+  if (!pairId) return
+  ordersheetPanelRef.value?.openEditById?.(pairId)
+}
 
 let univerIdleHandle = null
 let univerIdleViaTimeout = false
@@ -614,7 +632,7 @@ watch(
   color: #fff;
   font-size: 14px;
   font-weight: 600;
-  background: var(--erp-accent, #3451d1);
+  background: var(--erp-accent, #007e73);
 }
 .comment-avatar img {
   width: 100%;
@@ -639,7 +657,7 @@ watch(
   margin: 0 1px;
   border-radius: 4px;
   background: #ecfdf5;
-  color: var(--erp-accent, #3451d1);
+  color: var(--erp-accent, #007e73);
   font-weight: 600;
 }
 .comment-head {

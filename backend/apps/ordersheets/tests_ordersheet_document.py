@@ -12,6 +12,8 @@ from PIL import Image
 from apps.catalog.models import Customer
 from apps.orders.models import Order, StageAttachment
 from apps.ordersheets.document_builder import (
+    DEFAULT_ROW_HEIGHT,
+    DESIGN_ISSUE_MIN_HEIGHT,
     FIRST_DATA_ROW,
     generateAndAttachOrdersheetDocument,
     renderOrdersheetWorkbook,
@@ -105,6 +107,28 @@ class OrdersheetDocumentBuilderTests(TestCase):
         self.assertIn(f"A{design_label}:I{design_label}", merges)
         self.assertIn(f"A{design_start}:I{design_start + 2}", merges)
         self.assertIn(f"A1:I{design_start + 2}", (ws.print_area or "").replace("$", ""))
+
+    def test_long_design_issue_raises_row_height(self):
+        sheet = self._make_sheet(1)
+        sheet.design_issue = "\n".join(
+            [
+                "1、眼睛的尺寸修改",
+                "2、脖子的长度修改",
+                "3、请添加棉花，让翅膀的腋下部分不要翘起，并在下方10mm处用线固定翅膀。" * 2,
+                "4、五金件更换",
+                "5、标签变更，请使用亮面材料进行丝印",
+            ]
+        )
+        sheet.save(update_fields=["design_issue"])
+        _filename, content = renderOrdersheetWorkbook(sheet)
+        wb = load_workbook(BytesIO(content))
+        ws = wb.active
+        design_content = 10  # 1 data row → no shift from template
+        self.assertEqual(ws[f"A{design_content}"].value, sheet.design_issue)
+        self.assertTrue(ws[f"A{design_content}"].alignment.wrap_text)
+        height = ws.row_dimensions[design_content].height or 0
+        self.assertGreater(height, DESIGN_ISSUE_MIN_HEIGHT)
+        self.assertGreater(height, DEFAULT_ROW_HEIGHT)
 
     @patch("apps.ordersheets.document_builder.enqueue_attachment_pdf_conversion")
     def test_generate_attaches_ordersheet_zone(self, mock_pdf):

@@ -98,9 +98,10 @@ ALIASES = {
 
 
 class DocumentSmartError(Exception):
-    def __init__(self, code: str, message: str):
+    def __init__(self, code: str, message: str, errors=None):
         self.code = code
         self.message = message
+        self.errors = errors
         super().__init__(message)
 
 
@@ -180,22 +181,25 @@ def _fromOrdersheet(parsed: dict) -> dict:
     header["file_order_no"] = _asText(parsed.get("file_order_no"))
     items = []
     for idx, row in enumerate(parsed.get("items") or [], start=1):
-        items.append(
-            _row(
-                TARGET_ORDERSHEET,
-                {
-                    "line_no": idx,
-                    "description": row.get("description") or "",
-                    "model_no": row.get("model_no") or "",
-                    "quantity": _num(row.get("quantity")) or "0",
-                    "spare_quantity": _num(row.get("spare_quantity")) or "0",
-                    "note_link": row.get("note_link") or "",
-                    "hs_code": row.get("hs_code") or "",
-                    "image_bytes": row.get("image_bytes"),
-                },
-                source={"sheet": "Ordersheet", "row": idx},
-            )
+        item = _row(
+            TARGET_ORDERSHEET,
+            {
+                "line_no": idx,
+                "description": row.get("description") or "",
+                "model_no": row.get("model_no") or "",
+                "quantity": _num(row.get("quantity")) or "0",
+                "spare_quantity": _num(row.get("spare_quantity")) or "0",
+                "note_link": row.get("note_link") or "",
+                "hs_code": row.get("hs_code") or "",
+                "image_bytes": row.get("image_bytes"),
+            },
+            source={"sheet": "Ordersheet", "row": idx},
         )
+        extras = [blob for blob in (row.get("extra_image_bytes") or []) if blob]
+        item["extra_image_bytes"] = extras
+        if extras:
+            item["has_image"] = True
+        items.append(item)
     return {
         **_emptyPreview(TARGET_ORDERSHEET),
         "header": header,
