@@ -1,26 +1,26 @@
 :root {
-  --erp-bg: #f4f5f8;
+  --erp-bg: #f3f6f7;
   --erp-panel: #ffffff;
-  --erp-ink: #141a2e;
-  --erp-muted: #5a6478;
-  --erp-accent: #3451d1;
-  --erp-accent-soft: #e6eafa;
-  --erp-accent-softer: #f3f5fd;
-  --erp-border: #e4e7ee;
-  --erp-topbar: #141a2e;
+  --erp-ink: #1b2b32;
+  --erp-muted: #5f7178;
+  --erp-accent: #007e73;
+  --erp-accent-soft: #e0f1ed;
+  --erp-accent-softer: #f1f8f6;
+  --erp-border: #e2e8e9;
+  --erp-topbar: #123b3a;
 
   /* Element Plus 主色与品牌色统一 */
-  --el-color-primary: #3451d1;
-  --el-color-primary-light-3: #7185df;
-  --el-color-primary-light-5: #9aa8e8;
-  --el-color-primary-light-7: #c2cbf1;
-  --el-color-primary-light-8: #d6dcf6;
-  --el-color-primary-light-9: #ebeefa;
-  --el-color-primary-dark-2: #2a41a7;
+  --el-color-primary: #007e73;
+  --el-color-primary-light-3: #4da59d;
+  --el-color-primary-light-5: #80bfb9;
+  --el-color-primary-light-7: #b3d8d5;
+  --el-color-primary-light-8: #cce5e3;
+  --el-color-primary-light-9: #e6f2f1;
+  --el-color-primary-dark-2: #00655c;
   --el-border-radius-base: 8px;
 
   /* 订单阶段色（与排程页既有视觉一致） */
-  --erp-stage-order: #3451d1;
+  --erp-stage-order: #007e73;
   --erp-stage-purchase: #2563eb;
   --erp-stage-warehouse: #d97706;
   --erp-stage-production: #7c3aed;
@@ -43,7 +43,7 @@
   --erp-radius-md: 8px;
   --erp-radius-lg: 12px;
   --erp-radius-pill: 999px;
-  --erp-shadow-panel: 0 1px 2px rgba(20, 26, 46, 0.05), 0 8px 20px rgba(20, 26, 46, 0.04);
+  --erp-shadow-panel: 0 5px 20px rgba(19, 43, 49, 0.05);
   --erp-shadow-sm: 0 1px 4px rgba(15, 23, 42, 0.08);
   --erp-shadow-md: 0 4px 14px rgba(15, 23, 42, 0.06);
   --erp-shadow-lg: 0 6px 18px rgba(15, 23, 42, 0.08);
@@ -80,12 +80,12 @@ a {
 
 /* 表格：浅灰表头、深色正文、淡主色悬停 */
 .el-table {
-  --el-table-header-bg-color: #f6f7fa;
-  --el-table-header-text-color: #4a5468;
-  --el-table-text-color: #2a3142;
+  --el-table-header-bg-color: #f8fafb;
+  --el-table-header-text-color: #5f7178;
+  --el-table-text-color: #1b2b32;
   --el-table-row-hover-bg-color: var(--erp-accent-softer);
   --el-table-current-row-bg-color: var(--erp-accent-soft);
-  --el-table-border-color: #eceef3;
+  --el-table-border-color: #edf1f2;
 }
 .el-table th.el-table__cell {
   font-size: 12px;
@@ -104,8 +104,18 @@ a {
 
 .page-title {
   margin: 0 0 16px;
-  font-size: 22px;
-  font-weight: 650;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.3px;
+}
+
+.page-sub {
+  display: block;
+  margin-top: 6px;
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--erp-muted);
 }
 
 .muted {
@@ -158,7 +168,7 @@ a {
   }
 
   .page-title {
-    font-size: 20px;
+    font-size: 22px;
   }
 }
 
@@ -173,7 +183,7 @@ a {
   }
 
   .page-title {
-    font-size: 18px;
+    font-size: 20px;
     margin-bottom: 12px;
   }
 }

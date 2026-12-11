@@ -1,7 +1,7 @@
 <template>
   <div class="page schedule-page">
     <div class="schedule-header">
-      <h2 class="page-title">{{ auth.isCustomer ? t('nav.mySchedule') : t('schedule.title') }}</h2>
+      <h2 class="page-title">{{ auth.isCustomer ? t('nav.mySchedule') : t('schedule.title') }}<small class="page-sub">{{ t('pageSub.schedule') }}</small></h2>
       <div v-if="auth.canManageHolidays" class="admin-actions">
         <el-button size="small" :loading="syncing" @click="syncCurrentYear">
           {{ t('schedule.syncHolidays') }}

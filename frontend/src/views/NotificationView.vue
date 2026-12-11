@@ -1,7 +1,7 @@
 <template>
   <div class="page">
     <div class="header-row">
-      <h2 class="page-title">{{ t('notification.title') }}</h2>
+      <h2 class="page-title">{{ t('notification.title') }}<small class="page-sub">{{ t('pageSub.notifications') }}</small></h2>
       <el-button @click="markAll">{{ t('notification.markAllRead') }}</el-button>
     </div>
     <div class="panel notif-panel" v-loading="loading">

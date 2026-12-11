@@ -1,7 +1,7 @@
 <template>
   <div class="page">
     <div class="header-row">
-      <h2 class="page-title">{{ auth.isCustomer ? t('nav.myOrders') : t('order.list') }}</h2>
+      <h2 class="page-title">{{ auth.isCustomer ? t('nav.myOrders') : t('order.list') }}<small class="page-sub">{{ t('pageSub.orders') }}</small></h2>
       <div class="header-tools">
         <el-button v-if="auth.canManageOrders" type="primary" @click="openCreate">{{ t('order.create') }}</el-button>
       </div>
@@ -1518,7 +1518,7 @@ onMounted(async () => {
 }
 .cover-card.selected {
   border-color: var(--erp-accent);
-  background: var(--erp-accent-softer, #f3f5fd);
+  background: var(--erp-accent-softer, #f1f8f6);
 }
 .cover-media {
   position: relative;

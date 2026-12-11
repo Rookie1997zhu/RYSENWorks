@@ -1,6 +1,6 @@
 <template>
   <div class="page">
-    <h2 class="page-title">{{ t('pallet.title') }}</h2>
+    <h2 class="page-title">{{ t('pallet.title') }}<small class="page-sub">{{ t('pageSub.pallet') }}</small></h2>
     <p class="muted disclaimer">{{ t('pallet.disclaimer') }}</p>
 
     <div class="workspace">

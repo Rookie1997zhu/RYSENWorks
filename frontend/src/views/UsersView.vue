@@ -1,7 +1,7 @@
 <template>
   <div class="page">
     <div class="header-row">
-      <h2 class="page-title">{{ t('users.title') }}</h2>
+      <h2 class="page-title">{{ t('users.title') }}<small class="page-sub">{{ t('pageSub.users') }}</small></h2>
       <div class="header-tools">
         <SearchCapsule
           v-model="listSearch"

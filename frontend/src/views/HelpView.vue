@@ -1,6 +1,6 @@
 <template>
   <div class="page help-page">
-    <h2 class="page-title">{{ t('help.title') }}</h2>
+    <h2 class="page-title">{{ t('help.title') }}<small class="page-sub">{{ t('pageSub.help') }}</small></h2>
 
     <div class="help-layout">
       <aside class="help-toc panel" aria-label="toc">

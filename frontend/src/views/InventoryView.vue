@@ -1,6 +1,6 @@
 ﻿<template>
   <div class="page">
-    <h2 class="page-title">{{ t('inventory.title') }}</h2>
+    <h2 class="page-title">{{ t('inventory.title') }}<small class="page-sub">{{ t('pageSub.inventory') }}</small></h2>
 
     <div class="panel">
       <el-tabs v-model="query.tab">

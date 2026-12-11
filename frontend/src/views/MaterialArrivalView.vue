@@ -1,7 +1,7 @@
 <template>
   <div class="page">
     <div class="title-row">
-      <h2 class="page-title">{{ t('arrival.title') }}</h2>
+      <h2 class="page-title">{{ t('arrival.title') }}<small class="page-sub">{{ t('pageSub.arrivals') }}</small></h2>
       <el-button v-if="canImport" type="primary" @click="pickFile">{{ t('arrival.import') }}</el-button>
     </div>
     <p v-if="latest" class="muted latest">

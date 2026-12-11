@@ -117,7 +117,7 @@ async function onSubmit() {
   justify-content: space-between;
   gap: 40px;
   padding: 56px;
-  background: var(--erp-topbar, #141a2e);
+  background: var(--erp-topbar, #123b3a);
   color: #fff;
 }
 .brand-row {
@@ -148,7 +148,7 @@ async function onSubmit() {
   max-width: 440px;
   font-size: 15px;
   line-height: 1.7;
-  color: #b6bdd0;
+  color: #c3dbd6;
 }
 .login-side {
   flex: 1 1 420px;

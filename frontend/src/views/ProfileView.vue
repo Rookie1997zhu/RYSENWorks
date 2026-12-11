@@ -1,11 +1,11 @@
 <template>
   <div v-if="pageError" class="page">
-    <h2 class="page-title">{{ t('profile.title') }}</h2>
+    <h2 class="page-title">{{ t('profile.title') }}<small class="page-sub">{{ t('pageSub.profile') }}</small></h2>
     <p class="muted">{{ pageError }}</p>
     <el-button type="primary" @click="reloadPage">{{ t('common.refresh') }}</el-button>
   </div>
   <div v-else class="page">
-    <h2 class="page-title">{{ t('profile.title') }}</h2>
+    <h2 class="page-title">{{ t('profile.title') }}<small class="page-sub">{{ t('pageSub.profile') }}</small></h2>
 
     <div class="panel">
       <h3 class="section-title">{{ t('profile.info') }}</h3>
@@ -535,7 +535,7 @@ onMounted(async () => {
   color: #fff;
   font-size: 24px;
   font-weight: 600;
-  background: var(--erp-accent, #3451d1);
+  background: var(--erp-accent, #007e73);
   flex-shrink: 0;
 }
 .avatar-preview img {

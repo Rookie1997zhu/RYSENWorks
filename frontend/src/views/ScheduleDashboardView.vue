@@ -1,7 +1,7 @@
 <template>
   <div class="page dashboard-page">
     <div class="header-row">
-      <h2 class="page-title">{{ t('dashboard.title') }}</h2>
+      <h2 class="page-title">{{ t('dashboard.title') }}<small class="page-sub">{{ t('pageSub.dashboard') }}</small></h2>
       <div class="header-tools">
         <el-button @click="router.push({ name: 'orders' })">{{ t('nav.orders') }}</el-button>
         <el-button @click="router.push({ name: 'schedule' })">{{ t('dashboard.openCalendar') }}</el-button>
@@ -1683,7 +1683,7 @@ onBeforeUnmount(() => {
   gap: 8px;
   font-size: 14px;
   font-weight: 700;
-  color: var(--erp-ink, #141a2e);
+  color: var(--erp-ink, #1b2b32);
 }
 .metric-group-title::before {
   content: '';
@@ -1712,7 +1712,7 @@ onBeforeUnmount(() => {
   font-weight: 700;
   line-height: 1.3;
   font-variant-numeric: tabular-nums;
-  color: var(--erp-ink, #141a2e);
+  color: var(--erp-ink, #1b2b32);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1766,10 +1766,10 @@ onBeforeUnmount(() => {
   border-left: 1px solid #eceef3;
 }
 .metric-card:hover {
-  background: var(--erp-accent-softer, #f3f5fd);
+  background: var(--erp-accent-softer, #f1f8f6);
 }
 .metric-card.active {
-  background: var(--erp-accent-soft, #e6eafa);
+  background: var(--erp-accent-soft, #e0f1ed);
   box-shadow: inset 0 -2px 0 var(--erp-accent);
 }
 .metric-value {
@@ -1858,7 +1858,7 @@ onBeforeUnmount(() => {
 .stage-item:hover,
 .stage-item.active {
   border-color: var(--erp-accent);
-  background: var(--erp-accent-softer, #f3f5fd);
+  background: var(--erp-accent-softer, #f1f8f6);
 }
 .stage-name {
   font-size: 13px;

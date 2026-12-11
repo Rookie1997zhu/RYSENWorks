@@ -828,7 +828,7 @@ defineExpose({ getHtml, hasContent, clear, getMentionedUserIds })
   margin: 0 1px;
   border-radius: 4px;
   background: #ecfdf5;
-  color: var(--erp-accent, #3451d1);
+  color: var(--erp-accent, #007e73);
   font-weight: 600;
 }
 </style>

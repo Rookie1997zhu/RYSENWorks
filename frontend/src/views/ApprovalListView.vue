@@ -1,6 +1,6 @@
 <template>
   <div class="page">
-    <h2 class="page-title">{{ t('approval.title') }}</h2>
+    <h2 class="page-title">{{ t('approval.title') }}<small class="page-sub">{{ t('pageSub.approvals') }}</small></h2>
 
     <LeaveBalanceCard :balance="balance">
       <el-button v-for="item in formTypes" :key="item" plain @click="createOf(item)">
