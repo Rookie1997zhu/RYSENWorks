@@ -120,7 +120,9 @@ const loading = ref(false)
 const translating = ref(false)
 const showTranslation = ref(false)
 const translations = ref({})
+const emit = defineEmits(['status'])
 const status = ref(null)
+watch(status, (value) => emit('status', value))
 const lines = ref([])
 const linesTotal = ref(0)
 const deliveredSavingIds = ref(new Set())
@@ -297,10 +299,11 @@ watch(locale, () => {
 
 <style scoped>
 .arrival-block {
-  margin-bottom: 16px;
-  padding: 14px 16px;
-  border-radius: 10px;
-  background: #f6f7fa;
+  padding: 16px 18px;
+  border: 1px solid var(--erp-border);
+  border-radius: 12px;
+  background: var(--erp-panel);
+  box-shadow: var(--erp-shadow-panel);
 }
 .arrival-header {
   display: flex;

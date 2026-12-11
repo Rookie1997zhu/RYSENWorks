@@ -51,40 +51,22 @@
       @changed="emit('changed')"
     />
 
-    <!-- 文件区：点击打开弹窗 -->
-    <section v-if="canViewFiles" class="panel-inner files-entry-section">
-      <button type="button" class="files-entry-btn" @click="filesDialogVisible = true">
-        <span class="files-entry-main">
-          <span class="files-entry-label">{{ t('order.filesOnly') }}</span>
-          <span v-if="filesSummary" class="files-entry-meta muted">{{ filesSummary }}</span>
-        </span>
-        <span class="files-entry-action">{{ t('order.openFiles') }}</span>
-      </button>
-    </section>
-
-    <el-dialog
+    <!-- 文件区：直接显示 -->
+    <StageFileTree
       v-if="canViewFiles"
-      v-model="filesDialogVisible"
-      :title="filesDialogTitle"
-      width="920px"
-      class="files-dialog"
-      destroy-on-close
-    >
-      <StageFileTree
-        :order-id="orderId"
-        :stage="stage"
-        :can-review="canReview"
-        in-dialog
-        @changed="onFilesChanged"
-        @loaded="onFilesLoaded"
-      />
-    </el-dialog>
+      :order-id="orderId"
+      :stage="stage"
+      :can-review="canReview"
+      @changed="onFilesChanged"
+    />
 
+    <slot />
 
     <!-- 留言区：全阶段共用 -->
     <section class="comments panel-inner">
       <div class="section-head">
         <h3>{{ t('order.comments') }}</h3>
+        <span class="erp-pill stage-purchase">{{ t('order.commentsShared') }}</span>
         <SearchCapsule
           v-model="commentSearch"
           :placeholder="t('common.search')"
@@ -260,8 +242,6 @@ const sending = ref(false)
 const replyToId = ref(null)
 const commentEditorRef = ref(null)
 const translationMap = ref({})
-const filesDialogVisible = ref(false)
-const filesSummary = ref('')
 
 const purchasePoPanelRef = ref(null)
 const ordersheetPanelRef = ref(null)
@@ -316,28 +296,13 @@ const composerPlaceholder = computed(() => {
   return t('common.commentPlaceholder')
 })
 
-const filesDialogTitle = computed(() => {
-  const stageLabel = t(`order.stages.${props.stage}`)
-  return `${t('order.filesDialogTitle')} · ${stageLabel}`
-})
-
-function onFilesLoaded({ folderCount, fileCount }) {
-  filesSummary.value = t('order.filesSummary', {
-    folders: folderCount,
-    files: fileCount,
-  })
-}
-
 function refreshPurchasePoExtract() {
   purchasePoPanelRef.value?.reload?.()
 }
 
 function onFilesChanged(payload) {
-  if (payload?.summary) {
-    onFilesLoaded(payload.summary)
-  }
   refreshPurchasePoExtract()
-  // 文件区变更只更新角标与采购提取，不向订单详情/列表冒泡，避免左侧整表刷新
+  // 文件区变更只刷新采购提取，不向订单详情/列表冒泡，避免左侧整表刷新
 }
 
 function onBomChanged() {
@@ -532,20 +497,9 @@ watch(
   () => {
     translationMap.value = {}
     replyToId.value = null
-    filesSummary.value = ''
-    filesDialogVisible.value = false
     load()
   },
   { immediate: true },
-)
-
-watch(
-  () => props.stage,
-  () => {
-    // 附件计数改由打开文件弹窗后 StageFileTree @loaded 回填，避免首屏拉全量
-    filesSummary.value = ''
-    filesDialogVisible.value = false
-  },
 )
 </script>
 
@@ -554,9 +508,16 @@ watch(
   display: grid;
   gap: 16px;
 }
-.panel-inner {
-  border-top: 1px solid var(--erp-border);
-  padding-top: 16px;
+.workbench {
+  grid-template-columns: minmax(0, 1fr);
+}
+.workbench > .panel-inner {
+  margin: 0;
+  padding: 16px 18px;
+  border: 1px solid var(--erp-border);
+  border-radius: 12px;
+  background: var(--erp-panel);
+  box-shadow: var(--erp-shadow-panel);
 }
 .section-head {
   display: flex;
@@ -593,7 +554,6 @@ watch(
 .comment-list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
   margin-bottom: 12px;
   max-height: 420px;
   overflow: auto;
@@ -601,17 +561,14 @@ watch(
 .comment-thread {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 4px;
-  border-radius: 10px;
+  padding: 0 4px;
+  border-bottom: 1px solid #edf1f2;
 }
 .comment-thread.is-reply-target {
-  background: var(--erp-accent-soft, #ccfbf1);
+  background: var(--erp-accent-soft);
 }
 .comment-item {
-  background: #f8fafc;
-  border-radius: 8px;
-  padding: 10px 12px;
+  padding: 12px 0;
 }
 .comment-row {
   display: flex;
@@ -716,45 +673,6 @@ watch(
   display: flex;
   justify-content: flex-end;
 }
-.files-entry-btn {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 14px;
-  border: 1px solid var(--erp-border);
-  border-radius: 10px;
-  background: #f8fafc;
-  cursor: pointer;
-  text-align: left;
-  transition: border-color 0.15s ease, background 0.15s ease;
-}
-.files-entry-btn:hover {
-  border-color: var(--erp-accent);
-  background: var(--erp-accent-soft, #ccfbf1);
-}
-.files-entry-main {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-.files-entry-label {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--erp-ink);
-}
-.files-entry-meta {
-  font-size: 13px;
-}
-.files-entry-action {
-  flex-shrink: 0;
-  font-size: 13px;
-  color: var(--erp-accent);
-  font-weight: 600;
-}
-
 @media (max-width: 768px) {
   .section-head .search-capsule {
     width: 100%;

@@ -201,7 +201,11 @@ a {
   body.printing-order-detail .comment-head .el-button,
   body.printing-order-detail .files-dialog,
   body.printing-order-detail .delivery-change-action,
-  body.printing-order-detail .delivery-change-log {
+  body.printing-order-detail .delivery-change-log,
+  body.printing-order-detail .detail-actions,
+  body.printing-order-detail .stage-hint,
+  body.printing-order-detail .hero-change,
+  body.printing-order-detail .workbench > .file-tree-section {
     display: none !important;
   }
 
@@ -232,4 +236,67 @@ a {
   body.printing-order-detail .rich-readonly table {
     page-break-inside: avoid;
   }
+}
+
+/* 订单页通用：状态胶囊与进度条 */
+.erp-pill {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: #e9eff1;
+  color: #4d6067;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.erp-pill.plain {
+  background: transparent;
+  color: var(--erp-muted);
+  font-weight: 500;
+}
+.erp-pill.red {
+  background: #fce8eb;
+  color: #a52e41;
+}
+.erp-pill.org,
+.erp-pill.stage-warehouse {
+  background: #fff1da;
+  color: #85500f;
+}
+.erp-pill.grn,
+.erp-pill.stage-shipping,
+.erp-pill.stage-done {
+  background: #e0f3eb;
+  color: #136a52;
+}
+.erp-pill.stage-purchase {
+  background: #e6effb;
+  color: #2a5f9f;
+}
+.erp-pill.stage-production {
+  background: #eee8f8;
+  color: #6546a0;
+}
+.erp-meter {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+}
+.erp-meter-track {
+  flex: 1;
+  max-width: 90px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: #e8eeee;
+}
+.erp-meter-fill {
+  display: block;
+  height: 100%;
+  background: var(--erp-accent);
+}
+.erp-meter-fill.low {
+  background: #c9963c;
 }
