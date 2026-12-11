@@ -737,19 +737,25 @@ class OrderViewSet(viewsets.ModelViewSet):
                 request=request,
             )
 
-        if order.current_stage != Order.Stage.SHIPPING:
-            return fail(
-                "ORDER_ADVANCE_ONLY_FROM_SHIPPING",
-                "仅出货阶段可完成订单；中间阶段由上传文件自动更新",
-                request=request,
-                status=400,
-            )
-        if not canUploadOrAdvance(request.user, order.current_stage):
-            return fail("AUTH_FORBIDDEN", "无权推进当前阶段", request=request, status=403)
+        is_admin = request.user.role == "admin"
+        if not is_admin:
+            if order.current_stage != Order.Stage.SHIPPING:
+                return fail(
+                    "ORDER_ADVANCE_ONLY_FROM_SHIPPING",
+                    "仅出货阶段可完成订单；中间阶段由上传文件自动更新",
+                    request=request,
+                    status=400,
+                )
+            if not canUploadOrAdvance(request.user, order.current_stage):
+                return fail("AUTH_FORBIDDEN", "无权推进当前阶段", request=request, status=403)
         prev_stage = order.current_stage
         try:
             with transaction.atomic():
-                order.advance()
+                if is_admin:
+                    order.current_stage = Order.Stage.DONE
+                    order.save(update_fields=["current_stage", "updated_at"])
+                else:
+                    order.advance()
                 recordStageTransition(
                     order=order,
                     from_stage=prev_stage,

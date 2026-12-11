@@ -66,6 +66,15 @@ function triggerNativeDownload(url, filename) {
   document.body.removeChild(link)
 }
 
+/**
+ * 已签名附件 / 文件夹归档专用：直接交给浏览器原生下载，避免 fetch + res.blob() 把整个响应缓冲进内存。
+ */
+export function triggerSignedAttachmentDownload(url, filename) {
+  if (!url) return false
+  triggerNativeDownload(url, filename)
+  return true
+}
+
 export async function downloadFile(url, filename) {
   if (!url) return
   try {

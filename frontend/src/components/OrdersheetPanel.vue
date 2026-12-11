@@ -136,102 +136,96 @@
       </div>
     </el-dialog>
 
-    <el-dialog
+    <DocumentEditorShell
       v-model="dialogVisible"
       :title="t('ordersheet.dialogTitle')"
-      width="94%"
-      top="3vh"
-      destroy-on-close
-      class="os-dialog"
-      :close-on-press-escape="!sheetFullscreen"
+      :default-open="['info']"
       @closed="onDialogClosed"
     >
-      <el-form label-position="top" class="os-form" @submit.prevent>
-        <div class="form-grid">
-          <el-form-item :label="t('ordersheet.customerDisplay')">
-            <el-input v-model="form.customer_display" :disabled="!canWrite" />
-          </el-form-item>
-          <el-form-item :label="t('ordersheet.endCustomerDisplay')">
-            <el-input v-model="form.end_customer_display" :disabled="!canWrite" />
-          </el-form-item>
-          <el-form-item :label="t('ordersheet.orderDate')">
-            <el-date-picker
-              v-model="form.order_date"
-              type="date"
-              value-format="YYYY-MM-DD"
-              :disabled="!canWrite"
-              style="width: 100%"
-            />
-          </el-form-item>
-          <el-form-item :label="t('ordersheet.exportDate')">
-            <el-date-picker
-              v-model="form.export_date"
-              type="date"
-              value-format="YYYY-MM-DD"
-              :disabled="!canWrite"
-              style="width: 100%"
-            />
-          </el-form-item>
-          <el-form-item :label="t('ordersheet.exportMethod')">
-            <el-input v-model="form.export_method" :disabled="!canWrite" />
-          </el-form-item>
-          <el-form-item :label="t('ordersheet.note')">
-            <el-input v-model="form.note" :disabled="!canWrite" />
-          </el-form-item>
-          <el-form-item :label="t('ordersheet.designIssue')" class="span-2">
-            <el-input
-              v-model="form.design_issue"
-              type="textarea"
-              :rows="3"
-              :disabled="!canWrite"
-            />
-          </el-form-item>
-        </div>
-
-        <SheetFullscreen v-model:fullscreen="sheetFullscreen" :normal-max-height="380">
-          <template #toolbar>
-            <h4>{{ t('ordersheet.items') }}</h4>
-            <div v-if="canWrite" class="toolbar-actions">
-              <el-button size="small" @click="addItemRow">{{ t('ordersheet.addItem') }}</el-button>
-            </div>
-            <p v-if="canWrite" class="sheet-hint">{{ t('sheet.hint') }}</p>
-          </template>
-          <template #default="{ tableMaxHeight }">
-            <UniverSheet
-              v-if="dialogVisible"
-              ref="sheetRef"
-              :height="tableMaxHeight"
-              :columns="sheetColumns"
-              :items="form.items"
-              :can-write="canWrite"
-              :blank-item="blankItem"
-              :recalc-row="recalcRow"
-              :upload-image="uploadRowImage"
-              :clear-image="clearRowImage"
-              @items-change="onSheetItems"
-            />
-          </template>
-        </SheetFullscreen>
-      </el-form>
-
-      <template v-if="canWrite" #footer>
-        <div class="dialog-footer">
-          <span class="gen-status muted">
-            {{ t('ordersheet.generationStatus') }}:
-            {{ genLabel(sheet?.generation_status || 'idle') }}
-          </span>
-          <div class="footer-actions">
-            <el-button :loading="saving" @click="save('draft')">{{ t('ordersheet.saveDraft') }}</el-button>
-            <el-button type="primary" :loading="saving" @click="save('confirmed')">
-              {{ t('ordersheet.saveConfirm') }}
-            </el-button>
-            <el-button type="success" :loading="generating" @click="generateDocument">
-              {{ t('ordersheet.generateDocument') }}
-            </el-button>
-          </div>
-        </div>
+      <template #status>
+        <span class="muted">
+          {{ t('ordersheet.generationStatus') }}:
+          {{ genLabel(sheet?.generation_status || 'idle') }}
+        </span>
       </template>
-    </el-dialog>
+      <template v-if="canWrite" #actions>
+        <el-button :loading="saving" @click="save('draft')">{{ t('ordersheet.saveDraft') }}</el-button>
+        <el-button type="primary" :loading="saving" @click="save('confirmed')">
+          {{ t('ordersheet.saveConfirm') }}
+        </el-button>
+        <el-button type="success" :loading="generating" @click="generateDocument">
+          {{ t('ordersheet.generateDocument') }}
+        </el-button>
+      </template>
+      <template #info>
+        <el-collapse-item name="info" :title="t('common.basicInfo')">
+          <el-form label-position="top" class="os-form" @submit.prevent>
+            <div class="doc-editor-fields">
+              <el-form-item :label="t('ordersheet.customerDisplay')">
+                <el-input v-model="form.customer_display" :disabled="!canWrite" />
+              </el-form-item>
+              <el-form-item :label="t('ordersheet.endCustomerDisplay')">
+                <el-input v-model="form.end_customer_display" :disabled="!canWrite" />
+              </el-form-item>
+              <el-form-item :label="t('ordersheet.orderDate')">
+                <el-date-picker
+                  v-model="form.order_date"
+                  type="date"
+                  value-format="YYYY-MM-DD"
+                  :disabled="!canWrite"
+                  style="width: 100%"
+                />
+              </el-form-item>
+              <el-form-item :label="t('ordersheet.exportDate')">
+                <el-date-picker
+                  v-model="form.export_date"
+                  type="date"
+                  value-format="YYYY-MM-DD"
+                  :disabled="!canWrite"
+                  style="width: 100%"
+                />
+              </el-form-item>
+              <el-form-item :label="t('ordersheet.exportMethod')">
+                <el-input v-model="form.export_method" :disabled="!canWrite" />
+              </el-form-item>
+              <el-form-item :label="t('ordersheet.note')">
+                <el-input v-model="form.note" :disabled="!canWrite" />
+              </el-form-item>
+              <el-form-item :label="t('ordersheet.designIssue')" class="span-2">
+                <el-input
+                  v-model="form.design_issue"
+                  type="textarea"
+                  :rows="2"
+                  :disabled="!canWrite"
+                />
+              </el-form-item>
+            </div>
+          </el-form>
+        </el-collapse-item>
+      </template>
+      <template #toolbar>
+        <h4>{{ t('ordersheet.items') }}</h4>
+        <div v-if="canWrite" class="toolbar-actions">
+          <el-button size="small" @click="addItemRow">{{ t('ordersheet.addItem') }}</el-button>
+        </div>
+        <p v-if="canWrite" class="sheet-hint">{{ t('sheet.hint') }}</p>
+      </template>
+      <template #table="{ tableHeight }">
+        <DocumentItemsTable
+          v-if="dialogVisible"
+          ref="sheetRef"
+          :height="tableHeight"
+          :columns="sheetColumns"
+          :items="form.items"
+          :can-write="canWrite"
+          :blank-item="blankItem"
+          :recalc-row="recalcRow"
+          :upload-image="uploadRowImage"
+          :clear-image="clearRowImage"
+          @items-change="onSheetItems"
+        />
+      </template>
+    </DocumentEditorShell>
     <DocumentSmartImportDialog
       v-model="smartImportVisible"
       :order-id="orderId"
@@ -247,7 +241,8 @@ import { computed, defineAsyncComponent, inject, onBeforeUnmount, reactive, ref,
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import EmptyState from '@/components/EmptyState.vue'
-import SheetFullscreen from '@/components/SheetFullscreen.vue'
+import DocumentEditorShell from '@/components/DocumentEditorShell.vue'
+import DocumentItemsTable from '@/components/DocumentItemsTable.vue'
 import {
   ordersheetCreateApi,
   ordersheetDeleteApi,
@@ -263,7 +258,6 @@ import { useAuthStore } from '@/stores/auth'
 import { downloadFile } from '@/utils/fileDownload'
 import { registerPoll, unregisterPoll } from '@/utils/pollScheduler'
 
-const UniverSheet = defineAsyncComponent(() => import('@/components/UniverSheet.vue'))
 const DocumentSmartImportDialog = defineAsyncComponent(() => import('@/components/DocumentSmartImportDialog.vue'))
 const PdfViewer = defineAsyncComponent(() => import('@/components/PdfViewer.vue'))
 

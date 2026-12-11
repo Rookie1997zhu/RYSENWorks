@@ -55,7 +55,7 @@
               {{ t('order.completeProduction') }}
             </el-button>
             <el-button
-              v-if="isSampleOrder ? canManageSampleLifecycle && order.current_stage === 'order' : (order.current_stage === 'shipping' && auth.canUploadOrAdvance('shipping'))"
+              v-if="isSampleOrder ? canManageSampleLifecycle && order.current_stage === 'order' : (order.current_stage !== 'done' && (auth.isAdmin || (order.current_stage === 'shipping' && auth.canUploadOrAdvance('shipping'))))"
               type="primary"
               @click="advance"
               :loading="advancing"
@@ -1245,7 +1245,7 @@ defineExpose({ reload: load })
   background: #fff;
   color: var(--erp-accent);
   font-weight: 700;
-  box-shadow: 0 0 0 1px var(--erp-accent), 0 2px 6px rgba(52, 81, 209, 0.16);
+  box-shadow: 0 0 0 1px var(--erp-accent), 0 2px 6px rgba(0, 126, 115, 0.16);
 }
 
 @media (max-width: 768px) {

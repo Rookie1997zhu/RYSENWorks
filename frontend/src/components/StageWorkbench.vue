@@ -235,7 +235,6 @@ import OrdersheetPanel from '@/components/OrdersheetPanel.vue'
 import PurchasePoExtractPanel from '@/components/PurchasePoExtractPanel.vue'
 import ProductionReportPanel from '@/components/ProductionReportPanel.vue'
 import QualityInspectionPanel from '@/components/QualityInspectionPanel.vue'
-import { prefetchUniver } from '@/composables/prefetchUniver'
 import { useAuthStore } from '@/stores/auth'
 import { downloadFile } from '@/utils/fileDownload'
 import { formatDateTime } from '@/utils/formatDateTime'
@@ -287,7 +286,6 @@ let univerIdleViaTimeout = false
 onMounted(() => {
   const run = () => {
     univerIdleHandle = null
-    prefetchUniver(locale.value).catch(() => {})
   }
   if (typeof window.requestIdleCallback === 'function') {
     univerIdleViaTimeout = false

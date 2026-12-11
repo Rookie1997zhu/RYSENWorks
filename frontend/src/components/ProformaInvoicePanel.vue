@@ -150,112 +150,140 @@
       </div>
     </el-dialog>
 
-    <el-dialog
+    <DocumentEditorShell
       v-model="dialogVisible"
       :title="t('proforma.dialogTitle')"
-      width="94%"
-      top="3vh"
-      destroy-on-close
-      class="pi-dialog"
-      :close-on-press-escape="!sheetFullscreen"
+      :default-open="['info']"
       @closed="onDialogClosed"
     >
-      <el-form label-position="top" class="pi-form" @submit.prevent>
-        <h4 class="sub-title">{{ t('proforma.piNo') }} / {{ t('proforma.issueDate') }}</h4>
-        <div class="form-grid">
-          <el-form-item :label="t('proforma.piNo')">
-            <el-input v-model="form.pi_no" :disabled="!canWrite" />
-          </el-form-item>
-          <el-form-item :label="t('proforma.issueDate')">
-            <el-date-picker
-              v-model="form.issue_date"
-              type="date"
-              value-format="YYYY-MM-DD"
-              :disabled="!canWrite"
-              style="width: 100%"
-              @change="onIssueDateChange"
-            />
-          </el-form-item>
-          <el-form-item :label="t('proforma.status')">
-            <el-tag :type="form.status === 'confirmed' ? 'success' : 'info'">
-              {{ statusLabel(form.status) }}
-            </el-tag>
-          </el-form-item>
-        </div>
-
-        <h4 class="sub-title">{{ t('proforma.customer') }}</h4>
-        <div class="form-grid">
-          <el-form-item :label="t('proforma.selectCustomer')">
-            <el-select
-              v-model="form.customer"
-              filterable
-              :disabled="!canWrite"
-              style="width: 100%"
-              @change="onCustomerChange"
-            >
-              <el-option
-                v-for="c in customers"
-                :key="c.id"
-                :label="c.display_name || c.name"
-                :value="c.id"
-              />
-            </el-select>
-          </el-form-item>
-          <el-form-item :label="t('proforma.customerName')">
-            <el-input v-model="form.customer_name" :disabled="!canWrite" @input="markSnapshotDirty" />
-          </el-form-item>
-          <el-form-item :label="t('proforma.customerContact')">
-            <el-input v-model="form.customer_contact" :disabled="!canWrite" @input="markSnapshotDirty" />
-          </el-form-item>
-          <el-form-item :label="t('proforma.customerPhone')">
-            <el-input v-model="form.customer_phone" :disabled="!canWrite" @input="markSnapshotDirty" />
-          </el-form-item>
-          <el-form-item :label="t('proforma.customerFax')">
-            <el-input v-model="form.customer_fax" :disabled="!canWrite" />
-          </el-form-item>
-          <el-form-item :label="t('proforma.customerAddress')" class="span-2">
-            <el-input
-              v-model="form.customer_address"
-              type="textarea"
-              :rows="2"
-              :disabled="!canWrite"
-              @input="markSnapshotDirty"
-            />
-          </el-form-item>
-          <el-form-item :label="t('proforma.logisticsNote')" class="span-2">
-            <el-input v-model="form.logistics_note" :disabled="!canWrite" />
-          </el-form-item>
-        </div>
-
-        <SheetFullscreen
-          v-model:fullscreen="sheetFullscreen"
-          :normal-max-height="380"
-        >
-          <template #toolbar>
-            <h4>{{ t('proforma.items') }}</h4>
-            <div v-if="canWrite" class="toolbar-actions">
-              <el-button size="small" @click="pickerVisible = true">{{ t('proforma.pickStock') }}</el-button>
-              <el-button size="small" @click="addItemRow">{{ t('proforma.addItem') }}</el-button>
+      <template #status>
+        <el-tag :type="form.status === 'confirmed' ? 'success' : 'info'">
+          {{ statusLabel(form.status) }}
+        </el-tag>
+        <span class="muted">
+          {{ t('proforma.generationStatus') }}: {{ genLabel(proforma?.generation_status || form._gen) }}
+        </span>
+      </template>
+      <template v-if="canWrite" #actions>
+        <el-button :loading="saving" @click="save('draft')">{{ t('proforma.saveDraft') }}</el-button>
+        <el-button type="primary" :loading="saving" @click="save('confirmed')">
+          {{ t('proforma.saveConfirm') }}
+        </el-button>
+        <el-button type="success" :loading="generating" @click="generateDocument">
+          {{ t('proforma.generateDocument') }}
+        </el-button>
+      </template>
+      <template #info>
+        <el-form label-position="top" class="pi-form" @submit.prevent>
+          <el-collapse-item name="info" :title="t('common.basicInfo')">
+            <div class="doc-editor-fields">
+              <el-form-item :label="t('proforma.piNo')">
+                <el-input v-model="form.pi_no" :disabled="!canWrite" />
+              </el-form-item>
+              <el-form-item :label="t('proforma.issueDate')">
+                <el-date-picker
+                  v-model="form.issue_date"
+                  type="date"
+                  value-format="YYYY-MM-DD"
+                  :disabled="!canWrite"
+                  style="width: 100%"
+                  @change="onIssueDateChange"
+                />
+              </el-form-item>
+              <el-form-item :label="t('proforma.selectCustomer')">
+                <el-select
+                  v-model="form.customer"
+                  filterable
+                  :disabled="!canWrite"
+                  style="width: 100%"
+                  @change="onCustomerChange"
+                >
+                  <el-option
+                    v-for="c in customers"
+                    :key="c.id"
+                    :label="c.display_name || c.name"
+                    :value="c.id"
+                  />
+                </el-select>
+              </el-form-item>
+              <el-form-item :label="t('proforma.customerName')">
+                <el-input v-model="form.customer_name" :disabled="!canWrite" @input="markSnapshotDirty" />
+              </el-form-item>
+              <el-form-item :label="t('proforma.customerContact')">
+                <el-input v-model="form.customer_contact" :disabled="!canWrite" @input="markSnapshotDirty" />
+              </el-form-item>
+              <el-form-item :label="t('proforma.customerPhone')">
+                <el-input v-model="form.customer_phone" :disabled="!canWrite" @input="markSnapshotDirty" />
+              </el-form-item>
+              <el-form-item :label="t('proforma.customerFax')">
+                <el-input v-model="form.customer_fax" :disabled="!canWrite" />
+              </el-form-item>
+              <el-form-item :label="t('proforma.customerAddress')" class="span-2">
+                <el-input
+                  v-model="form.customer_address"
+                  type="textarea"
+                  :rows="2"
+                  :disabled="!canWrite"
+                  @input="markSnapshotDirty"
+                />
+              </el-form-item>
+              <el-form-item :label="t('proforma.logisticsNote')" class="span-2">
+                <el-input v-model="form.logistics_note" :disabled="!canWrite" />
+              </el-form-item>
             </div>
-            <p v-if="canWrite" class="sheet-hint">{{ t('sheet.hint') }}</p>
-          </template>
-          <template #default="{ tableMaxHeight }">
-            <UniverSheet
-              v-if="dialogVisible"
-              ref="sheetRef"
-              :height="tableMaxHeight"
-              :columns="sheetColumns"
-              :items="form.items"
-              :can-write="canWrite"
-              :blank-item="blankItem"
-              :recalc-row="recalcRow"
-              :upload-image="uploadRowImage"
-              :clear-image="clearRowImage"
-              @items-change="onSheetItems"
-            />
-          </template>
-        </SheetFullscreen>
+          </el-collapse-item>
 
+          <el-collapse-item name="terms" :title="t('proforma.paymentTerms')">
+            <div class="doc-editor-fields">
+              <el-form-item :label="t('proforma.offerNote')" class="span-2">
+                <el-input v-model="form.offer_note" type="textarea" :rows="2" :disabled="!canWrite" />
+              </el-form-item>
+              <el-form-item :label="t('proforma.paymentTerms')" class="span-2">
+                <el-input v-model="form.payment_terms" type="textarea" :rows="2" :disabled="!canWrite" />
+              </el-form-item>
+              <el-form-item :label="t('proforma.remark')" class="span-2">
+                <el-input v-model="form.remark" type="textarea" :rows="2" :disabled="!canWrite" />
+              </el-form-item>
+              <el-form-item :label="t('proforma.exchangeRate')">
+                <el-input v-model="form.exchange_rate" :disabled="!canWrite" />
+              </el-form-item>
+              <el-form-item :label="t('proforma.orderAmountKrw')">
+                <el-input v-model="form.order_amount_krw" :disabled="!canWrite" />
+              </el-form-item>
+              <el-form-item :label="t('proforma.freightNote')">
+                <el-input v-model="form.freight_note" :disabled="!canWrite" />
+              </el-form-item>
+              <el-form-item :label="t('proforma.freightAmount')">
+                <el-input v-model="form.freight_amount" :disabled="!canWrite" />
+              </el-form-item>
+            </div>
+          </el-collapse-item>
+        </el-form>
+      </template>
+      <template #toolbar>
+        <h4>{{ t('proforma.items') }}</h4>
+        <div v-if="canWrite" class="toolbar-actions">
+          <el-button size="small" @click="pickerVisible = true">{{ t('proforma.pickStock') }}</el-button>
+          <el-button size="small" @click="addItemRow">{{ t('proforma.addItem') }}</el-button>
+        </div>
+        <p v-if="canWrite" class="sheet-hint">{{ t('sheet.hint') }}</p>
+      </template>
+      <template #table="{ tableHeight }">
+        <DocumentItemsTable
+          v-if="dialogVisible"
+          ref="sheetRef"
+          :height="tableHeight"
+          :columns="sheetColumns"
+          :items="form.items"
+          :can-write="canWrite"
+          :blank-item="blankItem"
+          :recalc-row="recalcRow"
+          :upload-image="uploadRowImage"
+          :clear-image="clearRowImage"
+          @items-change="onSheetItems"
+        />
+      </template>
+      <template #extra>
         <h4 class="sub-title">{{ t('proforma.summary') }}</h4>
         <div class="summary-grid">
           <div><span class="label">{{ t('proforma.quantity') }}</span><strong>{{ summary.quantity }}</strong></div>
@@ -264,49 +292,8 @@
           <div><span class="label">{{ t('proforma.profitTotal') }}</span><strong>{{ summary.profit_total }}</strong></div>
           <div><span class="label">{{ t('proforma.percentage') }}</span><strong>{{ summary.percentage }}</strong></div>
         </div>
-
-        <div class="form-grid">
-          <el-form-item :label="t('proforma.offerNote')" class="span-2">
-            <el-input v-model="form.offer_note" type="textarea" :rows="2" :disabled="!canWrite" />
-          </el-form-item>
-          <el-form-item :label="t('proforma.paymentTerms')" class="span-2">
-            <el-input v-model="form.payment_terms" type="textarea" :rows="2" :disabled="!canWrite" />
-          </el-form-item>
-          <el-form-item :label="t('proforma.remark')" class="span-2">
-            <el-input v-model="form.remark" type="textarea" :rows="2" :disabled="!canWrite" />
-          </el-form-item>
-          <el-form-item :label="t('proforma.exchangeRate')">
-            <el-input v-model="form.exchange_rate" :disabled="!canWrite" />
-          </el-form-item>
-          <el-form-item :label="t('proforma.orderAmountKrw')">
-            <el-input v-model="form.order_amount_krw" :disabled="!canWrite" />
-          </el-form-item>
-          <el-form-item :label="t('proforma.freightNote')">
-            <el-input v-model="form.freight_note" :disabled="!canWrite" />
-          </el-form-item>
-          <el-form-item :label="t('proforma.freightAmount')">
-            <el-input v-model="form.freight_amount" :disabled="!canWrite" />
-          </el-form-item>
-        </div>
-      </el-form>
-
-      <template v-if="canWrite" #footer>
-        <div class="dialog-footer">
-          <span class="gen-status muted">
-            {{ t('proforma.generationStatus') }}: {{ genLabel(proforma?.generation_status || form._gen) }}
-          </span>
-          <div class="footer-actions">
-            <el-button :loading="saving" @click="save('draft')">{{ t('proforma.saveDraft') }}</el-button>
-            <el-button type="primary" :loading="saving" @click="save('confirmed')">
-              {{ t('proforma.saveConfirm') }}
-            </el-button>
-            <el-button type="success" :loading="generating" @click="generateDocument">
-              {{ t('proforma.generateDocument') }}
-            </el-button>
-          </div>
-        </div>
       </template>
-    </el-dialog>
+    </DocumentEditorShell>
 
     <StockItemPicker v-model="pickerVisible" @confirm="onPickStock" />
     <DocumentSmartImportDialog
@@ -325,9 +312,8 @@ import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import StockItemPicker from '@/components/StockItemPicker.vue'
 import EmptyState from '@/components/EmptyState.vue'
-import SheetFullscreen from '@/components/SheetFullscreen.vue'
-
-const UniverSheet = defineAsyncComponent(() => import('@/components/UniverSheet.vue'))
+import DocumentEditorShell from '@/components/DocumentEditorShell.vue'
+import DocumentItemsTable from '@/components/DocumentItemsTable.vue'
 const DocumentSmartImportDialog = defineAsyncComponent(() => import('@/components/DocumentSmartImportDialog.vue'))
 import {
   customerListApi,

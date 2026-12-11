@@ -230,7 +230,7 @@
         <p v-if="canWrite" class="sheet-hint sheet-hint-full">{{ t('sheet.hint') }}</p>
       </template>
       <template #table="{ tableHeight }">
-        <UniverSheet
+        <DocumentItemsTable
           v-if="dialogVisible"
           ref="sheetRef"
           :height="tableHeight"
@@ -276,7 +276,7 @@ import BomSmartImportDialog from '@/components/BomSmartImportDialog.vue'
 import DocumentEditorShell from '@/components/DocumentEditorShell.vue'
 import EmptyState from '@/components/EmptyState.vue'
 
-const UniverSheet = defineAsyncComponent(() => import('@/components/UniverSheet.vue'))
+import DocumentItemsTable from '@/components/DocumentItemsTable.vue'
 import {
   bomCreateApi,
   bomDeleteApi,

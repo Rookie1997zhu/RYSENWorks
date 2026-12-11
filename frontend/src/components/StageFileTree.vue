@@ -3,7 +3,13 @@
     <div class="section-head">
       <h3 v-if="!inDialog">{{ t('order.filesOnly') }}</h3>
       <div class="folder-toolbar" :class="{ 'toolbar-only': inDialog }">
-        <el-button v-if="canDownloadFolder" size="small" :loading="currentFolderDownloading" @click="downloadCurrentFolder">
+        <el-button
+          v-if="canDownloadFolder"
+          size="small"
+          :loading="isFolderPreparing(currentFolderId)"
+          :disabled="isFolderPreparing(currentFolderId)"
+          @click="downloadCurrentFolder"
+        >
           {{ currentFolderDownloadLabel }}
         </el-button>
         <el-button v-if="currentFolderId != null" size="small" @click="goUp">
@@ -113,7 +119,8 @@
             v-if="canDownloadFolder"
             size="small"
             text
-            :loading="folderDownloadingId === folder.id"
+            :loading="isFolderPreparing(folder.id)"
+            :disabled="isFolderPreparing(folder.id)"
             @click.stop="downloadFolder(folder)"
           >
             {{ folderDownloadLabel(folder.id) }}
@@ -142,6 +149,7 @@
       <div v-for="f in currentFiles" :key="'file-' + f.id" class="explorer-row file-row">
         <div class="col-name file-name-cell">
           <AttachmentFileRow
+            :ref="(el) => setFileRowRef(f.id, el)"
             :file-url="f.file_url"
             :preview-pdf-url="f.preview_pdf_url"
             :filename="f.original_name"
@@ -151,39 +159,49 @@
             :review-status="f.review_status"
             :meta-text="metaOf(f)"
             :reject-reason="f.review_status === 'rejected' ? f.reject_reason : ''"
-          >
-            <template #actions>
-              <template v-if="canReview && f.review_status === 'pending'">
-                <el-button size="small" type="success" @click="onReview(f.id, 'approve')">
-                  {{ t('order.approve') }}
-                </el-button>
-                <el-button size="small" type="danger" @click="openReject(f)">
-                  {{ t('order.reject') }}
-                </el-button>
-              </template>
-              <el-button v-if="canUpload" size="small" plain @click="openMoveFile(f)">
-                {{ t('order.moveFile') }}
-              </el-button>
-              <el-button
-                v-if="auth.canDeleteAttachment(f)"
-                size="small"
-                type="danger"
-                plain
-                :loading="deletingFileId === f.id"
-                :disabled="deletingFileId != null || deletingFolderId != null"
-                @click="removeFile(f)"
-              >
-                {{ t('order.deleteFile') }}
-              </el-button>
-            </template>
-          </AttachmentFileRow>
+            hide-actions
+          />
         </div>
         <span class="col-type">
           <FileKindBadge v-bind="fileKindProps(f)" show-label />
         </span>
         <span class="col-size muted">{{ formatFileSizeMb(f.file_size) }}</span>
         <span class="col-time muted">{{ formatTime(f.created_at) }}</span>
-        <div class="col-actions" />
+        <div class="col-actions">
+          <el-button
+            size="small"
+            plain
+            :disabled="['pending', 'processing'].includes(f.conversion_status)"
+            @click="previewFile(f.id)"
+          >
+            {{ t('order.preview') }}
+          </el-button>
+          <el-button size="small" plain @click="downloadFileRow(f.id)">
+            {{ t('order.download') }}
+          </el-button>
+          <template v-if="canReview && f.review_status === 'pending'">
+            <el-button size="small" type="success" @click="onReview(f.id, 'approve')">
+              {{ t('order.approve') }}
+            </el-button>
+            <el-button size="small" type="danger" @click="openReject(f)">
+              {{ t('order.reject') }}
+            </el-button>
+          </template>
+          <el-button v-if="canUpload" size="small" plain @click="openMoveFile(f)">
+            {{ t('order.moveFile') }}
+          </el-button>
+          <el-button
+            v-if="auth.canDeleteAttachment(f)"
+            size="small"
+            type="danger"
+            plain
+            :loading="deletingFileId === f.id"
+            :disabled="deletingFileId != null || deletingFolderId != null"
+            @click="removeFile(f)"
+          >
+            {{ t('order.deleteFile') }}
+          </el-button>
+        </div>
       </div>
     </div>
 
@@ -251,7 +269,7 @@ import { useAuthStore } from '@/stores/auth'
 import AttachmentFileRow from '@/components/AttachmentFileRow.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import FileKindBadge from '@/components/FileKindBadge.vue'
-import { downloadFile } from '@/utils/fileDownload'
+import { triggerSignedAttachmentDownload } from '@/utils/fileDownload'
 import { getFileKind } from '@/utils/filePreview'
 import { collectDropFileEntries, segmentsFromRelativePath } from '@/utils/folderUpload'
 import { formatDateTime } from '@/utils/formatDateTime'
@@ -305,9 +323,57 @@ let pendingUploadFiles = []
 let pendingUploadFlushTimer = null
 let uploadAbortController = null
 let uploadCancelRequested = false
-const currentFolderDownloading = ref(false)
-const folderDownloadingId = ref(null)
 const folderDownloadState = ref({})
+const folderDownloadTimers = new Map()
+const fileRowRefs = new Map()
+
+function setFileRowRef(fileId, el) {
+  if (el) fileRowRefs.set(fileId, el)
+  else fileRowRefs.delete(fileId)
+}
+
+function previewFile(fileId) {
+  fileRowRefs.get(fileId)?.openPreview?.()
+}
+
+function downloadFileRow(fileId) {
+  fileRowRefs.get(fileId)?.onDownload?.()
+}
+
+function folderDownloadKey(folderId) {
+  return folderId === null || folderId === undefined ? 'root' : String(folderId)
+}
+
+function isFolderPreparing(folderId) {
+  return folderDownloadState.value[folderDownloadKey(folderId)] === 'preparing'
+}
+
+function setFolderDownloadState(folderId, state) {
+  const key = folderDownloadKey(folderId)
+  const existingTimer = folderDownloadTimers.get(key)
+  if (existingTimer) {
+    clearTimeout(existingTimer)
+    folderDownloadTimers.delete(key)
+  }
+  if (!state) {
+    const next = { ...folderDownloadState.value }
+    delete next[key]
+    folderDownloadState.value = next
+    return
+  }
+  folderDownloadState.value = { ...folderDownloadState.value, [key]: state }
+  if (state === 'started' || state === 'failed') {
+    const timer = setTimeout(() => {
+      folderDownloadTimers.delete(key)
+      const next = { ...folderDownloadState.value }
+      if (next[key] === state) {
+        delete next[key]
+        folderDownloadState.value = next
+      }
+    }, 3000)
+    folderDownloadTimers.set(key, timer)
+  }
+}
 const deletingFileId = ref(null)
 const deletingFolderId = ref(null)
 
@@ -321,12 +387,14 @@ const canDownloadFolder = computed(() => auth.canViewStageFiles(props.stage))
 const canReview = computed(() => props.canReview)
 
 const currentFolderDownloadLabel = computed(() => {
-  if (currentFolderDownloading.value) return t('order.folderDownloadPreparing')
+  const state = folderDownloadState.value[folderDownloadKey(currentFolderId.value)]
+  if (state === 'preparing') return t('order.folderDownloadPreparing')
+  if (state === 'started') return t('order.folderDownloadStarted')
   return t('order.downloadCurrentFolder')
 })
 
 function folderDownloadLabel(folderId) {
-  const state = folderDownloadState.value[folderId]
+  const state = folderDownloadState.value[folderDownloadKey(folderId)]
   if (state === 'preparing') return t('order.folderDownloadPreparing')
   if (state === 'started') return t('order.folderDownloadStarted')
   return t('order.downloadFolder')
@@ -337,43 +405,29 @@ async function issueFolderArchive(folderId) {
   return res.data?.url
 }
 
-async function downloadFolderArchive(folderId, filenameHint) {
-  const url = await issueFolderArchive(folderId)
-  if (!url) throw new Error('missing url')
-  await downloadFile(url, `${filenameHint || 'folder'}.zip`)
+async function startFolderDownload(folderId, filenameHint) {
+  if (isFolderPreparing(folderId)) return
+  setFolderDownloadState(folderId, 'preparing')
+  try {
+    const url = await issueFolderArchive(folderId)
+    if (!url) throw new Error(t('order.folderDownloadFailed'))
+    const ok = triggerSignedAttachmentDownload(url, `${filenameHint || 'folder'}.zip`)
+    if (!ok) throw new Error(t('order.folderDownloadFailed'))
+    setFolderDownloadState(folderId, 'started')
+    ElMessage.success(t('order.folderDownloadStarted'))
+  } catch (e) {
+    setFolderDownloadState(folderId, 'failed')
+    ElMessage.error(e?.message || t('order.folderDownloadFailed'))
+  }
 }
 
 async function downloadCurrentFolder() {
-  currentFolderDownloading.value = true
-  try {
-    const label = currentFolderLabel.value.replace(/[\\/:*?"<>|]/g, '_')
-    await downloadFolderArchive(currentFolderId.value, label)
-    ElMessage.success(t('order.folderDownloadStarted'))
-  } catch (e) {
-    ElMessage.error(e?.message || t('order.folderDownloadFailed'))
-  } finally {
-    currentFolderDownloading.value = false
-  }
+  const label = currentFolderLabel.value.replace(/[\\/:*?"<>|]/g, '_')
+  await startFolderDownload(currentFolderId.value, label)
 }
 
 async function downloadFolder(folder) {
-  folderDownloadingId.value = folder.id
-  folderDownloadState.value = { ...folderDownloadState.value, [folder.id]: 'preparing' }
-  try {
-    await downloadFolderArchive(folder.id, folder.name)
-    folderDownloadState.value = { ...folderDownloadState.value, [folder.id]: 'started' }
-    ElMessage.success(t('order.folderDownloadStarted'))
-  } catch (e) {
-    folderDownloadState.value = { ...folderDownloadState.value, [folder.id]: 'failed' }
-    ElMessage.error(e?.message || t('order.folderDownloadFailed'))
-  } finally {
-    folderDownloadingId.value = null
-    setTimeout(() => {
-      const next = { ...folderDownloadState.value }
-      delete next[folder.id]
-      folderDownloadState.value = next
-    }, 3000)
-  }
+  await startFolderDownload(folder.id, folder.name)
 }
 
 const panelFiles = computed(() =>
@@ -1203,7 +1257,7 @@ defineExpose({ reload: load })
 .col-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px;
+  gap: 4px;
   justify-content: flex-end;
   min-width: 0;
   align-items: center;

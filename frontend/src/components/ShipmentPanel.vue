@@ -292,7 +292,7 @@
           <p v-if="canWrite" class="sheet-hint sheet-hint-full">{{ t('sheet.hint') }}</p>
         </template>
         <template #table="{ tableHeight }">
-          <UniverSheet
+          <DocumentItemsTable
             v-if="editorVisible"
             ref="sheetRef"
             :height="tableHeight"
@@ -335,7 +335,7 @@ import { useAuthStore } from '@/stores/auth'
 import DocumentEditorShell from '@/components/DocumentEditorShell.vue'
 import EmptyState from '@/components/EmptyState.vue'
 
-const UniverSheet = defineAsyncComponent(() => import('@/components/UniverSheet.vue'))
+import DocumentItemsTable from '@/components/DocumentItemsTable.vue'
 const DocumentSmartImportDialog = defineAsyncComponent(() => import('@/components/DocumentSmartImportDialog.vue'))
 import { registerPoll, unregisterPoll } from '@/utils/pollScheduler'
 

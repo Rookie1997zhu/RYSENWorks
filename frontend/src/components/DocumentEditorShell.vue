@@ -1,15 +1,16 @@
 <template>
   <el-dialog
     :model-value="modelValue"
-    fullscreen
     append-to-body
     destroy-on-close
+    align-center
     :show-close="false"
     :close-on-press-escape="false"
     :close-on-click-modal="false"
-    class="doc-editor-dialog"
+    class="doc-editor-dialog doc-editor-a4"
     @update:model-value="onVisible"
     @opened="measure"
+    @closed="emit('closed')"
   >
     <template #header>
       <div class="doc-editor-bar">
@@ -51,7 +52,7 @@ const props = defineProps({
   defaultOpen: { type: Array, default: () => [] },
 })
 
-const emit = defineEmits(['update:modelValue', 'resized'])
+const emit = defineEmits(['update:modelValue', 'resized', 'closed'])
 const { t } = useI18n()
 const openNames = ref([])
 const measureRef = ref(null)
@@ -99,18 +100,24 @@ onBeforeUnmount(() => observer?.disconnect())
 </script>
 
 <style>
-.el-dialog.is-fullscreen:has(.doc-editor-body) {
+.el-dialog.doc-editor-a4 {
+  width: min(1680px, 96vw) !important;
+  height: min(860px, 92vh);
+  max-width: 96vw;
+  max-height: 92vh;
   display: flex;
   flex-direction: column;
-  margin: 0;
-  border-radius: 0;
+  margin: 0 auto;
+  border-radius: 6px;
+  box-shadow: 0 12px 36px rgba(15, 23, 42, 0.18);
+  overflow: hidden;
 }
-.el-dialog.is-fullscreen:has(.doc-editor-body) .el-dialog__header {
+.el-dialog.doc-editor-a4 .el-dialog__header {
   margin: 0;
   padding: 10px 16px;
   border-bottom: 1px solid var(--el-border-color-lighter);
 }
-.el-dialog.is-fullscreen:has(.doc-editor-body) .el-dialog__body {
+.el-dialog.doc-editor-a4 .el-dialog__body {
   flex: 1;
   min-height: 0;
   overflow: hidden;
