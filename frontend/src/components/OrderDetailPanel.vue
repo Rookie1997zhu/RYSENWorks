@@ -1,7 +1,15 @@
 <template>
   <div class="detail-panel" v-loading="loading">
     <div v-if="order" class="detail-inner">
+      <div class="detail-head">
+        <div class="detail-heading">
+          <h1>{{ t('order.detailTitle') }}</h1>
+          <p>{{ t('order.detailSubtitle') }}</p>
+        </div>
       <div class="detail-actions">
+        <el-button v-if="showClose" :icon="ArrowLeft" @click="emit('close')">
+          {{ t('order.backToList') }}
+        </el-button>
         <el-button
           v-if="order && !loading && auth.canManageOrders"
           @click="emit('request-duplicate', order)"
@@ -22,9 +30,6 @@
         >
           {{ t('order.delete') }}
         </el-button>
-        <el-button v-if="showClose" @click="emit('close')">
-          {{ t('order.closeDetail') }}
-        </el-button>
         <el-button
           v-if="!isSampleOrder && order.current_stage === 'production' && auth.canUploadOrAdvance('production')"
           type="primary"
@@ -41,6 +46,7 @@
         >
           {{ isSampleOrder ? t('order.sampleComplete') : t('order.completeOrder') }}
         </el-button>
+      </div>
       </div>
 
       <div class="card-block hero">
@@ -389,7 +395,7 @@
 import { computed, defineAsyncComponent, nextTick, provide, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Box, Document, Download, Picture, Setting, Van } from '@element-plus/icons-vue'
+import { ArrowLeft, Box, Document, Download, Picture, Setting, Van } from '@element-plus/icons-vue'
 import {
   orderAdvanceApi,
   orderCompleteProductionApi,
@@ -1039,6 +1045,22 @@ defineExpose({ reload: load })
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 14px;
+}
+.detail-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.detail-heading h1 {
+  margin: 0;
+  font-size: 22px;
+}
+.detail-heading p {
+  margin: 4px 0 0;
+  color: var(--erp-muted);
+  font-size: 13px;
 }
 .detail-actions {
   display: flex;

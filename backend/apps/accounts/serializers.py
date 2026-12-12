@@ -33,6 +33,14 @@ def avatarUrl(user, request=None) -> str:
     return url
 
 
+class MeProfileSerializer(serializers.ModelSerializer):
+    """个人中心可自助修改的字段。"""
+
+    class Meta:
+        model = User
+        fields = ("first_name", "email")
+
+
 class UserSerializer(serializers.ModelSerializer):
     wechat_bound = serializers.SerializerMethodField()
     customer_name = serializers.CharField(source="customer.name", read_only=True, default="")

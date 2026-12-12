@@ -552,6 +552,9 @@ def category_tree(prefix):
     }
     if len(prefix) == 4:
         return _tree_from_heading(codes, categories)
+    if not prefix:
+        # HS 没有第 00 章：这类编码是源文件里 7~9 位的中间级条目被左侧补零而来
+        codes = [row for row in codes if not row[0].startswith("00")]
     if len(prefix) == 6:
         return [_leaf(code, ko, en, categories.get(code)) for code, ko, en in codes]
     label_field = "chapter_2" if not prefix else "heading_4"

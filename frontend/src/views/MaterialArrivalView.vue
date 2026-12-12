@@ -1,12 +1,25 @@
 <template>
   <div class="page">
     <div class="title-row">
-      <h2 class="page-title">{{ t('arrival.title') }}<small class="page-sub">{{ t('pageSub.arrivals') }}</small></h2>
+      <div class="title-text">
+        <h1>{{ t('arrival.title') }}</h1>
+        <p class="muted">
+          <template v-if="latest">
+            {{ t('arrival.latest', { name: latest.actor_name || '—', sheet: latest.sheet_name, time: formatTime(latest.created_at) }) }}
+          </template>
+          <template v-else>{{ t('pageSub.arrivals') }}</template>
+        </p>
+      </div>
       <el-button v-if="canImport" type="primary" @click="pickFile">{{ t('arrival.import') }}</el-button>
     </div>
-    <p v-if="latest" class="muted latest">
-      {{ t('arrival.latest', { name: latest.actor_name || '—', sheet: latest.sheet_name, time: formatTime(latest.created_at) }) }}
-    </p>
+
+    <div class="stat-grid">
+      <div v-for="card in statCards" :key="card.key" class="stat-card">
+        <span class="muted">{{ card.label }}</span>
+        <b>{{ card.value }}</b>
+        <small class="muted">{{ card.hint }}</small>
+      </div>
+    </div>
 
     <el-alert v-if="freshCount > 0" type="info" show-icon :closable="false" class="fresh-banner">
       <template #title>
@@ -15,17 +28,19 @@
       </template>
     </el-alert>
 
-    <div class="panel">
-      <div class="toolbar">
-        <el-radio-group v-model="viewMode" @change="onViewChange">
-          <el-radio-button value="lines">{{ t('arrival.viewLines') }}</el-radio-button>
-          <el-radio-button value="orders">{{ t('arrival.viewOrders') }}</el-radio-button>
-        </el-radio-group>
-        <el-radio-group v-model="bucket" @change="reload">
+    <div class="panel arrival-panel">
+      <div class="tab-bar">
+        <el-radio-group v-model="bucket" class="pill-tabs" @change="reload">
           <el-radio-button value="open">{{ t('arrival.bucketOpen') }}</el-radio-button>
           <el-radio-button value="complete">{{ t('arrival.bucketComplete') }}</el-radio-button>
           <el-radio-button value="unlinked">{{ t('arrival.bucketUnlinked') }}</el-radio-button>
         </el-radio-group>
+        <el-radio-group v-model="viewMode" class="pill-tabs" @change="onViewChange">
+          <el-radio-button value="lines">{{ t('arrival.viewLines') }}</el-radio-button>
+          <el-radio-button value="orders">{{ t('arrival.viewOrders') }}</el-radio-button>
+        </el-radio-group>
+      </div>
+      <div class="toolbar">
         <SearchCapsule
           v-model="listSearch"
           :placeholder="t('arrival.searchPlaceholder')"
@@ -48,7 +63,22 @@
       </el-collapse>
 
       <div v-if="viewMode === 'lines'" class="table-scroll">
-        <el-table :data="rows" v-loading="loading" :row-class-name="rowClass" @sort-change="onSortChange">
+        <el-table ref="lineTableRef" :data="rows" v-loading="loading" :row-class-name="rowClass" @sort-change="onSortChange">
+          <el-table-column min-width="190">
+            <template #header>
+              <button type="button" class="sort-head" @click.stop="toggleSort('part_name')">
+                {{ t('arrival.partName') }} {{ sortMark('part_name') }}
+              </button>
+              <span class="sort-sep">/</span>
+              <button type="button" class="sort-head" @click.stop="toggleSort('specification')">
+                {{ t('arrival.specification') }} {{ sortMark('specification') }}
+              </button>
+            </template>
+            <template #default="{ row }">
+              <strong class="part-name">{{ row.part_name || '—' }}</strong>
+              <small class="part-spec muted">{{ row.specification || '—' }}</small>
+            </template>
+          </el-table-column>
           <el-table-column prop="customer_order_no" :label="t('arrival.customerOrderNo')" min-width="180" sortable="custom">
             <template #default="{ row }">
               <span>{{ row.customer_order_no || '—' }}</span>
@@ -59,14 +89,6 @@
           <el-table-column prop="po_no" :label="t('arrival.poNo')" width="110" sortable="custom" />
           <el-table-column prop="order_date" :label="t('arrival.orderDate')" width="120" sortable="custom">
             <template #default="{ row }"><ArrivalValueCell :row="row" field="order_date" /></template>
-          </el-table-column>
-          <el-table-column prop="part_name" :label="t('arrival.partName')" min-width="140" sortable="custom" />
-          <el-table-column prop="specification" :label="t('arrival.specification')" min-width="180" show-overflow-tooltip sortable="custom" />
-          <el-table-column v-if="showPrices" prop="unit_price" :label="t('arrival.unitPrice')" width="100" sortable="custom">
-            <template #default="{ row }">{{ formatArrivalAmount(row.unit_price) || '—' }}</template>
-          </el-table-column>
-          <el-table-column v-if="showPrices" prop="total_price" :label="t('arrival.totalPrice')" width="110" sortable="custom">
-            <template #default="{ row }"><ArrivalValueCell :row="row" field="total_price" /></template>
           </el-table-column>
           <el-table-column prop="order_qty" :label="t('arrival.orderQty')" width="100" sortable="custom">
             <template #default="{ row }"><ArrivalValueCell :row="row" field="order_qty" /></template>
@@ -107,6 +129,12 @@
           <el-table-column prop="supplier" :label="t('arrival.supplier')" min-width="140" sortable="custom">
             <template #default="{ row }"><ArrivalValueCell :row="row" field="supplier" /></template>
           </el-table-column>
+          <el-table-column v-if="showPrices" prop="unit_price" :label="t('arrival.unitPrice')" width="100" sortable="custom">
+            <template #default="{ row }">{{ formatArrivalAmount(row.unit_price) || '—' }}</template>
+          </el-table-column>
+          <el-table-column v-if="showPrices" prop="total_price" :label="t('arrival.totalPrice')" width="110" sortable="custom">
+            <template #default="{ row }"><ArrivalValueCell :row="row" field="total_price" /></template>
+          </el-table-column>
           <el-table-column prop="status" :label="t('arrival.status')" width="110" sortable="custom">
             <template #default="{ row }">
               <el-tag :type="statusType(row.status)" size="small">{{ statusLabel(row.status) }}</el-tag>
@@ -128,8 +156,12 @@
                       <el-tag v-else-if="line.is_changed && line.change_kind === 'updated'" size="small" type="warning" class="kind-tag">{{ t('arrival.updated') }}</el-tag>
                     </template>
                   </el-table-column>
-                  <el-table-column prop="part_name" :label="t('arrival.partName')" min-width="120" />
-                  <el-table-column prop="specification" :label="t('arrival.specification')" min-width="140" show-overflow-tooltip />
+                  <el-table-column :label="`${t('arrival.partName')} / ${t('arrival.specification')}`" min-width="190">
+                    <template #default="{ row: line }">
+                      <strong class="part-name">{{ line.part_name || '—' }}</strong>
+                      <small class="part-spec muted">{{ line.specification || '—' }}</small>
+                    </template>
+                  </el-table-column>
                   <el-table-column :label="t('arrival.orderQty')" width="100">
                     <template #default="{ row: line }"><ArrivalValueCell :row="line" field="order_qty" /></template>
                   </el-table-column>
@@ -326,6 +358,8 @@ const showPrices = computed(() => canImport.value)
 const deliveredSavingIds = ref(new Set())
 
 const rows = ref([])
+const summary = ref(null)
+const lineTableRef = ref(null)
 const orders = ref([])
 const loading = ref(false)
 const listSearch = ref(typeof route.query.search === 'string' ? route.query.search : '')
@@ -366,6 +400,43 @@ const currentRows = computed(() => (viewMode.value === 'orders' ? orders.value :
 const removedTotal = computed(() =>
   removedGroups.value.reduce((sum, group) => sum + (group.removed_count || (group.rows || []).length || 0), 0),
 )
+
+const statCards = computed(() =>
+  [
+    ['total', 'statTotal'],
+    ['shortage', 'statShortage'],
+    ['complete', 'statComplete'],
+    ['pending', 'statPending'],
+  ].map(([key, label]) => ({
+    key,
+    label: t(`arrival.${label}`),
+    hint: t(`arrival.${label}Hint`),
+    value: summary.value ? summary.value[key] : '—',
+  })),
+)
+
+function sortMark(prop) {
+  if (sortProp.value !== prop) return '↕'
+  return sortOrder.value === 'ascending' ? '▲' : '▼'
+}
+
+// 名称和规格合在一列，两种排序分别切换：升序 → 降序 → 不排序
+function toggleSort(prop) {
+  let next = 'ascending'
+  if (sortProp.value === prop) next = sortOrder.value === 'ascending' ? 'descending' : null
+  lineTableRef.value?.clearSort()
+  onSortChange({ prop: next ? prop : '', order: next })
+}
+
+// 按订单视图的列表接口不带统计，单独取一次
+async function loadSummary() {
+  try {
+    const res = await arrivalListApi({ page_size: 1 })
+    summary.value = res.data.summary || null
+  } catch {
+    summary.value = null
+  }
+}
 
 watch(unreadCount, (count) => {
   if (!pageReady.value || suppressFresh.value) return
@@ -422,6 +493,7 @@ async function loadLines() {
   if (ordering) params.ordering = ordering
   const res = await arrivalListApi(params)
   rows.value = res.data.items || []
+  summary.value = res.data.summary || null
   pagination.value = res.data.pagination || { count: 0, total_pages: 1 }
 }
 
@@ -452,7 +524,7 @@ async function loadRemoved() {
 async function load() {
   loading.value = true
   try {
-    if (viewMode.value === 'orders') await loadOrders()
+    if (viewMode.value === 'orders') await Promise.all([loadOrders(), loadSummary()])
     else await loadLines()
     await loadRemoved()
   } catch (e) {
@@ -567,7 +639,7 @@ async function adjustDeliveredQty(row, mode) {
       change_kind: data.change_kind,
       previous_values: data.previous_values || {},
     })
-    await refreshArrivalUnread()
+    await Promise.all([refreshArrivalUnread(), loadSummary()])
   } catch (e) {
     ElMessage.error(e?.message || t('common.error'))
   } finally {
@@ -726,13 +798,91 @@ onMounted(async () => {
 <style scoped>
 .title-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  margin-bottom: 18px;
 }
-.latest {
-  margin: -8px 0 12px;
+.title-text h1 {
+  margin: 0 0 7px;
+  font-size: 27px;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+}
+.title-text p {
+  margin: 0;
   font-size: 13px;
+}
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 14px;
+  margin-bottom: 16px;
+}
+.stat-card {
+  padding: 15px 18px;
+  border: 1px solid var(--erp-border);
+  border-radius: 12px;
+  background: var(--erp-panel);
+  box-shadow: var(--erp-shadow-panel);
+  font-size: 13px;
+}
+.stat-card b {
+  display: block;
+  margin: 8px 0 6px;
+  font-size: 32px;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.stat-card small {
+  font-size: 12px;
+}
+.tab-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--erp-border);
+}
+.pill-tabs {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.pill-tabs :deep(.el-radio-button__inner) {
+  border: 0;
+  border-radius: 7px;
+  box-shadow: none;
+  background: transparent;
+  color: var(--erp-muted);
+  font-weight: 700;
+}
+.pill-tabs :deep(.el-radio-button.is-active .el-radio-button__inner) {
+  background: var(--erp-accent-soft);
+  color: var(--erp-accent);
+  box-shadow: none;
+}
+.sort-head {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.sort-sep {
+  margin: 0 6px;
+}
+.part-name,
+.part-spec {
+  display: block;
+}
+.part-spec {
+  margin-top: 2px;
+  font-size: 12px;
 }
 .fresh-banner {
   margin-bottom: 12px;

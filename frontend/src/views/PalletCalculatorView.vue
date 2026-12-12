@@ -1,12 +1,9 @@
 <template>
-  <div class="page">
-    <h2 class="page-title">{{ t('pallet.title') }}<small class="page-sub">{{ t('pageSub.pallet') }}</small></h2>
-    <p class="muted disclaimer">{{ t('pallet.disclaimer') }}</p>
-
+  <div class="pallet-page">
     <div class="workspace">
       <section class="inputs">
         <section class="panel">
-          <h3 class="section-title">{{ t('pallet.modeTitle') }}</h3>
+          <div class="card-head"><h3>{{ t('pallet.modeTitle') }}</h3></div>
           <el-radio-group v-model="mode">
             <el-radio-button value="single">{{ t('pallet.single') }}</el-radio-button>
             <el-radio-button value="mixed">{{ t('pallet.mixed') }}</el-radio-button>
@@ -15,7 +12,7 @@
         </section>
 
         <section class="panel">
-          <h3 class="section-title">{{ t('pallet.palletTitle') }}</h3>
+          <div class="card-head"><h3>{{ t('pallet.palletTitle') }}</h3></div>
           <div class="field-row three">
             <label>{{ t('pallet.length') }}<el-input-number v-model="config.l" :min="1" :step="10" controls-position="right" /></label>
             <label>{{ t('pallet.width') }}<el-input-number v-model="config.w" :min="1" :step="10" controls-position="right" /></label>
@@ -32,8 +29,8 @@
         </section>
 
         <section class="panel">
-          <div class="section-row">
-            <h3 class="section-title">{{ t('pallet.cartonsTitle') }}</h3>
+          <div class="card-head">
+            <h3>{{ t('pallet.cartonsTitle') }}</h3>
             <el-button v-if="mode === 'mixed'" text type="primary" @click="addCarton">{{ t('pallet.addCarton') }}</el-button>
           </div>
           <article v-for="(carton, index) in visibleCartons" :key="carton.id" class="carton">
@@ -89,8 +86,8 @@
         </div>
 
         <section class="panel">
-          <div class="section-row">
-            <h3 class="section-title">{{ t('pallet.previewTitle') }}</h3>
+          <div class="card-head">
+            <h3>{{ t('pallet.previewTitle') }}</h3>
             <el-radio-group v-model="viewMode" size="small">
               <el-radio-button value="2d">{{ t('pallet.view2d') }}</el-radio-button>
               <el-radio-button value="3d" :disabled="webglBlocked">{{ t('pallet.view3d') }}</el-radio-button>
@@ -291,9 +288,6 @@ calculate()
 </script>
 
 <style scoped>
-.disclaimer {
-  margin: -8px 0 16px;
-}
 .workspace {
   display: grid;
   grid-template-columns: minmax(320px, 0.9fr) minmax(0, 1.3fr);
@@ -302,18 +296,6 @@ calculate()
 }
 .panel {
   margin-bottom: 16px;
-}
-.section-title {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 650;
-}
-.section-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 12px;
 }
 .hint {
   margin: 8px 0 0;
@@ -367,14 +349,16 @@ calculate()
 }
 .stats {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 12px;
   margin-bottom: 16px;
 }
 .stat {
-  background: var(--erp-level-soon-bg, #eff6ff);
-  border-radius: 10px;
-  padding: 14px;
+  border: 1px solid var(--erp-border);
+  border-radius: 12px;
+  background: var(--erp-panel);
+  box-shadow: var(--erp-shadow-panel);
+  padding: 15px 17px;
 }
 .stat span,
 .details span {
@@ -384,7 +368,8 @@ calculate()
 .stat strong {
   display: block;
   margin-top: 4px;
-  font-size: 24px;
+  font-size: 28px;
+  font-variant-numeric: tabular-nums;
 }
 .stat p,
 .details p {
@@ -455,7 +440,6 @@ calculate()
 }
 @media (max-width: 980px) {
   .workspace,
-  .stats,
   .field-row,
   .field-row.three {
     grid-template-columns: 1fr;

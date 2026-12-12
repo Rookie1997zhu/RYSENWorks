@@ -1,4 +1,4 @@
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.db.models.deletion import ProtectedError
 from rest_framework import viewsets
 from rest_framework.exceptions import ValidationError
@@ -14,6 +14,22 @@ from apps.common.pagination import StandardPagination
 from apps.common.permission_registry import userHasPermission
 from apps.common.permissions import IsAdminRole, IsNotCustomerRole, RequirePermission, isCustomerRole
 from apps.common.response import fail, ok
+from apps.orders.models import Order
+from apps.orders.services import excludeSampleOrders
+
+
+def attachActiveOrderCounts(items):
+    """给客户列表的每一项附上未完成订单数（不含样品单）。"""
+    rows = (
+        excludeSampleOrders(Order.objects.filter(customer_id__in=[item["id"] for item in items]))
+        .exclude(current_stage=Order.Stage.DONE)
+        .values("customer_id")
+        .annotate(total=Count("id"))
+        .order_by()
+    )
+    counts = {row["customer_id"]: row["total"] for row in rows}
+    for item in items:
+        item["active_order_count"] = counts.get(item["id"], 0)
 
 
 class CustomerViewSet(viewsets.ModelViewSet):
@@ -55,7 +71,10 @@ class CustomerViewSet(viewsets.ModelViewSet):
         page = self.paginate_queryset(queryset)
         if page is not None:
             serializer = self.get_serializer(page, many=True)
-            return self.get_paginated_response(serializer.data)
+            data = serializer.data
+            if not isCustomerRole(request.user):
+                attachActiveOrderCounts(data)
+            return self.get_paginated_response(data)
         serializer = self.get_serializer(queryset, many=True)
         return ok(serializer.data, request=request)
 

@@ -232,5 +232,16 @@ onMounted(async () => {
   .menu-btn {
     display: inline-flex;
   }
+  .bar {
+    flex-wrap: wrap;
+    padding: 10px 12px;
+  }
+  .bar-user {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .bar-name {
+    display: none;
+  }
 }
 </style>

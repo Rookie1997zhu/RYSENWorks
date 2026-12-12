@@ -1785,6 +1785,7 @@ onMounted(async () => {
 @media (max-width: 1024px) {
   .split {
     flex-direction: column;
+    align-items: stretch;
     gap: 16px;
     height: auto !important;
   }
@@ -1807,6 +1808,11 @@ onMounted(async () => {
 }
 
 @media (max-width: 768px) {
+  /* 手机上订单标签单独占一行，视图切换换到下一行 */
+  .tabs-row .order-tabs {
+    flex: 1 0 100%;
+    min-width: 0;
+  }
   .split.open .list-pane {
     display: none;
   }

@@ -1,30 +1,49 @@
 <template>
   <div class="page schedule-page">
     <div class="schedule-header">
-      <h2 class="page-title">{{ auth.isCustomer ? t('nav.mySchedule') : t('schedule.title') }}<small class="page-sub">{{ t('pageSub.schedule') }}</small></h2>
-      <div v-if="auth.canManageHolidays" class="admin-actions">
-        <el-button size="small" :loading="syncing" @click="syncCurrentYear">
-          {{ t('schedule.syncHolidays') }}
-        </el-button>
-        <el-button size="small" type="primary" @click="openCreateHoliday">
-          {{ t('schedule.addHoliday') }}
-        </el-button>
+      <div class="title-text">
+        <h1>{{ auth.isCustomer ? t('nav.mySchedule') : t('schedule.title') }}</h1>
+        <p class="muted">{{ t('pageSub.schedule') }}</p>
+      </div>
+      <div class="admin-actions">
+        <template v-if="auth.canManageHolidays">
+          <el-button :loading="syncing" @click="syncCurrentYear">
+            {{ t('schedule.syncHolidays') }}
+          </el-button>
+          <el-button :icon="Plus" @click="openCreateHoliday">
+            {{ t('schedule.addHoliday') }}
+          </el-button>
+        </template>
+        <el-button type="primary" :icon="Calendar" @click="goToday">{{ t('schedule.backToToday') }}</el-button>
       </div>
     </div>
     <p v-if="auth.isCustomer" class="muted customer-schedule-hint">{{ t('schedule.customerReadonlyHint') }}</p>
-    <div class="panel schedule-panel">
-    <div class="schedule-legend">
-      <div class="legend-top">
-        <span class="legend-hint muted">{{ t('schedule.legendHint') }}</span>
-        <label class="span-toggle">
-          <el-switch v-model="showSpan" size="small" @change="onShowSpanChange" />
-          <span>{{ t('schedule.showSpan') }}</span>
-        </label>
-        <label class="span-toggle">
-          <el-switch v-model="onlyAttention" size="small" @change="onOnlyAttentionChange" />
-          <span>{{ t('schedule.onlyAttention') }}</span>
-        </label>
+    <div class="schedule-cols">
+      <div class="panel schedule-panel">
+        <FullCalendar ref="calendarRef" class="schedule-calendar" :options="calendarOptions" />
       </div>
+      <aside class="schedule-side">
+        <section class="panel side-card">
+          <h3>{{ t('schedule.dayPlan', { date: dayPlanDate }) }}</h3>
+          <p v-if="!dayItems.length" class="muted day-empty">{{ t('schedule.dayEmpty') }}</p>
+          <ul v-else class="day-list">
+            <li v-for="item in dayItems" :key="item.key">
+              <button
+                type="button"
+                class="day-item"
+                :style="{ '--item-color': item.color }"
+                @click="openEvent(item.props)"
+              >
+                <span class="day-title">{{ item.title }}</span>
+                <span v-if="item.sub" class="day-sub">{{ item.sub }}</span>
+                <span class="day-tag">{{ item.tag }}</span>
+              </button>
+            </li>
+          </ul>
+        </section>
+        <section class="panel side-card">
+          <h3>{{ t('schedule.legendTitle') }}</h3>
+          <p class="legend-hint muted">{{ t('schedule.legendHint') }}</p>
       <div class="legend-items">
         <span v-for="key in LEGEND_STAGE_KEYS" :key="key" class="legend-item">
           <i class="legend-swatch" :style="{ backgroundColor: STAGE_COLORS[key] }" />
@@ -67,8 +86,17 @@
           {{ t('schedule.leaveLegendApproved') }}
         </span>
       </div>
-    </div>
-      <FullCalendar ref="calendarRef" class="schedule-calendar" :options="calendarOptions" />
+        </section>
+        <section class="panel side-card">
+          <h3>{{ t('schedule.displayOptions') }}</h3>
+          <el-checkbox v-model="showSpan" class="span-toggle" @change="onShowSpanChange">
+            {{ t('schedule.showSpan') }}
+          </el-checkbox>
+          <el-checkbox v-model="onlyAttention" class="span-toggle" @change="onOnlyAttentionChange">
+            {{ t('schedule.onlyAttention') }}
+          </el-checkbox>
+        </section>
+      </aside>
     </div>
 
     <el-dialog
@@ -121,6 +149,7 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { Calendar, Plus } from '@element-plus/icons-vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import FullCalendar from '@fullcalendar/vue3'
@@ -145,15 +174,31 @@ import {
   attentionLevelFromOffset,
   attentionOffsetDays,
 } from '@/utils/attention'
-import { levelColor, stageColor, stageColorMap } from '@/utils/designTokens'
+import { stageColor, stageColorMap } from '@/utils/designTokens'
 
 const STAGE_COLORS = stageColorMap()
 
+// 日程页专用色：与六个阶段色彼此区分，不改全站变量
+const URGENCY_COLORS = { overdue: '#dc2626', today: '#92400e', soon: '#84cc16' }
 const HOLIDAY_OFF_BG = '#fde68a'
-const HOLIDAY_WORKDAY_BORDER = levelColor('overdue')
-const LEAVE_PENDING_BG = '#dbeafe'
-const LEAVE_PENDING_BORDER = '#1d4ed8'
-const LEAVE_APPROVED_BG = '#1d4ed8'
+const HOLIDAY_WORKDAY_BORDER = '#334155'
+const LEAVE_COLOR = '#0891b2'
+
+/** 按比例把颜色混入另一种颜色，用于浅色标签 */
+function mixColor(hex, other, ratio) {
+  const parse = (v) => [1, 3, 5].map((i) => parseInt(v.slice(i, i + 2), 16))
+  const a = parse(hex)
+  const b = parse(other)
+  return `#${a.map((c, i) => Math.round(c * ratio + b[i] * (1 - ratio)).toString(16).padStart(2, '0')).join('')}`
+}
+
+const tintColor = (hex) => mixColor(hex, '#ffffff', 0.14)
+const shadeColor = (hex) => mixColor(hex, '#000000', 0.72)
+
+function urgencyBorder(urgency) {
+  const level = ['overdue', 'today', 'soon'].find((key) => urgency.includes(`is-${key}`))
+  return level ? URGENCY_COLORS[level] : ''
+}
 const HOLIDAY_LABEL_ATTR = 'data-holiday-label'
 
 const LEGEND_STAGE_KEYS = ['order', 'purchase', 'warehouse', 'production', 'shipping', 'done']
@@ -202,6 +247,9 @@ const holidayFormRules = computed(() => ({
 /** @type {Record<string, { id: number, date: string, name: string, day_type: string }>} */
 const holidayByDate = reactive({})
 let calendarRefetch = null
+const selectedDate = ref(formatDate(new Date()))
+/** 日历当前已拉取的原始数据，供右侧当日安排使用 */
+const loaded = reactive({ orders: [], holidays: [], leaves: [] })
 
 function formatDate(d) {
   if (!d) return ''
@@ -314,8 +362,9 @@ function buildSpanEvents(o, holidayDates) {
       start: segStart,
       end: addOneDay(segEnd),
       allDay: true,
-      backgroundColor: color,
-      borderColor: color,
+      backgroundColor: tintColor(color),
+      borderColor: tintColor(color),
+      textColor: shadeColor(color),
       classNames: ['is-span'],
       extendedProps: { orderId: o.id, isHoliday: false, kind: 'span' },
     })
@@ -329,18 +378,16 @@ function buildDeliveryChip(o) {
   const dateKey = toDateKey(o.delivery_date)
   const urgency = urgencyClassNames(dateKey, false)
   const classNames = ['is-delivery', ...urgency]
-  let borderColor = color
-  if (urgency.includes('is-overdue')) borderColor = levelColor('overdue')
-  else if (urgency.includes('is-today')) borderColor = levelColor('today')
-  else if (urgency.includes('is-soon')) borderColor = levelColor('soon')
+  const borderColor = urgencyBorder(urgency) || tintColor(color)
   return {
     id: `order-delivery-${o.id}`,
     title,
     start: dateKey,
     end: addOneDay(dateKey),
     allDay: true,
-    backgroundColor: color,
+    backgroundColor: tintColor(color),
     borderColor,
+    textColor: shadeColor(color),
     classNames,
     extendedProps: { orderId: o.id, isHoliday: false, kind: 'delivery' },
   }
@@ -355,18 +402,16 @@ function buildMilestoneChip(o, m) {
   const urgency = urgencyClassNames(dateKey, m.is_done)
   const classNames = ['is-milestone', ...urgency]
   if (m.is_done) classNames.push('is-done')
-  let borderColor = color
-  if (urgency.includes('is-overdue')) borderColor = levelColor('overdue')
-  else if (urgency.includes('is-today')) borderColor = levelColor('today')
-  else if (urgency.includes('is-soon')) borderColor = levelColor('soon')
+  const borderColor = urgencyBorder(urgency) || color
   return {
     id: `order-milestone-${o.id}-${m.id}`,
     title: parts.join(' · '),
     start: dateKey,
     end: addOneDay(dateKey),
     allDay: true,
-    backgroundColor: color,
+    backgroundColor: tintColor(color),
     borderColor,
+    textColor: shadeColor(color),
     classNames,
     extendedProps: { orderId: o.id, isHoliday: false, kind: 'milestone', milestoneId: m.id },
   }
@@ -413,14 +458,103 @@ function mapLeavesToEvents(items) {
       start,
       end: addOneDay(end),
       allDay: true,
-      backgroundColor: pending ? LEAVE_PENDING_BG : LEAVE_APPROVED_BG,
-      borderColor: pending ? LEAVE_PENDING_BORDER : LEAVE_APPROVED_BG,
-      textColor: pending ? LEAVE_PENDING_BORDER : '#fff',
+      backgroundColor: pending ? '#ffffff' : tintColor(LEAVE_COLOR),
+      borderColor: pending ? LEAVE_COLOR : tintColor(LEAVE_COLOR),
+      textColor: shadeColor(LEAVE_COLOR),
       classNames: [pending ? 'fc-leave-pending' : 'fc-leave-approved'],
       extendedProps: { isLeave: true, approvalId: row.id },
     })
   })
   return events
+}
+
+const dayPlanDate = computed(() => {
+  const [year, month, day] = selectedDate.value.split('-').map(Number)
+  return new Intl.DateTimeFormat(locale.value, { month: 'long', day: 'numeric' }).format(new Date(year, month - 1, day))
+})
+
+/** 当日安排里的订单条目：产品名、订单号 · 客户、当前阶段 */
+function dayOrderItem(chip, order, extra = '') {
+  const sub = [order.name ? order.order_no : '', order.customer_name, extra]
+  return {
+    key: chip.id,
+    title: order.name || order.order_no,
+    sub: sub.filter(Boolean).join(' · '),
+    color: stageColor(order.current_stage),
+    tag: t(`order.stages.${order.current_stage}`),
+    props: chip.extendedProps,
+  }
+}
+
+// 当天的交期、节点、休假、节假日；跨期条不列
+const dayItems = computed(() => {
+  const day = selectedDate.value
+  const items = []
+  const keep = (chip) => !onlyAttention.value || isAttentionEvent(chip)
+  loaded.orders.forEach((o) => {
+    if (toDateKey(o.delivery_date) === day) {
+      const chip = buildDeliveryChip(o)
+      if (keep(chip)) items.push(dayOrderItem(chip, o))
+    }
+    ;(o.milestones || []).forEach((m) => {
+      if (toDateKey(m?.date) !== day) return
+      const chip = buildMilestoneChip(o, m)
+      if (keep(chip)) items.push(dayOrderItem(chip, o, [milestoneKindLabel(m.kind), m.title].filter(Boolean).join(' ')))
+    })
+  })
+  mapLeavesToEvents(loaded.leaves)
+    .filter((e) => e.start <= day && day < e.end)
+    .forEach((e) => {
+      const pending = e.classNames.includes('fc-leave-pending')
+      items.push({
+        key: e.id,
+        title: e.title,
+        color: LEAVE_COLOR,
+        tag: t(pending ? 'schedule.leaveLegendPending' : 'schedule.leaveLegendApproved'),
+        props: e.extendedProps,
+      })
+    })
+  mapHolidaysToEvents(loaded.holidays)
+    .filter((e) => e.display !== 'background' && e.start === day)
+    .forEach((e) => {
+      const workday = e.extendedProps.dayType === 'workday'
+      items.push({
+        key: e.id,
+        title: e.title,
+        color: workday ? HOLIDAY_WORKDAY_BORDER : HOLIDAY_OFF_BG,
+        tag: t(workday ? 'schedule.holidayWorkday' : 'schedule.holidayOff'),
+        props: e.extendedProps,
+      })
+    })
+  return items
+})
+
+function markSelectedDay() {
+  document.querySelectorAll('.schedule-calendar [data-date]').forEach((el) => {
+    el.classList.toggle('is-picked', el.getAttribute('data-date') === selectedDate.value)
+  })
+}
+
+watch(selectedDate, markSelectedDay)
+
+function goToday() {
+  selectedDate.value = todayKey()
+  calendarRef.value?.getApi?.().today()
+}
+
+function openEvent(props = {}) {
+  if (props.isHoliday) {
+    if (auth.canManageHolidays && props.holiday) {
+      openEditHoliday(props.holiday)
+    }
+    return
+  }
+  if (props.isLeave && props.approvalId) {
+    router.push({ name: 'approval-detail', params: { id: String(props.approvalId) } })
+    return
+  }
+  if (!props.orderId) return
+  router.push({ name: 'orders', query: { order: String(props.orderId) } })
 }
 
 function onShowSpanChange(val) {
@@ -532,6 +666,9 @@ function fetchEvents(info, successCallback, failureCallback) {
     .then(([orderRes, holidayRes, leaveRes]) => {
       const holidays = holidayRes.data || []
       replaceHolidayIndex(holidays)
+      loaded.orders = orderRes.data || []
+      loaded.holidays = holidays
+      loaded.leaves = leaveRes.data || []
       const holidayDates = new Set(
         holidays.map((h) => toDateKey(h.date)).filter(Boolean),
       )
@@ -543,9 +680,18 @@ function fetchEvents(info, successCallback, failureCallback) {
       )
       const holidayEvents = mapHolidaysToEvents(holidays)
       const leaveEvents = mapLeavesToEvents(leaveRes.data || [])
-      successCallback([...holidayEvents, ...orderEvents, ...leaveEvents])
+      // 月视图的格子里已有节假日标签，宽屏下不再重复画色条（窄屏放不下标签，保留色条）
+      const viewType = calendarRef.value?.getApi?.().view.type || 'dayGridMonth'
+      const hideHolidayBars = viewType === 'dayGridMonth' && window.matchMedia('(min-width: 769px)').matches
+      const shownHolidayEvents = hideHolidayBars
+        ? holidayEvents.filter((e) => e.display === 'background')
+        : holidayEvents
+      successCallback([...shownHolidayEvents, ...orderEvents, ...leaveEvents])
       // 事件刷新后单元格未必 remount，主动刷新表头标签
-      requestAnimationFrame(() => refreshAllHolidayLabels())
+      requestAnimationFrame(() => {
+        refreshAllHolidayLabels()
+        markSelectedDay()
+      })
     })
     .catch((err) => {
       failureCallback(err)
@@ -641,9 +787,17 @@ const calendarOptions = reactive({
   height: 'auto',
   contentHeight: 'auto',
   expandRows: true,
-  dayMaxEvents: 4,
+  dayMaxEvents: 3,
+  fixedWeekCount: false,
+  // 切换月/周/日时重新取数，节假日色条按视图过滤
+  lazyFetching: false,
+  views: {
+    dayGridMonth: {
+      dayCellContent: (arg) => String(arg.date.getDate()),
+    },
+  },
   headerToolbar: {
-    left: 'prev,next today',
+    left: 'prev,next',
     center: 'title',
     right: 'dayGridMonth,timeGridWeek,timeGridDay',
   },
@@ -663,21 +817,17 @@ const calendarOptions = reactive({
     if (!holiday) return []
     return holiday.day_type === 'workday' ? ['fc-day-holiday-workday'] : ['fc-day-holiday-off']
   },
-  eventClick: (info) => {
-    const props = info.event.extendedProps || {}
-    if (props.isHoliday) {
-      if (auth.canManageHolidays && props.holiday) {
-        openEditHoliday(props.holiday)
-      }
-      return
-    }
-    if (props.isLeave && props.approvalId) {
-      router.push({ name: 'approval-detail', params: { id: String(props.approvalId) } })
-      return
-    }
-    const orderId = props.orderId
-    if (!orderId) return
-    router.push({ name: 'orders', query: { order: String(orderId) } })
+  eventClick: (info) => openEvent(info.event.extendedProps || {}),
+  dateClick: (info) => {
+    selectedDate.value = formatDate(info.date)
+  },
+  // 翻页后选中日期不在当前范围时，改到本期第一天（含今天则选今天）
+  datesSet: (info) => {
+    const from = formatDate(info.view.currentStart)
+    const until = formatDate(info.view.currentEnd)
+    const inRange = (key) => key >= from && key < until
+    if (!inRange(selectedDate.value)) selectedDate.value = inRange(todayKey()) ? todayKey() : from
+    requestAnimationFrame(markSelectedDay)
   },
 })
 
@@ -700,7 +850,16 @@ watch(locale, () => {
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
-  margin-bottom: 8px;
+}
+.title-text h1 {
+  margin: 0 0 7px;
+  font-size: 27px;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+}
+.title-text p {
+  margin: 0;
+  font-size: 13px;
 }
 
 .customer-schedule-hint {
@@ -713,40 +872,105 @@ watch(locale, () => {
   gap: 8px;
   flex-wrap: wrap;
 }
-
-.schedule-legend {
-  padding: 14px 20px;
-  border-bottom: 1px solid var(--erp-border);
+.admin-actions .el-button + .el-button {
+  margin-left: 0;
 }
 
-.legend-top {
+.schedule-cols {
   display: flex;
-  align-items: center;
-  gap: 8px 20px;
   flex-wrap: wrap;
-  margin-bottom: 10px;
+  align-items: flex-start;
+  gap: 16px;
+}
+.schedule-cols > .schedule-panel {
+  flex: 3 1 640px;
+  min-width: 0;
+  margin: 0;
+}
+.schedule-side {
+  display: flex;
+  flex: 1 1 280px;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.side-card {
+  margin: 0;
+  padding: 0 18px 16px;
+}
+.side-card h3 {
+  margin: 0 -18px 14px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--erp-border);
+  font-size: 17px;
+  font-weight: 800;
+}
+
+.day-empty {
+  margin: 0;
+  font-size: 13px;
+}
+.day-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 360px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+.day-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  width: 100%;
+  padding: 0 0 0 12px;
+  border: 0;
+  border-left: 3px solid var(--item-color);
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.day-item:hover .day-title {
+  color: var(--erp-accent);
+}
+.day-title {
+  font-size: 14px;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.day-sub {
+  font-size: 12px;
+  color: var(--erp-muted);
+  overflow-wrap: anywhere;
+}
+.day-tag {
+  margin-top: 4px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--item-color) 14%, #fff);
+  color: color-mix(in srgb, var(--item-color) 72%, #000);
+  font-size: 12px;
+  font-weight: 700;
 }
 
 .legend-hint {
-  display: block;
-  margin: 0 auto 0 0;
+  margin: 0 0 10px;
   font-size: 12px;
 }
 
 .span-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  color: var(--erp-ink);
-  cursor: pointer;
-  user-select: none;
+  display: flex;
+  margin-right: 0;
 }
 
 .legend-items {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 18px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 8px 12px;
 }
 
 .legend-item {
@@ -760,31 +984,35 @@ watch(locale, () => {
 .legend-swatch {
   display: inline-block;
   box-sizing: border-box;
-  width: 10px;
-  height: 10px;
+  width: 11px;
+  height: 11px;
   border-radius: 3px;
   flex-shrink: 0;
 }
 
 .delivery-swatch {
-  background: var(--erp-stage-order, #0f766e);
+  background: #cbd5e1;
 }
 
 .milestone-swatch {
   background: transparent;
-  border: 2px dashed var(--erp-stage-order, #0f766e);
+  border: 2px dashed #94a3b8;
 }
 
+/* 紧急程度在日历上是边框，图例同样画成框 */
 .overdue-swatch {
-  background: var(--erp-level-overdue, #dc2626);
+  background: #fff;
+  border: 2px solid #dc2626;
 }
 
 .today-swatch {
-  background: var(--erp-level-today, #ea580c);
+  background: #fff;
+  border: 2px solid #92400e;
 }
 
 .soon-swatch {
-  background: var(--erp-level-soon, #2563eb);
+  background: #fff;
+  border: 2px solid #84cc16;
 }
 
 .holiday-off-swatch {
@@ -793,16 +1021,16 @@ watch(locale, () => {
 
 .holiday-workday-swatch {
   background: #fff;
-  border: 2px solid var(--erp-level-overdue, #dc2626);
+  border: 2px solid #334155;
 }
 
 .leave-pending-swatch {
-  background: #dbeafe;
-  border: 2px dashed #1d4ed8;
+  background: #cffafe;
+  border: 2px dashed #0891b2;
 }
 
 .leave-approved-swatch {
-  background: #1d4ed8;
+  background: #0891b2;
 }
 
 .schedule-panel {
@@ -821,8 +1049,8 @@ watch(locale, () => {
   --fc-button-text-color: var(--erp-ink);
   --fc-button-hover-bg-color: var(--erp-accent-softer);
   --fc-button-hover-border-color: #c3c9d6;
-  --fc-button-active-bg-color: var(--erp-accent);
-  --fc-button-active-border-color: var(--erp-accent);
+  --fc-button-active-bg-color: #e6f4f0;
+  --fc-button-active-border-color: transparent;
   --fc-today-bg-color: transparent;
   --fc-neutral-bg-color: #f6f7fa;
   --fc-event-border-color: transparent;
@@ -834,6 +1062,16 @@ watch(locale, () => {
   gap: 10px;
   margin: 0;
   padding: 14px 20px;
+}
+
+:deep(.fc .fc-toolbar-chunk:first-child),
+:deep(.fc .fc-toolbar-chunk:last-child) {
+  display: flex;
+  flex: 1;
+}
+
+:deep(.fc .fc-toolbar-chunk:last-child) {
+  justify-content: flex-end;
 }
 
 :deep(.fc .fc-toolbar-title) {
@@ -865,8 +1103,8 @@ watch(locale, () => {
 
 :deep(.fc .fc-button-primary:not(:disabled).fc-button-active),
 :deep(.fc .fc-button-primary:not(:disabled):active) {
-  color: #fff;
-  font-weight: 600;
+  color: var(--erp-accent);
+  font-weight: 700;
 }
 
 :deep(.fc .fc-button:focus-visible) {
@@ -874,14 +1112,23 @@ watch(locale, () => {
   outline-offset: 2px;
 }
 
-:deep(.fc .fc-button-group > .fc-button:not(:last-child)) {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
+:deep(.fc .fc-button-group) {
+  gap: 4px;
 }
 
-:deep(.fc .fc-button-group > .fc-button:not(:first-child)) {
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
+:deep(.fc .fc-button-group > .fc-button) {
+  margin-left: 0;
+  border-radius: 8px;
+}
+
+:deep(.fc .fc-toolbar-chunk:last-child .fc-button) {
+  border-color: transparent;
+  color: var(--erp-muted);
+  font-weight: 700;
+}
+
+:deep(.fc .fc-toolbar-chunk:last-child .fc-button.fc-button-active) {
+  color: var(--erp-accent);
 }
 
 :deep(.fc .fc-scrollgrid) {
@@ -909,6 +1156,7 @@ watch(locale, () => {
 :deep(.fc .fc-daygrid-day-number) {
   padding: 2px 6px;
   font-size: 13px;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--erp-ink);
 }
@@ -928,7 +1176,11 @@ watch(locale, () => {
 }
 
 :deep(.fc .fc-daygrid-block-event .fc-event-title) {
-  font-weight: 500;
+  font-weight: 700;
+}
+
+:deep(.fc-dayGridMonth-view .fc-daygrid-day-frame) {
+  min-height: 104px;
 }
 
 :deep(.fc .fc-daygrid-more-link) {
@@ -1000,8 +1252,8 @@ watch(locale, () => {
 
 :deep(.holiday-cell-label.is-workday) {
   background: #fff;
-  color: var(--erp-level-overdue, #dc2626);
-  border: 1px solid var(--erp-level-overdue, #dc2626);
+  color: #334155;
+  border: 1px solid #334155;
 }
 
 :deep(.holiday-cell-label.is-clickable) {
@@ -1009,7 +1261,7 @@ watch(locale, () => {
 }
 
 :deep(.fc-day-holiday-workday) {
-  box-shadow: inset 0 0 0 1px var(--erp-level-overdue, #dc2626);
+  box-shadow: inset 0 0 0 1px #334155;
 }
 
 /* 真正的休息日格子底色（与「今天」区分开） */
@@ -1050,7 +1302,6 @@ watch(locale, () => {
 :deep(.fc-event.is-milestone) {
   border-style: dashed !important;
   border-width: 2px !important;
-  background-image: linear-gradient(135deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0));
 }
 
 :deep(.fc-event.is-milestone .fc-event-title)::before {
@@ -1058,18 +1309,22 @@ watch(locale, () => {
 }
 
 :deep(.fc-event.is-overdue) {
-  box-shadow: inset 0 0 0 1px var(--erp-level-overdue, #dc2626);
-  border-color: var(--erp-level-overdue, #dc2626) !important;
+  box-shadow: inset 0 0 0 1px #dc2626;
+  border-color: #dc2626 !important;
 }
 
 :deep(.fc-event.is-today) {
-  box-shadow: inset 0 0 0 1px var(--erp-level-today, #ea580c);
-  border-color: var(--erp-level-today, #ea580c) !important;
+  box-shadow: inset 0 0 0 1px #92400e;
+  border-color: #92400e !important;
 }
 
 :deep(.fc-event.is-soon) {
-  box-shadow: inset 0 0 0 1px var(--erp-level-soon, #2563eb);
-  border-color: var(--erp-level-soon, #2563eb) !important;
+  box-shadow: inset 0 0 0 1px #84cc16;
+  border-color: #84cc16 !important;
+}
+
+:deep(.fc-event.fc-leave-pending) {
+  border: 2px dashed #0891b2 !important;
 }
 
 :deep(.fc-event.is-done) {
@@ -1078,5 +1333,17 @@ watch(locale, () => {
 
 :deep(.fc-event.is-delivery) {
   border-style: solid !important;
+}
+
+/* 选中日期：整格浅绿底（放最后，压过节假日与今天的底色） */
+:deep(.fc-daygrid-day.is-picked),
+:deep(.fc-daygrid-day.fc-day-today.is-picked) {
+  background-color: #edf6f3 !important;
+}
+
+/* 有底色的格子去掉日期区的白色渐变 */
+:deep(.fc-day-holiday-off .fc-daygrid-day-top),
+:deep(.fc-daygrid-day.is-picked .fc-daygrid-day-top) {
+  background: none;
 }
 </style>

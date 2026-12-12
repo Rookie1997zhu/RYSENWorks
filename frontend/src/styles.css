@@ -300,3 +300,49 @@ a {
 .erp-meter-fill.low {
   background: #c9963c;
 }
+
+/* 胶囊页签与页签行 */
+.tab-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--erp-border);
+}
+.pill-tabs {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.pill-tabs .el-radio-button__inner {
+  border: 0;
+  border-radius: 7px;
+  box-shadow: none;
+  background: transparent;
+  color: var(--erp-muted);
+  font-weight: 700;
+}
+.pill-tabs .el-radio-button.is-active .el-radio-button__original-radio:not(:disabled) + .el-radio-button__inner {
+  background: var(--erp-accent-soft);
+  color: var(--erp-accent);
+  box-shadow: none;
+}
+
+/* 卡片标题行 */
+.card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--erp-border);
+}
+.card-head h3 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 800;
+}

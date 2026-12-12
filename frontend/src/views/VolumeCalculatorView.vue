@@ -1,15 +1,12 @@
 <template>
-  <div class="page">
-    <h2 class="page-title">{{ t('volume.title') }}<small class="page-sub">{{ t('pageSub.volume') }}</small></h2>
-    <p class="muted disclaimer">{{ t('volume.disclaimer') }}</p>
-
+  <div class="volume-page">
     <section class="panel">
-      <h3 class="section-title">{{ t('volume.guideTitle') }}</h3>
+      <div class="card-head"><h3>{{ t('volume.guideTitle') }}</h3></div>
       <VolumePackDiagrams />
     </section>
 
     <section class="panel">
-      <h3 class="section-title">{{ t('volume.weightTitle') }}</h3>
+      <div class="card-head"><h3>{{ t('volume.weightTitle') }}</h3></div>
       <div class="calc-grid">
         <el-form label-position="top">
           <div class="field-row">
@@ -44,10 +41,14 @@
         <div class="result-pane">
           <el-alert v-if="!weightResult.ok" :title="t(`volume.errors.${weightResult.code}`)" type="warning" show-icon :closable="false" />
           <template v-else>
-            <div class="result-label">{{ t('volume.volumeWeight') }}</div>
-            <div class="result-value">{{ weightResult.volumeWeightText }}</div>
-            <div class="result-label">{{ t('volume.chargeable') }}</div>
-            <div class="result-value">{{ weightResult.chargeableText || t('volume.actualEmpty') }}</div>
+            <div class="result-card">
+              <div class="result-label">{{ t('volume.volumeWeight') }}</div>
+              <div class="result-value">{{ weightResult.volumeWeightText }}</div>
+            </div>
+            <div class="result-card is-warm">
+              <div class="result-label">{{ t('volume.chargeable') }}</div>
+              <div class="result-value">{{ weightResult.chargeableText || t('volume.actualEmpty') }}</div>
+            </div>
             <p v-if="weightResult.cylinder" class="muted">{{ t('volume.cylinderNote') }}</p>
           </template>
         </div>
@@ -55,7 +56,7 @@
     </section>
 
     <section class="panel">
-      <h3 class="section-title">{{ t('volume.cbmTitle') }}</h3>
+      <div class="card-head"><h3>{{ t('volume.cbmTitle') }}</h3></div>
       <div class="calc-grid">
         <el-form label-position="top">
           <div class="field-row">
@@ -90,10 +91,14 @@
         <div class="result-pane">
           <el-alert v-if="!cbmResult.ok" :title="t(`volume.errors.${cbmResult.code}`)" type="warning" show-icon :closable="false" />
           <template v-else>
-            <div class="result-label">{{ t('volume.totalCbm') }}</div>
-            <div class="result-value">{{ cbmResult.totalText }}</div>
-            <div class="result-label">{{ t('volume.singleCbm') }}</div>
-            <div class="result-value">{{ cbmResult.singleText }}</div>
+            <div class="result-card">
+              <div class="result-label">{{ t('volume.totalCbm') }}</div>
+              <div class="result-value">{{ cbmResult.totalText }}</div>
+            </div>
+            <div class="result-card is-plain">
+              <div class="result-label">{{ t('volume.singleCbm') }}</div>
+              <div class="result-value">{{ cbmResult.singleText }}</div>
+            </div>
             <p v-if="cbmResult.cylinder" class="muted">{{ t('volume.cylinderNote') }}</p>
           </template>
         </div>
@@ -101,7 +106,7 @@
     </section>
 
     <section class="panel">
-      <h3 class="section-title">{{ t('volume.containerTitle') }}</h3>
+      <div class="card-head"><h3>{{ t('volume.containerTitle') }}</h3></div>
       <el-table :data="containers" class="container-table">
         <el-table-column prop="type" :label="t('volume.containerType')" min-width="120" />
         <el-table-column prop="size" :label="t('volume.containerSize')" min-width="180" />
@@ -158,16 +163,8 @@ const containers = computed(() => [
 </script>
 
 <style scoped>
-.disclaimer {
-  margin: -8px 0 16px;
-}
 .panel {
   margin-bottom: 16px;
-}
-.section-title {
-  margin: 0 0 12px;
-  font-size: 16px;
-  font-weight: 650;
 }
 .calc-grid {
   display: grid;
@@ -187,9 +184,30 @@ const containers = computed(() => [
   grid-template-columns: 1fr 1fr 1fr;
 }
 .result-pane {
-  background: var(--erp-level-soon-bg, #eff6ff);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.result-card {
+  padding: 14px 16px;
   border-radius: 10px;
-  padding: 16px;
+  background: #e6f4f0;
+}
+.result-card .result-value {
+  margin: 4px 0 0;
+  color: #07554e;
+}
+.result-card.is-warm {
+  background: #fff1da;
+}
+.result-card.is-warm .result-value {
+  color: #85500f;
+}
+.result-card.is-plain {
+  background: #eef3f2;
+}
+.result-card.is-plain .result-value {
+  color: var(--erp-ink);
 }
 .result-label {
   color: var(--erp-muted);
@@ -197,8 +215,9 @@ const containers = computed(() => [
 }
 .result-value {
   margin: 4px 0 14px;
-  font-size: 26px;
-  font-weight: 650;
+  font-size: 28px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
 }
 .container-table {
   width: 100%;

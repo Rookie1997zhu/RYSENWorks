@@ -8,39 +8,40 @@
       </el-button>
     </LeaveBalanceCard>
 
-    <div v-if="!balance" class="create-row">
+    <div v-if="!balance" class="create-row panel">
       <el-button v-for="item in formTypes" :key="item" plain @click="createOf(item)">
         {{ t(`approval.types.${item}`) }}
       </el-button>
     </div>
 
-    <el-tabs v-model="scope" @tab-change="reload">
-      <el-tab-pane :label="t('approval.mine')" name="mine" />
-      <el-tab-pane v-if="canReviewApprovals" :label="t('approval.todo')" name="todo" />
-      <el-tab-pane v-if="canReviewApprovals" :label="t('approval.all')" name="all" />
-    </el-tabs>
-
-    <div class="filters">
-      <el-select v-model="formType" clearable :placeholder="t('approval.formType')" style="width: 180px" @change="reload">
-        <el-option
-          v-for="item in filterFormTypes"
-          :key="item"
-          :label="t(`approval.types.${item}`)"
-          :value="item"
-        />
-      </el-select>
-      <el-select v-model="status" clearable :placeholder="t('approval.status')" style="width: 140px" @change="reload">
-        <el-option v-for="item in statuses" :key="item" :label="t(`approval.statuses.${item}`)" :value="item" />
-      </el-select>
-      <SearchCapsule
-        v-model="search"
-        :placeholder="t('approval.searchPlaceholder')"
-        :button-label="t('common.search')"
-        @search="reload"
-      />
-    </div>
-
     <div class="panel list-panel">
+      <div class="tab-bar">
+        <el-radio-group v-model="scope" class="pill-tabs" @change="reload">
+          <el-radio-button value="mine">{{ t('approval.mine') }}</el-radio-button>
+          <el-radio-button v-if="canReviewApprovals" value="todo">{{ t('approval.todo') }}</el-radio-button>
+          <el-radio-button v-if="canReviewApprovals" value="all">{{ t('approval.all') }}</el-radio-button>
+        </el-radio-group>
+      </div>
+      <div class="filters">
+        <el-select v-model="formType" clearable :placeholder="t('approval.formType')" style="width: 180px" @change="reload">
+          <el-option
+            v-for="item in filterFormTypes"
+            :key="item"
+            :label="t(`approval.types.${item}`)"
+            :value="item"
+          />
+        </el-select>
+        <el-select v-model="status" clearable :placeholder="t('approval.status')" style="width: 140px" @change="reload">
+          <el-option v-for="item in statuses" :key="item" :label="t(`approval.statuses.${item}`)" :value="item" />
+        </el-select>
+        <SearchCapsule
+          v-model="search"
+          :placeholder="t('approval.searchPlaceholder')"
+          :button-label="t('common.search')"
+          @search="reload"
+        />
+      </div>
+
       <el-table :data="rows" v-loading="loading" @row-click="openRow">
         <el-table-column prop="doc_no" :label="t('approval.docNo')" min-width="160" class-name="cell-docno" />
         <el-table-column :label="t('approval.formType')" min-width="140">
@@ -202,13 +203,16 @@ onMounted(() => {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin: 0 0 4px;
+  margin: 0 0 16px;
+}
+.create-row .el-button + .el-button {
+  margin-left: 0;
 }
 .filters {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin: 4px 0 12px;
+  margin: 0 0 12px;
 }
 .list-panel :deep(.el-table__row) {
   cursor: pointer;
@@ -216,6 +220,12 @@ onMounted(() => {
 .list-panel :deep(.cell-docno) {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+@media (max-width: 768px) {
+  .filters .search-capsule {
+    flex-basis: 100%;
+    max-width: 100%;
+  }
 }
 .pager {
   display: flex;

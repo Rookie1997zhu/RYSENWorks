@@ -1033,6 +1033,40 @@ class ArrivalTranslationTests(TestCase):
         )
 
 
+class ArrivalListSummaryTests(TestCase):
+    """列表附带的统计：覆盖全部来料行，不随筛选变化。"""
+
+    def setUp(self):
+        self.client = APIClient()
+        self.admin = User.objects.create_user(username="sum-admin", password="pass", role="admin")
+        rows = [("完成件", 10, 10, "complete"), ("部分件", 10, 4, "partial"), ("未到件", 10, 0, "pending")]
+        for index, (name, ordered, delivered, status) in enumerate(rows, 1):
+            ArrivalRow.objects.create(
+                customer_order_no=f"SUM-{index}", part_name=name, order_qty=ordered,
+                delivered_qty=delivered, status=status, row_no=index,
+            )
+
+    def _summary(self, **params):
+        self.client.force_authenticate(self.admin)
+        response = self.client.get("/api/material-arrivals/", params)
+        self.assertEqual(response.status_code, 200)
+        return response.data["data"]["summary"]
+
+    def test_counts_all_rows(self):
+        self.assertEqual(self._summary(), {"total": 3, "shortage": 2, "complete": 1, "pending": 1})
+
+    def test_filters_do_not_change_summary(self):
+        expected = {"total": 3, "shortage": 2, "complete": 1, "pending": 1}
+        self.assertEqual(self._summary(search="完成件"), expected)
+        self.assertEqual(self._summary(status="pending"), expected)
+
+    def test_hidden_sample_rows_are_not_counted(self):
+        with patch("apps.orders.services.userCanSeeSampleOrders", return_value=False), patch(
+            "apps.orders.services.sampleOrderNorms", return_value={"SUM-3"}
+        ):
+            self.assertEqual(self._summary(), {"total": 2, "shortage": 1, "complete": 1, "pending": 0})
+
+
 def _file(content, name="来料.xlsx"):
     from django.core.files.uploadedfile import SimpleUploadedFile
 

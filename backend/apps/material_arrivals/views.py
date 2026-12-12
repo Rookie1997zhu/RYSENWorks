@@ -115,6 +115,21 @@ def filterOrderStatus(grouped, status):
     return grouped
 
 
+def summarizeArrivalRows(qs):
+    counts = qs.aggregate(
+        total=Count("id"),
+        complete=Count("id", filter=Q(status=ArrivalRow.Status.COMPLETE)),
+        partial=Count("id", filter=Q(status=ArrivalRow.Status.PARTIAL)),
+        pending=Count("id", filter=Q(status=ArrivalRow.Status.PENDING)),
+    )
+    return {
+        "total": counts["total"],
+        "shortage": counts["partial"] + counts["pending"],
+        "complete": counts["complete"],
+        "pending": counts["pending"],
+    }
+
+
 def applyArrivalOrdering(queryset, ordering_param: str, *, allow_prices: bool):
     """白名单排序。非法字段、以及无权看价时的价格列，都回到表格行号。"""
     raw = (ordering_param or "").strip()
@@ -313,6 +328,8 @@ class ArrivalListView(APIView):
         from apps.orders.services import excludeSampleArrivalRows
 
         qs = excludeSampleArrivalRows(ArrivalRow.objects.all(), request.user)
+        # 页头统计：在任何筛选之前计算
+        summary = summarizeArrivalRows(qs)
         search = params["search"].strip()
         if search:
             qs = qs.filter(
@@ -361,6 +378,7 @@ class ArrivalListView(APIView):
             },
         )
         response = paginator.get_paginated_response(serializer.data)
+        response.data["data"]["summary"] = summary
         if "order_no" in params:
             response.data["data"]["status"] = arrivalStatusForOrderNo(params["order_no"])
         return response

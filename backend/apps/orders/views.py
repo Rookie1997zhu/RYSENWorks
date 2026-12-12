@@ -499,6 +499,7 @@ class OrderViewSet(viewsets.ModelViewSet):
         ).values("order_id")
         qs = (
             self.get_queryset()
+            .select_related("customer")
             .annotate(
                 effective_start=Coalesce(
                     F("start_date"),

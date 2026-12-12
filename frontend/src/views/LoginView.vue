@@ -3,16 +3,25 @@
     <section class="login-brand">
       <div class="brand-row">
         <span class="brand-mark">{{ brandInitial }}</span>
-        <span>{{ t('appName') }}</span>
+        <span>
+          {{ t('appName') }}
+          <small class="brand-sub">OPERATIONS HUB</small>
+        </span>
       </div>
       <div class="brand-copy">
         <h1>{{ t('login.heroTitle') }}</h1>
         <p>{{ t('login.heroText') }}</p>
+        <div class="chips">
+          <span v-for="key in ['orders', 'schedule', 'arrivals', 'logistics', 'approvals']" :key="key">
+            {{ t(`nav.${key}`) }}
+          </span>
+        </div>
       </div>
     </section>
     <section class="login-side">
       <div class="login-card panel">
         <h2>{{ t('login.title') }}</h2>
+        <p class="card-sub muted">{{ t('login.cardSubtitle') }}</p>
         <el-form
           ref="loginFormRef"
           :model="loginForm"
@@ -131,9 +140,32 @@ async function onSubmit() {
   width: 36px;
   height: 36px;
   border-radius: 9px;
-  background: var(--erp-accent);
+  background: #d0eade;
+  color: #155e55;
+  font-weight: 900;
   display: grid;
   place-items: center;
+}
+.brand-sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 1px;
+  color: #acd0c7;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 24px;
+}
+.chips span {
+  padding: 6px 12px;
+  border: 1px solid #315a58;
+  border-radius: 8px;
+  font-size: 13px;
+  color: #d5e6e3;
 }
 .brand-copy h1 {
   margin: 0;
@@ -161,8 +193,12 @@ async function onSubmit() {
   padding: 36px 32px;
   border-radius: 14px;
 }
+.card-sub {
+  margin: 0 0 22px;
+  font-size: 13px;
+}
 .login-card h2 {
-  margin: 0 0 24px;
+  margin: 0 0 6px;
   font-size: 22px;
   font-weight: 700;
 }
@@ -183,6 +219,9 @@ async function onSubmit() {
   }
   .brand-copy h1 {
     font-size: 24px;
+  }
+  .chips {
+    display: none;
   }
   .login-side {
     padding: 24px 16px 40px;

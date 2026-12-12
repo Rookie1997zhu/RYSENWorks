@@ -20,6 +20,7 @@ from apps.accounts.serializers import (
     CustomTokenObtainPairSerializer,
     LoginLogQuerySerializer,
     LoginLogSerializer,
+    MeProfileSerializer,
     ResetPasswordSerializer,
     RevocableTokenRefreshSerializer,
     UserCreateSerializer,
@@ -117,6 +118,18 @@ class MeView(APIView):
 
     def get(self, request):
         return ok(UserSerializer(request.user, context={"request": request}).data, request=request)
+
+    def patch(self, request):
+        """本人只能改姓名和邮箱；角色、账号、启用状态等一律忽略。"""
+        payload = {k: request.data[k] for k in ("first_name", "email") if k in request.data}
+        serializer = MeProfileSerializer(request.user, data=payload, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return ok(
+            UserSerializer(request.user, context={"request": request}).data,
+            message="保存成功",
+            request=request,
+        )
 
 
 class MeAvatarView(APIView):

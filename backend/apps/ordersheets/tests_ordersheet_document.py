@@ -80,33 +80,33 @@ class OrdersheetDocumentBuilderTests(TestCase):
         wb = load_workbook(BytesIO(content))
         ws = wb.active
 
-        self.assertEqual(ws["D2"].value, "HELLOMISTERLEE(HKM)")
-        self.assertEqual(ws["E2"].value, "RY-DL-HM-26-001X")
+        # 表头按现行模板：A2 下单客户，D2（与 E2 合并）订单号
+        self.assertEqual(ws["A2"].value, "HELLOMISTERLEE(HKM)")
+        self.assertEqual(ws["D2"].value, "RY-DL-HM-26-001X")
         self.assertEqual(ws["F2"].value.date() if hasattr(ws["F2"].value, "date") else ws["F2"].value, date(2026, 3, 1))
         self.assertEqual(ws["G2"].value.date() if hasattr(ws["G2"].value, "date") else ws["G2"].value, date(2026, 4, 10))
-        self.assertEqual(ws["H2"].value, "HAEJOO 1DAY")
+        self.assertEqual(ws["I2"].value, "HAEJOO 1DAY")
 
         for idx in range(3):
             row = FIRST_DATA_ROW + idx
             self.assertEqual(ws[f"A{row}"].value, idx + 1)
             self.assertEqual(ws[f"B{row}"].value, f"PART-{idx + 1}")
-            self.assertEqual(ws[f"E{row}"].value, f"M-{idx + 1}")
+            self.assertEqual(ws[f"D{row}"].value, f"M-{idx + 1}")
             self.assertEqual(ws[f"F{row}"].value, float(10 + idx))
             self.assertEqual(ws[f"G{row}"].value, 1.0)
             self.assertEqual(ws[f"H{row}"].value, f"http://ex/{idx + 1}")
             merges = {str(r) for r in ws.merged_cells.ranges}
-            self.assertIn(f"B{row}:C{row}", merges)
-            self.assertIn(f"H{row}:I{row}", merges)
+            self.assertIn(f"D{row}:E{row}", merges)
 
-        # 3 data rows → design label shifts by +2 from template row 7
-        design_label = 9
-        design_start = 10
+        # 现行模板：明细 6–8 行，第 9 行空行，第 10 行合计，之后是 Design Issue
+        design_label = 11
+        design_start = 12
         self.assertEqual(ws[f"A{design_label}"].value, "Design Issue")
         self.assertEqual(ws[f"A{design_start}"].value, "Check LED polarity")
         merges = {str(r) for r in ws.merged_cells.ranges}
         self.assertIn(f"A{design_label}:I{design_label}", merges)
-        self.assertIn(f"A{design_start}:I{design_start + 2}", merges)
-        self.assertIn(f"A1:I{design_start + 2}", (ws.print_area or "").replace("$", ""))
+        self.assertIn(f"A{design_start}:I{design_start}", merges)
+        self.assertIn(f"A1:I{design_start}", (ws.print_area or "").replace("$", ""))
 
     def test_long_design_issue_raises_row_height(self):
         sheet = self._make_sheet(1)

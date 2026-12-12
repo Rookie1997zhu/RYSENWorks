@@ -1,61 +1,82 @@
 ﻿<template>
   <div class="page">
-    <h2 class="page-title">{{ t('inventory.title') }}<small class="page-sub">{{ t('pageSub.inventory') }}</small></h2>
+    <div class="title-row">
+      <div class="title-text">
+        <h1>{{ t('inventory.title') }}</h1>
+        <p class="muted">{{ t('pageSub.inventory') }}</p>
+      </div>
+      <el-button v-if="auth.canOperateInventory" type="primary" :icon="Plus" @click="openCreate">
+        {{ t('inventory.addMaterial') }}
+      </el-button>
+    </div>
+
+    <div class="stat-grid">
+      <div v-for="card in statCards" :key="card.key" class="stat-card">
+        <span class="muted">{{ card.label }}</span>
+        <b>{{ card.value }}</b>
+        <small class="muted">{{ card.hint }}</small>
+      </div>
+    </div>
 
     <div class="panel">
-      <el-tabs v-model="query.tab">
-        <el-tab-pane :label="t('inventory.materials')" name="materials">
-          <div class="toolbar">
-            <el-button v-if="auth.canOperateInventory" type="primary" @click="openCreate">
-              {{ t('inventory.addMaterial') }}
-            </el-button>
-            <SearchCapsule
-              v-model="listSearch"
-              :placeholder="t('common.search')"
-              :button-label="t('common.search')"
-              @search="onStockSearch"
-            />
-          </div>
+      <div class="tab-bar">
+        <el-radio-group v-model="query.tab" class="pill-tabs">
+          <el-radio-button value="materials">{{ t('inventory.materials') }}</el-radio-button>
+          <el-radio-button value="movements">{{ t('inventory.movements') }}</el-radio-button>
+        </el-radio-group>
+        <SearchCapsule
+          v-if="query.tab === 'materials'"
+          v-model="listSearch"
+          :placeholder="t('inventory.stockSearchPlaceholder')"
+          :button-label="t('common.search')"
+          @search="onStockSearch"
+        />
+        <SearchCapsule
+          v-else
+          v-model="movementSearch"
+          :placeholder="t('inventory.movementSearchPlaceholder')"
+          :button-label="t('common.search')"
+          @search="onMovementSearch"
+        />
+      </div>
 
+        <div v-show="query.tab === 'materials'">
           <div class="table-scroll">
             <el-table
+              ref="stockTableRef"
               :data="stocks"
               v-loading="loading"
-              highlight-current-row
-              @current-change="onSelectRow"
               @sort-change="onStockSortChange"
             >
-              <el-table-column :label="t('inventory.image')" width="80">
-                <template #default="{ row }">
-                  <el-image
-                    v-if="row.image_url"
-                    :src="row.image_url"
-                    :preview-src-list="[row.image_url]"
-                    preview-teleported
-                    :z-index="4000"
-                    fit="cover"
-                    lazy
-                    class="stock-thumb"
-                    @click.stop
-                  />
-                  <span v-else class="muted">—</span>
+              <el-table-column min-width="240">
+                <template #header>
+                  <button type="button" class="sort-head" @click.stop="toggleSort('name')">
+                    {{ t('inventory.name') }} {{ sortMark('name') }}
+                  </button>
+                  <span class="sort-sep">/</span>
+                  <button type="button" class="sort-head" @click.stop="toggleSort('code')">
+                    {{ t('inventory.code') }} {{ sortMark('code') }}
+                  </button>
                 </template>
-              </el-table-column>
-              <el-table-column
-                prop="code"
-                sortable="custom"
-                :label="t('inventory.code')"
-                min-width="100"
-              >
-                <template #default="{ row }">{{ row.product_detail?.code }}</template>
-              </el-table-column>
-              <el-table-column
-                prop="name"
-                sortable="custom"
-                :label="t('inventory.name')"
-                min-width="140"
-              >
-                <template #default="{ row }">{{ row.product_detail?.name }}</template>
+                <template #default="{ row }">
+                  <div class="item-cell">
+                    <el-image
+                      v-if="row.image_url"
+                      :src="row.image_url"
+                      :preview-src-list="[row.image_url]"
+                      preview-teleported
+                      :z-index="4000"
+                      fit="cover"
+                      lazy
+                      class="stock-thumb"
+                    />
+                    <span v-else class="stock-thumb thumb-empty">—</span>
+                    <div>
+                      <strong>{{ row.product_detail?.name }}</strong>
+                      <small class="muted">{{ row.product_detail?.code }}</small>
+                    </div>
+                  </div>
+                </template>
               </el-table-column>
               <el-table-column
                 prop="model_no"
@@ -68,7 +89,9 @@
                 sortable="custom"
                 :label="t('inventory.balance')"
                 width="100"
-              />
+              >
+                <template #default="{ row }"><b>{{ row.quantity }}</b></template>
+              </el-table-column>
               <el-table-column
                 prop="shelf_location"
                 sortable="custom"
@@ -84,10 +107,16 @@
               <el-table-column
                 v-if="auth.canOperateInventory"
                 :label="t('common.actions')"
-                width="140"
-                fixed="right"
+                width="220"
+                :fixed="isNarrow ? false : 'right'"
               >
                 <template #default="{ row }">
+                  <el-button size="small" link type="primary" @click="openAdjust(row, 'in')">
+                    {{ t('inventory.stockIn') }}
+                  </el-button>
+                  <el-button size="small" link type="primary" @click="openAdjust(row, 'out')">
+                    {{ t('inventory.stockOut') }}
+                  </el-button>
                   <el-button size="small" link type="primary" @click.stop="openEdit(row)">
                     {{ t('common.edit') }}
                   </el-button>
@@ -110,53 +139,10 @@
             />
           </div>
 
-          <template v-if="auth.canOperateInventory">
-            <div v-if="selectedProductId" class="adjust-block">
-              <h3 class="section-title">{{ t('inventory.adjust') }}</h3>
-              <p class="muted">
-                {{ selectedLabel }}
-              </p>
-              <el-form
-                ref="adjustFormRef"
-                class="responsive-form"
-                label-width="100px"
-                style="max-width: 520px"
-                :model="form"
-                :rules="adjustFormRules"
-                scroll-to-error
-                @submit.prevent="adjust"
-              >
-                <el-form-item :label="t('inventory.direction')">
-                  <el-radio-group v-model="form.movement_type">
-                    <el-radio-button value="in">{{ t('inventory.in') }}</el-radio-button>
-                    <el-radio-button value="out">{{ t('inventory.out') }}</el-radio-button>
-                  </el-radio-group>
-                </el-form-item>
-                <el-form-item :label="t('order.quantity')">
-                  <el-input-number v-model="form.quantity" :min="1" style="width: 100%" />
-                </el-form-item>
-                <el-form-item :label="t('inventory.reason')" prop="reason">
-                  <el-input v-model="form.reason" type="textarea" />
-                </el-form-item>
-                <el-form-item>
-                  <el-button type="primary" :loading="saving" @click="adjust">{{ t('inventory.submit') }}</el-button>
-                </el-form-item>
-              </el-form>
-            </div>
-            <p v-else class="muted select-hint">{{ t('inventory.selectHint') }}</p>
-          </template>
-          <p v-else class="muted select-hint">{{ t('inventory.readonlyHint') }}</p>
-        </el-tab-pane>
+          <p v-if="!auth.canOperateInventory" class="muted select-hint">{{ t('inventory.readonlyHint') }}</p>
+        </div>
 
-        <el-tab-pane :label="t('inventory.movements')" name="movements">
-          <div class="toolbar">
-            <SearchCapsule
-              v-model="movementSearch"
-              :placeholder="t('inventory.movementSearchPlaceholder')"
-              :button-label="t('common.search')"
-              @search="onMovementSearch"
-            />
-          </div>
+        <div v-show="query.tab === 'movements'">
           <div class="table-scroll">
             <el-table :data="movements" v-loading="movementLoading">
               <el-table-column :label="t('inventory.time')" min-width="160">
@@ -200,9 +186,39 @@
               @current-change="onMovementPageChange"
             />
           </div>
-        </el-tab-pane>
-      </el-tabs>
+        </div>
     </div>
+
+    <el-dialog
+      v-model="adjustVisible"
+      :title="t(form.movement_type === 'in' ? 'inventory.stockIn' : 'inventory.stockOut')"
+      class="responsive-dialog"
+      width="440px"
+      destroy-on-close
+      @closed="adjustFormRef?.clearValidate()"
+    >
+      <p class="muted adjust-target">{{ adjustLabel }}</p>
+      <el-form
+        ref="adjustFormRef"
+        class="responsive-form"
+        label-width="110px"
+        :model="form"
+        :rules="adjustFormRules"
+        scroll-to-error
+        @submit.prevent="adjust"
+      >
+        <el-form-item :label="t('order.quantity')">
+          <el-input-number v-model="form.quantity" :min="1" style="width: 100%" />
+        </el-form-item>
+        <el-form-item :label="t('inventory.reason')" prop="reason">
+          <el-input v-model="form.reason" type="textarea" :rows="3" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="adjustVisible = false">{{ t('common.cancel') }}</el-button>
+        <el-button type="primary" :loading="saving" @click="adjust">{{ t('inventory.submit') }}</el-button>
+      </template>
+    </el-dialog>
 
     <el-dialog
       v-model="createVisible"
@@ -347,6 +363,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { Plus } from '@element-plus/icons-vue'
 import {
   inventoryAdjustApi,
   inventoryCreateApi,
@@ -398,8 +415,17 @@ const deleting = ref(false)
 const createVisible = ref(false)
 const editVisible = ref(false)
 const deleteVisible = ref(false)
-const selectedProductId = ref(null)
-const selectedLabel = ref('')
+const adjustVisible = ref(false)
+const adjustLabel = ref('')
+const summary = ref(null)
+const stockTableRef = ref(null)
+// 窄屏时固定的操作列会盖住物料名称，改为随表格横向滚动
+const narrowQuery = window.matchMedia('(max-width: 768px)')
+const isNarrow = ref(narrowQuery.matches)
+const onNarrowChange = (event) => {
+  isNarrow.value = event.matches
+}
+narrowQuery.addEventListener('change', onNarrowChange)
 const listSearch = ref(query.mq || '')
 const movementSearch = ref(query.vq || '')
 const pagination = reactive({
@@ -539,16 +565,49 @@ function onEditImageChange(file) {
   editImagePreview.value = URL.createObjectURL(raw)
 }
 
-function onSelectRow(row) {
-  if (!row) {
-    selectedProductId.value = null
-    selectedLabel.value = ''
-    form.product_id = null
-    return
-  }
-  selectedProductId.value = row.product
-  selectedLabel.value = `${row.product_detail?.name || ''} ${row.product_detail?.code || ''}`.trim()
+const statCards = computed(() => {
+  const data = summary.value
+  const count = (value) => (value == null ? '—' : Number(value).toLocaleString(locale.value))
+  return [
+    { key: 'items', label: t('inventory.statItems'), value: count(data?.item_count), hint: t('inventory.statItemsHint') },
+    { key: 'quantity', label: t('inventory.statQuantity'), value: count(data?.total_quantity), hint: t('inventory.statQuantityHint') },
+    {
+      key: 'month',
+      label: t('inventory.statMonth'),
+      value: count(data && data.month_in + data.month_out),
+      hint: t('inventory.statMonthHint', { inCount: data?.month_in ?? 0, outCount: data?.month_out ?? 0 }),
+    },
+  ]
+})
+
+function sortMark(key) {
+  if (query.msort === key) return '▲'
+  if (query.msort === `-${key}`) return '▼'
+  return '↕'
+}
+
+// 名称和编号合在一列，两种排序分别切换：升序 → 降序 → 不排序
+function toggleSort(key) {
+  const next = query.msort === key ? `-${key}` : query.msort === `-${key}` ? '' : key
+  stockTableRef.value?.clearSort()
+  query.msort = next
+  query.mpage = 1
+}
+
+function openAdjust(row, type) {
+  if (!auth.canOperateInventory || !row) return
   form.product_id = row.product
+  form.movement_type = type
+  form.quantity = 1
+  form.reason = ''
+  adjustLabel.value = [
+    row.product_detail?.name,
+    row.product_detail?.code,
+    t('inventory.currentQty', { qty: row.quantity }),
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  adjustVisible.value = true
 }
 
 function openEdit(row) {
@@ -599,14 +658,6 @@ async function deleteMaterial() {
     await inventoryDeleteApi(deletingId.value, deleteForm.reason.trim())
     ElMessage.success(t('inventory.deleteSuccess'))
     deleteVisible.value = false
-    if (selectedProductId.value) {
-      const row = stocks.value.find((s) => s.id === deletingId.value)
-      if (row && row.product === selectedProductId.value) {
-        selectedProductId.value = null
-        selectedLabel.value = ''
-        form.product_id = null
-      }
-    }
     await load()
   } catch (e) {
     ElMessage.error(e?.message || t('common.error'))
@@ -634,7 +685,7 @@ async function deleteMovement(row) {
   try {
     await inventoryMovementDeleteApi(row.id)
     ElMessage.success(t('inventory.deleteMovementSuccess'))
-    await loadMovements()
+    await load()
   } catch (e) {
     ElMessage.error(e?.message || t('common.error'))
   } finally {
@@ -654,6 +705,7 @@ async function loadStocks() {
     if (query.msort) params.ordering = query.msort
     const s = await inventoryListApi(params)
     stocks.value = s.data.items || s.data
+    summary.value = s.data.summary || null
     if (s.data.pagination) {
       pagination.count = s.data.pagination.count
       pagination.total_pages = s.data.pagination.total_pages
@@ -750,6 +802,7 @@ watch(editVisible, (visible) => {
 })
 
 onBeforeUnmount(() => {
+  narrowQuery.removeEventListener('change', onNarrowChange)
   revokePreview(createImagePreview.value)
   if (editImagePreview.value?.startsWith('blob:')) {
     revokePreview(editImagePreview.value)
@@ -757,10 +810,6 @@ onBeforeUnmount(() => {
 })
 
 async function adjust() {
-  if (!form.product_id) {
-    ElMessage.warning(t('inventory.selectHint'))
-    return
-  }
   try {
     await adjustFormRef.value?.validate()
   } catch {
@@ -769,9 +818,7 @@ async function adjust() {
   saving.value = true
   try {
     await inventoryAdjustApi(form)
-    form.reason = ''
-    form.quantity = 1
-    adjustFormRef.value?.clearValidate()
+    adjustVisible.value = false
     await load()
   } catch (e) {
     ElMessage.error(e?.message || t('common.error'))
@@ -827,12 +874,6 @@ async function updateMaterial() {
     ElMessage.success(t('inventory.updateSuccess'))
     editVisible.value = false
     await load()
-    if (selectedProductId.value) {
-      const row = stocks.value.find((s) => s.product === selectedProductId.value)
-      if (row) {
-        selectedLabel.value = `${row.product_detail?.name || ''} ${row.product_detail?.code || ''}`.trim()
-      }
-    }
   } catch (e) {
     const msg = e?.errors?.code?.[0] || e?.message || t('common.error')
     ElMessage.error(msg)
@@ -848,28 +889,107 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-.toolbar {
+.title-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
   gap: 12px;
+  margin-bottom: 18px;
+}
+.title-text h1 {
+  margin: 0 0 7px;
+  font-size: 27px;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+}
+.title-text p {
+  margin: 0;
+  font-size: 13px;
+}
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 14px;
+  margin-bottom: 16px;
+}
+.stat-card {
+  padding: 15px 18px;
+  border: 1px solid var(--erp-border);
+  border-radius: 12px;
+  background: var(--erp-panel);
+  box-shadow: var(--erp-shadow-panel);
+  font-size: 13px;
+}
+.stat-card b {
+  display: block;
+  margin: 8px 0 6px;
+  font-size: 32px;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.stat-card small {
+  font-size: 12px;
+}
+.tab-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   margin-bottom: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--erp-border);
 }
-.toolbar .search-capsule {
-  margin-left: auto;
+.pill-tabs {
+  flex-wrap: wrap;
+  gap: 4px;
 }
-.adjust-block {
-  margin-top: 20px;
-  padding-top: 16px;
-  border-top: 1px solid var(--el-border-color-lighter);
+.pill-tabs :deep(.el-radio-button__inner) {
+  border: 0;
+  border-radius: 7px;
+  box-shadow: none;
+  background: transparent;
+  color: var(--erp-muted);
+  font-weight: 700;
 }
-.section-title {
-  margin: 0 0 8px;
-  font-size: 16px;
-  font-weight: 600;
+.pill-tabs :deep(.el-radio-button.is-active .el-radio-button__inner) {
+  background: var(--erp-accent-soft);
+  color: var(--erp-accent);
+  box-shadow: none;
+}
+.sort-head {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.sort-sep {
+  margin: 0 6px;
+}
+.item-cell {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.item-cell small {
+  display: block;
+  font-size: 12px;
+}
+.thumb-empty {
+  display: grid !important;
+  place-items: center;
+  border: 1px solid var(--erp-border);
+  color: var(--erp-muted);
 }
 .select-hint {
   margin-top: 16px;
+}
+.adjust-target {
+  margin: 0 0 14px;
 }
 .pager {
   display: flex;
@@ -877,8 +997,8 @@ onMounted(async () => {
   margin-top: 12px;
 }
 .stock-thumb {
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   border-radius: 6px;
   overflow: hidden;
   display: block;
@@ -903,8 +1023,7 @@ onMounted(async () => {
 }
 
 @media (max-width: 768px) {
-  .toolbar .search-capsule {
-    margin-left: 0;
+  .tab-bar .search-capsule {
     width: 100%;
   }
 }

@@ -2,22 +2,18 @@
   <div class="page help-page">
     <h2 class="page-title">{{ t('help.title') }}<small class="page-sub">{{ t('pageSub.help') }}</small></h2>
 
-    <div class="help-layout">
-      <aside class="help-toc panel" aria-label="toc">
-        <p class="toc-title">{{ t('help.toc') }}</p>
-        <nav class="toc-nav">
-          <button
-            v-for="section in sections"
-            :key="`toc-${section.key}`"
-            type="button"
-            class="toc-link"
-            :class="{ active: activeKey === section.key }"
-            @click="scrollToSection(section.key)"
-          >
-            {{ t(`help.${section.key}.title`) }}
-          </button>
-        </nav>
-      </aside>
+    <nav class="module-grid" :aria-label="t('help.toc')">
+      <button
+        v-for="section in sections"
+        :key="`toc-${section.key}`"
+        type="button"
+        class="panel module-card"
+        @click="scrollToSection(section.key)"
+      >
+        <strong>{{ t(`help.${section.key}.title`) }}</strong>
+        <span class="muted">{{ sectionSummary(section) }}</span>
+      </button>
+    </nav>
 
       <div class="panel help-panel">
         <p class="lead">{{ t('help.intro') }}</p>
@@ -26,7 +22,6 @@
           v-for="section in sections"
           :id="`help-${section.key}`"
           :key="section.key"
-          :ref="(el) => setSectionRef(section.key, el)"
           class="help-section"
         >
           <h3>{{ t(`help.${section.key}.title`) }}</h3>
@@ -65,12 +60,10 @@
           <p v-if="section.tip" class="muted tip">{{ t(`help.${section.key}.tip`) }}</p>
         </section>
       </div>
-    </div>
   </div>
 </template>
 
 <script setup>
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 const { t, tm } = useI18n()
@@ -88,15 +81,6 @@ const sections = [
   { key: 'mobile', steps: true },
 ]
 
-const activeKey = ref(sections[0].key)
-const sectionEls = new Map()
-let observer = null
-
-function setSectionRef(key, el) {
-  if (el) sectionEls.set(key, el)
-  else sectionEls.delete(key)
-}
-
 function listItems(sectionKey, field) {
   const value = tm(`help.${sectionKey}.${field}`)
   return Array.isArray(value) ? value : []
@@ -107,101 +91,57 @@ function sectionBody(sectionKey) {
   return typeof value === 'string' && value.trim() ? value : ''
 }
 
+// 卡片上的一行摘要：取该节已有内容的第一条
+function sectionSummary(section) {
+  const body = sectionBody(section.key)
+  if (body) return body
+  if (section.groups) return listItems(section.key, 'groups').map((group) => group.name).join(' · ')
+  return listItems(section.key, section.steps ? 'steps' : 'bullets')[0] || ''
+}
+
 function scrollToSection(key) {
-  activeKey.value = key
-  const el = sectionEls.get(key) || document.getElementById(`help-${key}`)
-  if (!el) return
-  el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  document.getElementById(`help-${key}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
-
-function setupObserver() {
-  observer?.disconnect()
-  observer = new IntersectionObserver(
-    (entries) => {
-      const visible = entries
-        .filter((e) => e.isIntersecting)
-        .sort((a, b) => b.intersectionRatio - a.intersectionRatio)
-      if (visible[0]?.target?.id) {
-        activeKey.value = visible[0].target.id.replace(/^help-/, '')
-      }
-    },
-    { rootMargin: '-20% 0px -55% 0px', threshold: [0.1, 0.35, 0.6] },
-  )
-  sectionEls.forEach((el) => observer.observe(el))
-}
-
-onMounted(async () => {
-  await nextTick()
-  setupObserver()
-})
-
-onBeforeUnmount(() => {
-  observer?.disconnect()
-  observer = null
-})
 </script>
 
 <style scoped>
-.help-layout {
+.module-grid {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
-  gap: 16px;
-  align-items: start;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 14px;
+  margin-bottom: 16px;
 }
 
-.help-toc {
-  position: sticky;
-  top: 72px;
-  padding: 14px 12px;
-  max-height: calc(100vh - 96px);
-  overflow-y: auto;
-}
-
-.toc-title {
-  margin: 0 0 10px;
-  padding: 0 8px;
-  font-size: 13px;
-  font-weight: 650;
-  color: var(--erp-muted);
-  letter-spacing: 0.02em;
-}
-
-.toc-nav {
+.module-card {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-}
-
-.toc-link {
-  display: block;
-  width: 100%;
-  border: 0;
-  background: transparent;
-  text-align: left;
-  padding: 8px 10px;
-  border-radius: 8px;
+  gap: 6px;
+  padding: 16px 18px;
   font: inherit;
-  font-size: 13px;
-  line-height: 1.4;
-  color: var(--erp-ink);
+  text-align: left;
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
 }
 
-.toc-link:hover {
-  background: var(--erp-accent-soft);
-  color: var(--erp-accent);
+.module-card:hover {
+  border-color: var(--erp-accent);
 }
 
-.toc-link.active {
-  background: var(--erp-accent-soft);
-  color: var(--erp-accent);
-  font-weight: 600;
+.module-card strong {
+  font-size: 15px;
+  color: var(--erp-ink);
+}
+
+.module-card span {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .help-panel {
   min-width: 0;
-  max-width: 820px;
 }
 
 .lead {
@@ -274,45 +214,5 @@ onBeforeUnmount(() => {
 .tip {
   margin-top: 6px;
   font-size: 13px;
-}
-
-@media (max-width: 900px) {
-  .help-layout {
-    grid-template-columns: 1fr;
-  }
-
-  .help-toc {
-    position: sticky;
-    top: 56px;
-    z-index: 5;
-    max-height: none;
-    overflow: visible;
-    padding: 12px;
-  }
-
-  .toc-title {
-    margin-bottom: 8px;
-  }
-
-  .toc-nav {
-    flex-direction: row;
-    flex-wrap: nowrap;
-    gap: 6px;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-    padding-bottom: 2px;
-  }
-
-  .toc-link {
-    flex: 0 0 auto;
-    white-space: nowrap;
-    padding: 7px 12px;
-    background: var(--erp-bg, #f3f5f7);
-    border: 1px solid var(--erp-border);
-  }
-
-  .toc-link.active {
-    border-color: transparent;
-  }
 }
 </style>

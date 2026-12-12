@@ -5,6 +5,12 @@
       <el-button @click="markAll">{{ t('notification.markAllRead') }}</el-button>
     </div>
     <div class="panel notif-panel" v-loading="loading">
+      <div class="tab-bar notif-tabs">
+        <el-radio-group v-model="filter" class="pill-tabs" @change="onFilterChange">
+          <el-radio-button value="all">{{ t('notification.tabAll') }}<span v-if="counts.total" class="tab-count">{{ counts.total }}</span></el-radio-button>
+          <el-radio-button value="unread">{{ t('notification.tabUnread') }}<span v-if="counts.unread" class="tab-count">{{ counts.unread }}</span></el-radio-button>
+        </el-radio-group>
+      </div>
       <EmptyState v-if="!loading && items.length === 0" :text="t('notification.empty')" />
       <div
         v-for="n in items"
@@ -43,7 +49,7 @@ import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
-import { notificationListApi, notificationReadAllApi, notificationReadApi } from '@/api'
+import { notificationListApi, notificationReadAllApi, notificationReadApi, notificationUnreadApi } from '@/api'
 import { formatDateTime } from '@/utils/formatDateTime'
 import EmptyState from '@/components/EmptyState.vue'
 
@@ -54,6 +60,8 @@ const router = useRouter()
 const items = ref([])
 const page = ref(1)
 const loading = ref(false)
+const filter = ref('all')
+const counts = reactive({ total: 0, unread: 0 })
 const pagination = reactive({
   count: 0,
 })
@@ -84,6 +92,7 @@ async function load({ page: targetPage } = {}) {
     const res = await notificationListApi({
       page: nextPage,
       page_size: PAGE_SIZE,
+      ...(filter.value === 'unread' ? { unread_only: 1 } : {}),
     })
     const payload = res.data || {}
     items.value = Array.isArray(payload.items) ? payload.items : (Array.isArray(payload) ? payload : [])
@@ -96,6 +105,20 @@ async function load({ page: targetPage } = {}) {
   }
 }
 
+async function loadCounts() {
+  try {
+    const res = await notificationUnreadApi()
+    counts.total = Number(res.data?.total || 0)
+    counts.unread = Number(res.data?.unread || 0)
+  } catch {
+    /* 计数失败不影响列表 */
+  }
+}
+
+function onFilterChange() {
+  load({ page: 1 })
+}
+
 function onPageChange(next) {
   load({ page: Number(next) || 1 })
 }
@@ -104,7 +127,7 @@ async function markAll() {
   try {
     await notificationReadAllApi()
     page.value = 1
-    await load({ page: 1 })
+    await Promise.all([load({ page: 1 }), loadCounts()])
   } catch (e) {
     ElMessage.error(e?.message || t('common.error'))
   }
@@ -122,7 +145,10 @@ async function open(n) {
   })
 }
 
-onMounted(() => load({ page: 1 }))
+onMounted(() => {
+  load({ page: 1 })
+  loadCounts()
+})
 </script>
 
 <style scoped>
@@ -142,6 +168,15 @@ onMounted(() => load({ page: 1 }))
 .notif-panel {
   padding: 0;
   overflow: hidden;
+}
+.notif-tabs {
+  margin: 0;
+  padding: 12px 16px;
+  border-bottom: 1px solid #eceef3;
+}
+.tab-count {
+  margin-left: 6px;
+  font-variant-numeric: tabular-nums;
 }
 .notif-item {
   display: flex;

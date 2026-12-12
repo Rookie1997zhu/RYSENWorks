@@ -848,6 +848,7 @@ class OrderQualityInspectionWriteSerializer(serializers.Serializer):
 
 class OrderScheduleSerializer(serializers.ModelSerializer):
     start_date = serializers.SerializerMethodField()
+    customer_name = serializers.CharField(source="customer.name", read_only=True)
     milestones = OrderMilestoneSerializer(many=True, read_only=True)
 
     class Meta:
@@ -856,6 +857,7 @@ class OrderScheduleSerializer(serializers.ModelSerializer):
             "id",
             "order_no",
             "name",
+            "customer_name",
             "start_date",
             "delivery_date",
             "current_stage",
