@@ -121,6 +121,8 @@ export default {
     customerPair: '발주처 / 최종 고객',
     readyRate: '자재 준비율',
     deliveryStatus: '납기 상태',
+    documents: '문서',
+    docMissing: '없음',
     listSearchPlaceholder: '품명 · 주문번호 · 고객',
     pagerSummary: '총 {count}건 · {page} / {pages} 페이지',
     list: '주문 목록',

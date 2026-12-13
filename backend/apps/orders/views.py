@@ -266,6 +266,15 @@ class OrderViewSet(viewsets.ModelViewSet):
 
         qs = applySampleOrderVisibility(qs, scope_user if scope_user is not None else user)
 
+        # 列表的 BOM / PI 有无标记，避免逐行查询
+        from apps.boms.models import Bom
+        from apps.proformas.models import ProformaInvoice
+
+        qs = qs.annotate(
+            _has_bom=Exists(Bom.objects.filter(order_id=OuterRef("pk"))),
+            _has_pi=Exists(ProformaInvoice.objects.filter(order_id=OuterRef("pk"))),
+        )
+
         if user.is_authenticated:
             unread_user = scope_user if scope_user is not None else user
             unread_base = (

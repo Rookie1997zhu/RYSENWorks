@@ -11,6 +11,7 @@ from apps.catalog.serializers import (
 )
 from apps.common.html_sanitize import html_has_content, sanitize_html
 from apps.common.permissions import isCustomerRole
+from apps.common.permission_registry import userHasPermission
 from apps.orders.cover_image import extractFirstImageSrc
 from apps.orders.models import (
     Order,
@@ -269,6 +270,8 @@ class OrderListSerializer(serializers.ModelSerializer):
     cover_image_url = serializers.SerializerMethodField()
     delivery_offset_days = serializers.SerializerMethodField()
     border_tone = serializers.SerializerMethodField()
+    has_bom = serializers.SerializerMethodField()
+    has_pi = serializers.SerializerMethodField()
 
     class Meta:
         model = Order
@@ -306,8 +309,28 @@ class OrderListSerializer(serializers.ModelSerializer):
             "has_unread_mention",
             "has_unread_reply",
             "cover_image_url",
+            "has_bom",
+            "has_pi",
         )
         read_only_fields = fields
+
+    def _documentFlag(self, obj, code, annotation, related_name):
+        """单据有无；客户账号或没有查看权限时返回 None。"""
+        request = self.context.get("request")
+        user = getattr(request, "user", None) if request else None
+        if not user or isCustomerRole(user):
+            return None
+        if user.role != "admin" and not userHasPermission(user, code):
+            return None
+        if hasattr(obj, annotation):
+            return bool(getattr(obj, annotation))
+        return getattr(obj, related_name).exists()
+
+    def get_has_bom(self, obj):
+        return self._documentFlag(obj, "bom.view", "_has_bom", "boms")
+
+    def get_has_pi(self, obj):
+        return self._documentFlag(obj, "pi.view", "_has_pi", "proforma_invoices")
 
     def _today(self):
         from django.utils import timezone

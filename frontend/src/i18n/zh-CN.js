@@ -121,6 +121,8 @@ export default {
     customerPair: '下单客户 / 最终客户',
     readyRate: '齐料率',
     deliveryStatus: '交期状态',
+    documents: '单据',
+    docMissing: '缺',
     listSearchPlaceholder: '品名 · 订单号 · 客户',
     pagerSummary: '共 {count} 单 · 第 {page} / {pages} 页',
     list: '订单列表',

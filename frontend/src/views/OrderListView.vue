@@ -193,6 +193,16 @@
                 <span v-else class="muted">—</span>
               </template>
             </el-table-column>
+            <el-table-column v-if="!isCompact && showDocColumn" label="BOM / PI" width="164">
+              <template #default="{ row }">
+                <div v-if="docFlags(row).length" class="doc-chips">
+                  <span v-for="doc in docFlags(row)" :key="doc.name" class="doc-chip" :class="doc.tone">
+                    {{ doc.name }} {{ doc.mark }}
+                  </span>
+                </div>
+                <span v-else class="muted">—</span>
+              </template>
+            </el-table-column>
             <el-table-column :label="t('order.deliveryStatus')" :width="isCompact ? 110 : 130">
               <template #default="{ row }">
                 <span class="erp-pill" :class="deliveryStatus(row).tone">{{ deliveryStatus(row).text }}</span>
@@ -266,6 +276,12 @@
                     />
                   </span>
                   <b>{{ readyRate(row) }}%</b>
+                </div>
+                <div v-if="showDocColumn && docFlags(row).length" class="doc-chips cover-docs">
+                  <small class="muted">{{ t('order.documents') }}</small>
+                  <span v-for="doc in docFlags(row)" :key="doc.name" class="doc-chip" :class="doc.tone">
+                    {{ doc.name }} {{ doc.mark }}
+                  </span>
                 </div>
                 <div v-if="auth.canEditOrders" class="cover-actions">
                   <el-button size="small" @click.stop="openEdit(row)">{{ t('order.edit') }}</el-button>
@@ -964,6 +980,19 @@ const listTabs = computed(() => {
   return tabs
 })
 const isCompact = computed(() => !!selectedOrderId.value)
+
+const showDocColumn = computed(() => auth.can('bom.view') || auth.can('pi.view'))
+
+/** BOM / PI 有无；无查看权限时后端返回 null，样品单不走这两种单据 */
+function docFlags(row) {
+  if (row.order_type === 'sample') return []
+  return [
+    ['BOM', row.has_bom],
+    ['PI', row.has_pi],
+  ]
+    .filter(([, has]) => typeof has === 'boolean')
+    .map(([name, has]) => ({ name, mark: has ? '✓' : t('order.docMissing'), tone: has ? 'is-ready' : 'is-missing' }))
+}
 const pageCount = computed(() => Math.max(1, Math.ceil(pagination.count / PAGE_SIZE)))
 
 function readyRate(row) {
@@ -1778,6 +1807,36 @@ onMounted(async () => {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+.doc-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.cover-docs {
+  margin-top: 8px;
+}
+.cover-docs small {
+  font-size: 12px;
+}
+.doc-chip {
+  padding: 2px 7px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.doc-chip.is-ready {
+  background: #e3f3ec;
+  color: #0c6b4a;
+}
+.doc-chip.is-missing {
+  border: 1px dashed #e3a5af;
+  background: #fff;
+  color: #a52e41;
 }
 .cover-card.customer-group-start {
   border-top: 3px solid #334155;
