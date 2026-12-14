@@ -161,6 +161,7 @@ const navGroups = computed(() => {
         staff && { to: '/arrivals', label: t('nav.arrivals'), badge: arrivalUnread.value },
         staff && { to: '/logistics', label: t('nav.logistics') },
         staff && { to: '/hs-codes', label: t('nav.hsCodes') },
+        auth.isAdmin && { to: '/accounting', label: t('nav.accounting') },
       ],
     },
     {

@@ -106,6 +106,17 @@ const router = createRouter({
         },
         { path: 'users', name: 'users', redirect: { name: 'console-users' } },
         {
+          path: 'accounting',
+          component: () => import('@/views/accounting/AccountingLayout.vue'),
+          meta: { admin: true, denyCustomer: true },
+          children: [
+            { path: '', name: 'accounting', redirect: (to) => ({ name: 'accounting-ledger', query: to.query }) },
+            { path: 'ledger', name: 'accounting-ledger', component: () => import('@/views/accounting/LedgerView.vue') },
+            { path: 'summary', name: 'accounting-summary', component: () => import('@/views/accounting/SummaryView.vue') },
+            { path: 'month/:month', name: 'accounting-month', component: () => import('@/views/accounting/MonthView.vue') },
+          ],
+        },
+        {
           path: 'customers',
           name: 'customers',
           component: () => import('@/views/CustomersView.vue'),

@@ -12,6 +12,7 @@ export default {
     approvals: '集中查看待审批、审批记录与申请内容。',
     notifications: '查看订单留言、交期提醒与工作更新。',
     hsCodes: '查询韩国 HS CODE、分类与当前税率，结果仅供参考。',
+    accounting: '会计管理',
     help: '按功能查看操作指南与常见问题。',
     users: '管理账号与角色权限，仅管理员可见。',
     profile: '管理个人资料、密码与界面语言。',
