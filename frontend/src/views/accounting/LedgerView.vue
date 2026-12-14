@@ -88,7 +88,8 @@
             </tr>
             <tr class="sub">
               <td></td>
-              <td colspan="3">{{ t('accounting.ledger.subtotal', { name: group.customer_name, count: group.subtotal.count }) }}</td>
+              <td class="sum-label">{{ t('accounting.ledger.subtotal', { name: group.customer_name, count: group.subtotal.count }) }}</td>
+              <td colspan="2"></td>
               <td class="num">{{ group.subtotal.quantity.toLocaleString() }}</td>
               <td class="num">{{ formatMoney(group.subtotal.amount) }}</td>
               <td class="num">{{ formatMoney(group.subtotal.paid) }}</td>
@@ -102,7 +103,8 @@
           <tfoot v-if="totals">
             <tr>
               <td></td>
-              <td colspan="3">{{ t('accounting.ledger.total', { count: totals.count }) }}</td>
+              <td class="sum-label">{{ t('accounting.ledger.total', { count: totals.count }) }}</td>
+              <td colspan="2"></td>
               <td class="num">{{ totals.quantity.toLocaleString() }}</td>
               <td class="num">{{ formatMoney(totals.order_amount) }}</td>
               <td class="num">{{ formatMoney(totals.received) }}</td>
@@ -271,7 +273,9 @@ async function saveEdit() {
 .ledger .num { text-align: right; font-variant-numeric: tabular-nums; }
 /* 横向滚动时固定勾选框和订单编号 */
 .ledger tr > :nth-child(1) { position: sticky; left: 0; z-index: 1; width: 34px; min-width: 34px; box-sizing: border-box; background: var(--erp-panel); }
-.ledger tbody tr:not(.sub) > :nth-child(2), .ledger thead tr > :nth-child(2) { position: sticky; left: 34px; z-index: 1; background: var(--erp-panel); }
+.ledger tr > :nth-child(2) { position: sticky; left: 34px; z-index: 1; }
+.ledger tbody tr:not(.sub) > :nth-child(2) { background: var(--erp-panel); }
+.ledger td.sum-label { max-width: 170px; white-space: normal; background: #f4f8f8; }
 .ledger thead tr > :nth-child(-n + 2) { background: #f8fafb; }
 .ledger tr.sub > :nth-child(1), .ledger tfoot tr > :nth-child(1) { background: #f4f8f8; }
 .ledger tr.sub td, .ledger tfoot td { background: #f4f8f8; font-weight: 700; }
