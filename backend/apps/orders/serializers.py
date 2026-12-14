@@ -314,7 +314,7 @@ class OrderListSerializer(serializers.ModelSerializer):
         )
         read_only_fields = fields
 
-    def _documentFlag(self, obj, code, annotation, related_name):
+    def _documentFlag(self, obj, code, annotation):
         """单据有无；客户账号或没有查看权限时返回 None。"""
         request = self.context.get("request")
         user = getattr(request, "user", None) if request else None
@@ -322,15 +322,15 @@ class OrderListSerializer(serializers.ModelSerializer):
             return None
         if user.role != "admin" and not userHasPermission(user, code):
             return None
-        if hasattr(obj, annotation):
-            return bool(getattr(obj, annotation))
-        return getattr(obj, related_name).exists()
+        # 只有 OrderViewSet 的查询带标记，其它来源返回 None
+        value = getattr(obj, annotation, None)
+        return None if value is None else bool(value)
 
     def get_has_bom(self, obj):
-        return self._documentFlag(obj, "bom.view", "_has_bom", "boms")
+        return self._documentFlag(obj, "bom.view", "_has_bom")
 
     def get_has_pi(self, obj):
-        return self._documentFlag(obj, "pi.view", "_has_pi", "proforma_invoices")
+        return self._documentFlag(obj, "pi.view", "_has_pi")
 
     def _today(self):
         from django.utils import timezone

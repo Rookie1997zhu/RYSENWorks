@@ -266,13 +266,26 @@ class OrderViewSet(viewsets.ModelViewSet):
 
         qs = applySampleOrderVisibility(qs, scope_user if scope_user is not None else user)
 
-        # 列表的 BOM / PI 有无标记，避免逐行查询
+        # 列表的 BOM / PI 有无标记：系统内单据或对应区域上传的文件都算有
         from apps.boms.models import Bom
         from apps.proformas.models import ProformaInvoice
 
+        zone_files = StageAttachment.objects.filter(order_id=OuterRef("pk"))
         qs = qs.annotate(
-            _has_bom=Exists(Bom.objects.filter(order_id=OuterRef("pk"))),
-            _has_pi=Exists(ProformaInvoice.objects.filter(order_id=OuterRef("pk"))),
+            _has_bom=Exists(Bom.objects.filter(order_id=OuterRef("pk")))
+            | Exists(
+                zone_files.filter(
+                    stage=Order.Stage.PURCHASE,
+                    display_zone=StageAttachment.DisplayZone.BOM,
+                )
+            ),
+            _has_pi=Exists(ProformaInvoice.objects.filter(order_id=OuterRef("pk")))
+            | Exists(
+                zone_files.filter(
+                    stage=Order.Stage.ORDER,
+                    display_zone=StageAttachment.DisplayZone.PROFORMA,
+                )
+            ),
         )
 
         if user.is_authenticated:
