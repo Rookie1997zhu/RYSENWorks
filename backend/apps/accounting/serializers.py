@@ -4,7 +4,16 @@ from rest_framework import serializers
 
 from apps.common.response import fail
 
-from .models import MONEY, AccountingAttachment, Expense, MonthlySales, Payment, ShipmentRecord
+from .models import (
+    MONEY,
+    AccountingAttachment,
+    Attendance,
+    Employee,
+    Expense,
+    MonthlySales,
+    Payment,
+    ShipmentRecord,
+)
 
 
 class LedgerQuerySerializer(serializers.Serializer):
@@ -73,6 +82,27 @@ class AttachmentSerializer(serializers.ModelSerializer):
     class Meta:
         model = AccountingAttachment
         fields = ("id", "original_name", "size", "created_at")
+
+
+class EmployeeSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Employee
+        fields = ("id", "name", "group", "active")
+
+
+class PaySerializer(serializers.Serializer):
+    amount = serializers.DecimalField(min_value=0, **MONEY)
+
+
+class AttendanceSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Attendance
+        fields = ("id", "employee", "work_date", "clock_in", "clock_out", "break_minutes", "status")
+        extra_kwargs = {"break_minutes": {"max_value": 1440}}
+
+
+class SummaryQuerySerializer(serializers.Serializer):
+    year = serializers.IntegerField(min_value=2000, max_value=2100)
 
 
 def invalid(serializer, request):

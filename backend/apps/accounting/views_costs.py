@@ -17,9 +17,10 @@ from .serializers import (
     ExpenseQuerySerializer,
     ExpenseSerializer,
     SalesSerializer,
+    SummaryQuerySerializer,
     invalid,
 )
-from .summary import monthReference
+from .summary import monthReference, yearSummary
 from .views_base import AccountingView, RecordDetailView, createRecord, notFound
 
 SALES_FIELDS = ("sales_amount", "sales_cost", "note")
@@ -144,3 +145,11 @@ class AttachmentDownloadView(AccountingView):
         if row is None:
             return notFound(request)
         return FileResponse(row.file.open("rb"), as_attachment=True, filename=row.original_name)
+
+
+class SummaryView(AccountingView):
+    def get(self, request):
+        query = SummaryQuerySerializer(data=request.query_params)
+        if not query.is_valid():
+            return invalid(query, request)
+        return ok(yearSummary(query.validated_data["year"]), request=request)
