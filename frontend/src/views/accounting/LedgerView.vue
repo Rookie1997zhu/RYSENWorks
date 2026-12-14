@@ -269,6 +269,11 @@ async function saveEdit() {
 .ledger td { padding: 9px 8px; border-bottom: 1px solid var(--erp-border); vertical-align: top; white-space: nowrap; }
 .ledger td small { display: block; font-size: 12px; }
 .ledger .num { text-align: right; font-variant-numeric: tabular-nums; }
+/* 横向滚动时固定勾选框和订单编号 */
+.ledger tr > :nth-child(1) { position: sticky; left: 0; z-index: 1; width: 34px; min-width: 34px; box-sizing: border-box; background: var(--erp-panel); }
+.ledger tbody tr:not(.sub) > :nth-child(2), .ledger thead tr > :nth-child(2) { position: sticky; left: 34px; z-index: 1; background: var(--erp-panel); }
+.ledger thead tr > :nth-child(-n + 2) { background: #f8fafb; }
+.ledger tr.sub > :nth-child(1), .ledger tfoot tr > :nth-child(1) { background: #f4f8f8; }
 .ledger tr.sub td, .ledger tfoot td { background: #f4f8f8; font-weight: 700; }
 .ledger tfoot td { border-top: 2px solid var(--erp-accent); }
 .ledger td.note { max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
