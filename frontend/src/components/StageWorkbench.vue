@@ -312,9 +312,8 @@ function onBomChanged() {
 
 function stripHtml(html) {
   if (!html) return ''
-  const div = document.createElement('div')
-  div.innerHTML = html
-  return div.textContent || div.innerText || ''
+  // 用 DOMParser：往页面文档的元素里塞 HTML 会触发图片加载和事件
+  return new DOMParser().parseFromString(html, 'text/html').body.textContent || ''
 }
 
 const threadedComments = computed(() => {

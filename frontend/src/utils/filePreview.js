@@ -1,3 +1,4 @@
+import { safePreviewHtml } from './safePreviewHtml'
 const IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'heic', 'tif', 'tiff'])
 
 export function isPdfFile(filename) {
@@ -118,17 +119,17 @@ export async function buildExcelPreviewHtml(arrayBuffer) {
     .map((sheetName) => {
       const sheet = workbook.Sheets[sheetName]
       const tableHtml = XLSX.utils.sheet_to_html(sheet, { id: `sheet-${sheetName}` })
-      return `<div class="sheet-block"><h4 class="sheet-title">${sheetName}</h4>${tableHtml}</div>`
+      return `<div class="sheet-block"><h4 class="sheet-title">${sheetName.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</h4>${tableHtml}</div>`
     })
     .join('')
 }
 
 export async function buildDocumentPreviewHtml(arrayBuffer, filename) {
   if (isWordFile(filename)) {
-    return buildWordPreviewHtml(arrayBuffer, filename)
+    return safePreviewHtml(await buildWordPreviewHtml(arrayBuffer, filename))
   }
   if (isExcelFile(filename)) {
-    return buildExcelPreviewHtml(arrayBuffer)
+    return safePreviewHtml(await buildExcelPreviewHtml(arrayBuffer))
   }
   throw new Error('unsupported format')
 }
