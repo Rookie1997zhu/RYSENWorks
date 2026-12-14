@@ -492,6 +492,13 @@ class OrderViewSet(viewsets.ModelViewSet):
 
     def destroy(self, request, *args, **kwargs):
         order = self.get_object()
+        if order.payments.exists():
+            return fail(
+                "ACCOUNTING_ORDER_HAS_PAYMENTS",
+                "该订单有收款记录，请先删除收款",
+                request=request,
+                status=409,
+            )
         recordAuditChanges(
             request, order, snapshot(order, ORDER_AUDIT_FIELDS), {}, action=AuditLog.Action.DELETE
         )
