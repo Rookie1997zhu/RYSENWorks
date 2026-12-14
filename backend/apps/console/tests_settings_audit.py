@@ -1,5 +1,5 @@
 import json
-from datetime import date, timedelta
+from datetime import timedelta
 from unittest import mock
 
 from django.contrib.auth import get_user_model
@@ -32,7 +32,7 @@ class ConsoleTestBase(TestCase):
         self.client.force_authenticate(self.admin)
 
 
-@override_settings(GEMINI_API_KEY="env-key-000000000000")
+@override_settings(KIMI_API_KEY="env-key-000000000000", GEMINI_API_KEY="")
 class AiSettingTests(ConsoleTestBase):
     def test_env_fallback_and_masked(self):
         res = self.client.get("/api/console/settings/ai/")
@@ -43,7 +43,7 @@ class AiSettingTests(ConsoleTestBase):
         self.assertEqual(data["api_key_masked"], "env-****0000")
 
     def test_key_encrypted_masked_and_kept_on_blank(self):
-        res = self.client.put("/api/console/settings/ai/", {"api_key": SECRET, "model": "gemini-x"}, format="json")
+        res = self.client.put("/api/console/settings/ai/", {"api_key": SECRET, "model": "kimi-x"}, format="json")
         self.assertEqual(res.status_code, 200)
         body = json.dumps(res.data)
         self.assertNotIn(SECRET, body)
@@ -56,7 +56,7 @@ class AiSettingTests(ConsoleTestBase):
         config = aiConfig()
         self.assertEqual(config["api_key"], SECRET)
         self.assertTrue(config["weekly_report_enabled"])
-        self.assertEqual(config["model"], "gemini-x")
+        self.assertEqual(config["model"], "kimi-x")
 
         audit = AuditLog.objects.filter(target_type="system_setting", target_id="ai")
         self.assertTrue(audit.exists())
@@ -73,6 +73,20 @@ class AiSettingTests(ConsoleTestBase):
             config = aiConfig()
         self.assertTrue(config["key_invalid"])
         self.assertEqual(config["key_source"], "env")
+
+    def test_each_offered_provider_can_be_saved(self):
+        # 与 ConsoleSettingsView.vue 下拉项一致
+        for provider, model in (("gemini", "gemini-x"), ("kimi", "kimi-x")):
+            res = self.client.put(
+                "/api/console/settings/ai/", {"provider": provider, "model": model}, format="json"
+            )
+            self.assertEqual(res.status_code, 200, res.data)
+            self.assertEqual(res.data["data"]["provider"], provider)
+            self.assertEqual(aiConfig()["provider"], provider)
+
+    def test_unknown_provider_rejected(self):
+        res = self.client.put("/api/console/settings/ai/", {"provider": "other"}, format="json")
+        self.assertEqual(res.status_code, 400)
 
     def test_non_admin_forbidden(self):
         self.client.force_authenticate(self.staff)
@@ -137,18 +151,24 @@ class BusinessAuditTests(ConsoleTestBase):
             order_no="A-001",
             customer=customer,
             customer_seq=1,
-            delivery_date=date(2026, 10, 1),
+            delivery_date=timezone.localdate() + timedelta(days=30),
             quantity=100,
             created_by=self.admin,
         )
 
     def test_order_delivery_change_audited(self):
+        before = self.order.delivery_date.isoformat()
+        after = (self.order.delivery_date + timedelta(days=14)).isoformat()
         res = self.client.patch(
-            f"/api/orders/{self.order.id}/", {"delivery_date": "2026-10-15", "quantity": 100}, format="json"
+            f"/api/orders/{self.order.id}/",
+            {"delivery_date": after, "quantity": 100, "delivery_change_reason": "客户延期"},
+            format="json",
         )
-        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.status_code, 200, res.data)
         log = AuditLog.objects.get(target_type="order")
-        self.assertEqual(log.changes, {"delivery_date": ["2026-10-01", "2026-10-15"]})
+        self.assertEqual(
+            log.changes, {"delivery_date": [before, after], "delivery_change_reason": ["", "客户延期"]}
+        )
         self.assertEqual(log.order_id, self.order.id)
         self.assertEqual(log.actor, self.admin)
 
@@ -183,12 +203,12 @@ class WeeklyReportTests(ConsoleTestBase):
         )
 
     def test_request_without_key_rejected(self):
-        with self.settings(GEMINI_API_KEY=""):
+        with self.settings(KIMI_API_KEY="", GEMINI_API_KEY=""):
             res = self.client.post("/api/console/ai-reports/", {}, format="json")
         self.assertEqual(res.status_code, 400)
         self.assertEqual(res.data["code"], "AI_NOT_CONFIGURED")
 
-    @override_settings(GEMINI_API_KEY="env-key-000000000000")
+    @override_settings(KIMI_API_KEY="env-key-000000000000")
     def test_request_enqueues_and_generate_uses_aggregates_only(self):
         with mock.patch("apps.analytics.views.enqueueWeeklyReport") as enqueue:
             res = self.client.post("/api/console/ai-reports/", {}, format="json")
@@ -204,7 +224,7 @@ class WeeklyReportTests(ConsoleTestBase):
         report = BehaviorWeeklyReport.objects.get(pk=report_id)
         self.assertEqual(report.summary, "## 周报")
 
-    @override_settings(GEMINI_API_KEY="env-key-000000000000")
+    @override_settings(KIMI_API_KEY="env-key-000000000000")
     def test_model_failure_marks_failed(self):
         with mock.patch("apps.analytics.views.enqueueWeeklyReport"):
             report_id = self.client.post("/api/console/ai-reports/", {}, format="json").data["data"]["id"]
