@@ -163,7 +163,8 @@ def _rows(kind, lang, queryset):
                 row.target_type,
                 row.target_label,
                 row.order.order_no if row.order_id else "",
-                _changes_text(row.changes),
+                # 会计记录的金额不进 Excel 导出
+                "" if row.target_type.startswith("accounting") else _changes_text(row.changes),
                 row.ip or "",
             ]
         return
