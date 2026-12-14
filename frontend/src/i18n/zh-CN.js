@@ -1885,6 +1885,7 @@ export default {
     countLabel: '数量',
   },
   errors: {
+    ACCOUNTING_ORDER_HAS_PAYMENTS: '该订单有收款记录，请先删除收款',
     AUTH_INVALID_CREDENTIALS: '用户名或密码错误',
     AUTH_USER_DISABLED: '账号已停用',
     AUTH_UNAUTHORIZED: '登录已失效，请重新登录',

@@ -62,7 +62,7 @@
           <el-select v-model="record.status" class="f-group">
             <el-option v-for="s in STATUSES" :key="s" :value="s" :label="t(`accounting.payroll.statuses.${s}`)" />
           </el-select>
-          <el-button type="primary" size="small" :disabled="!record.work_date" @click="addRecord(emp)">
+          <el-button type="primary" size="small" :disabled="!record.work_date" @click="addRecord(emp)" :loading="busy">
             {{ t('accounting.payroll.addAttendance') }}
           </el-button>
         </div>
@@ -74,7 +74,7 @@
       <el-select v-model="person.group" class="f-group">
         <el-option v-for="g in GROUPS" :key="g" :value="g" :label="t(`accounting.payroll.groups.${g}`)" />
       </el-select>
-      <el-button type="primary" size="small" :disabled="!person.name.trim()" @click="addEmployee">
+      <el-button type="primary" size="small" :disabled="!person.name.trim()" @click="addEmployee" :loading="busy">
         {{ t('accounting.payroll.addEmployee') }}
       </el-button>
     </div>
@@ -125,7 +125,10 @@ async function load() {
 }
 load()
 
+const busy = ref(false)
 async function run(action) {
+  if (busy.value) return
+  busy.value = true
   try {
     await action()
     await load()
@@ -133,6 +136,8 @@ async function run(action) {
     ElMessage.success(t('accounting.saved'))
   } catch (e) {
     ElMessage.error(errorText(e, t('common.error')))
+  } finally {
+    busy.value = false
   }
 }
 async function confirmed(message) {

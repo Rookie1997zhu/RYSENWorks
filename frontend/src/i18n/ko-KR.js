@@ -1887,6 +1887,7 @@ export default {
     countLabel: '수량',
   },
   errors: {
+    ACCOUNTING_ORDER_HAS_PAYMENTS: '이 주문에는 입금 내역이 있습니다. 입금 내역을 먼저 삭제하세요',
     AUTH_INVALID_CREDENTIALS: '사용자명 또는 비밀번호가 올바르지 않습니다',
     AUTH_USER_DISABLED: '계정이 중지되었습니다',
     AUTH_UNAUTHORIZED: '로그인이 만료되었습니다. 다시 로그인해 주세요',

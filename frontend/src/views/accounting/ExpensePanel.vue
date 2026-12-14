@@ -18,7 +18,7 @@
       <el-date-picker v-model="draft.spent_on" type="date" value-format="YYYY-MM-DD" class="f-date" :placeholder="t('accounting.expense.date')" />
       <el-input v-model="draft.description" maxlength="200" class="f-desc" :placeholder="t('accounting.expense.description')" />
       <el-input v-model="draft.amount" inputmode="decimal" class="f-amt" :placeholder="t('accounting.expense.amount')" />
-      <el-button type="primary" size="small" :disabled="!draft.spent_on || !draft.description.trim() || !draft.amount" @click="add">
+      <el-button type="primary" size="small" :disabled="!draft.spent_on || !draft.description.trim() || !draft.amount" @click="add" :loading="busy">
         {{ t('accounting.expense.add') }}
       </el-button>
     </div>
@@ -60,7 +60,10 @@ async function load() {
 }
 load()
 
+const busy = ref(false)
 async function run(action) {
+  if (busy.value) return
+  busy.value = true
   try {
     await action()
     await load()
@@ -68,6 +71,8 @@ async function run(action) {
     ElMessage.success(t('accounting.saved'))
   } catch (e) {
     ElMessage.error(errorText(e, t('common.error')))
+  } finally {
+    busy.value = false
   }
 }
 

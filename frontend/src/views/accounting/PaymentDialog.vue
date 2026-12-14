@@ -27,7 +27,7 @@
         <el-date-picker v-model="draft.paid_on" type="date" value-format="YYYY-MM-DD" :placeholder="t('accounting.dialog.paidOn')" class="f-date" />
         <el-input v-model="draft.amount" inputmode="decimal" class="f-amt" :placeholder="t('accounting.dialog.amount')" />
         <el-input v-model="draft.note" maxlength="200" class="f-note" :placeholder="t('accounting.dialog.memo')" />
-        <el-button type="primary" size="small" :disabled="!draft.paid_on || !draft.amount" @click="addPayment">
+        <el-button type="primary" size="small" :disabled="!draft.paid_on || !draft.amount" @click="addPayment" :loading="busy">
           {{ t('accounting.dialog.addPayment') }}
         </el-button>
       </div>
@@ -42,7 +42,7 @@
       <div class="rec-line add">
         <el-date-picker v-model="batch.shipped_on" type="date" value-format="YYYY-MM-DD" :placeholder="t('accounting.dialog.shippedOn')" class="f-date" />
         <el-input v-model="batch.quantity" inputmode="numeric" class="f-amt" :placeholder="t('accounting.dialog.qty')" />
-        <el-button type="primary" size="small" :disabled="!batch.shipped_on || !batch.quantity" @click="addShipment">
+        <el-button type="primary" size="small" :disabled="!batch.shipped_on || !batch.quantity" @click="addShipment" :loading="busy">
           {{ t('accounting.dialog.addShipment') }}
         </el-button>
       </div>
@@ -96,7 +96,10 @@ watch(
   { immediate: true },
 )
 
+const busy = ref(false)
 async function run(action, { reload = true } = {}) {
+  if (busy.value) return
+  busy.value = true
   try {
     await action()
     if (reload) await loadPayments()
@@ -104,6 +107,8 @@ async function run(action, { reload = true } = {}) {
     ElMessage.success(t('accounting.saved'))
   } catch (e) {
     ElMessage.error(errorText(e, t('common.error')))
+  } finally {
+    busy.value = false
   }
 }
 async function confirmed() {

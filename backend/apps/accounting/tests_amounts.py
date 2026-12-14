@@ -31,6 +31,16 @@ class OrderAmountTests(AccountingTestCase):
         self._pi("confirmed")
         self.assertEqual(orderAmount(self.order), (None, ""))
 
+    def test_zero_total_pi_ignored(self):
+        """订单表预填出的草稿 PI 有行但单价为 0，不能当作金额 0（已收清）。"""
+        self._pi("draft", "0")
+        self.assertEqual(orderAmount(self.order), (None, ""))
+
+    def test_zero_total_confirmed_falls_back_to_priced_draft(self):
+        self._pi("draft", "9.00")
+        self._pi("confirmed", "0")
+        self.assertEqual(orderAmount(self.order), (Decimal("90.00"), "pi_draft"))
+
     def test_override_beats_pi(self):
         self._pi("confirmed", "5.00")
         OrderLedger.objects.create(order=self.order, amount_override=Decimal("0"))
