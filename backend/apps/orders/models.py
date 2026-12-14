@@ -2,6 +2,8 @@ from django.conf import settings
 from django.db import models
 from django.db.models import Max
 
+from apps.orders.upload_paths import stageFileUploadTo, stagePreviewUploadTo
+
 
 class Order(models.Model):
     class Stage(models.TextChoices):
@@ -200,8 +202,8 @@ class StageAttachment(models.Model):
         on_delete=models.CASCADE,
         related_name="attachments",
     )
-    file = models.FileField(upload_to="stage_files/%Y/%m/")
-    preview_pdf = models.FileField(upload_to="stage_previews/%Y/%m/", blank=True, null=True)
+    file = models.FileField(upload_to=stageFileUploadTo, max_length=255)
+    preview_pdf = models.FileField(upload_to=stagePreviewUploadTo, max_length=255, blank=True, null=True)
     original_name = models.CharField(max_length=255)
     file_size = models.BigIntegerField(null=True, blank=True)
     is_image = models.BooleanField(default=False)
