@@ -4,7 +4,7 @@ from rest_framework import serializers
 
 from apps.common.response import fail
 
-from .models import MONEY, Payment, ShipmentRecord
+from .models import MONEY, AccountingAttachment, Expense, MonthlySales, Payment, ShipmentRecord
 
 
 class LedgerQuerySerializer(serializers.Serializer):
@@ -37,6 +37,42 @@ class ShipmentSerializer(serializers.ModelSerializer):
     class Meta:
         model = ShipmentRecord
         fields = ("id", "shipped_on", "quantity")
+
+
+class SalesSerializer(serializers.ModelSerializer):
+    sales_amount = serializers.DecimalField(min_value=0, **MONEY)
+    sales_cost = serializers.DecimalField(min_value=0, **MONEY)
+
+    class Meta:
+        model = MonthlySales
+        fields = ("id", "sales_amount", "sales_cost", "note")
+
+
+class ExpenseSerializer(serializers.ModelSerializer):
+    amount = serializers.DecimalField(min_value=Decimal("0.01"), **MONEY)
+
+    class Meta:
+        model = Expense
+        fields = ("id", "category", "spent_on", "description", "amount")
+
+
+class ExpenseQuerySerializer(serializers.Serializer):
+    year = serializers.IntegerField(min_value=2000, max_value=2100)
+    month = serializers.IntegerField(required=False, min_value=1, max_value=12)
+    category = serializers.ChoiceField(required=False, choices=Expense.Category.choices)
+
+
+class AttachmentOwnerSerializer(serializers.Serializer):
+    owner_type = serializers.ChoiceField(choices=AccountingAttachment.Owner.choices)
+    owner_id = serializers.IntegerField(min_value=1)
+
+
+class AttachmentSerializer(serializers.ModelSerializer):
+    """故意不返回文件地址：凭证只能走带登录的下载接口。"""
+
+    class Meta:
+        model = AccountingAttachment
+        fields = ("id", "original_name", "size", "created_at")
 
 
 def invalid(serializer, request):

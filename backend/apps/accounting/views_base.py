@@ -4,10 +4,12 @@ from rest_framework.views import APIView
 
 from apps.audit.models import AuditLog
 from apps.audit.services import snapshot
+from apps.common.oss_storage import scheduleStorageDeletesAfterCommit
 from apps.common.permissions import IsAdminRole
 from apps.common.response import fail, ok
 
 from .audit import recordAccountingAudit
+from .models import AccountingAttachment
 from .serializers import invalid
 
 
@@ -34,6 +36,13 @@ def createRecord(request, serializerClass, kind, order=None, **extra):
     return ok(serializerClass(instance).data, message="已添加", request=request, status=201)
 
 
+def removeAttachments(ownerType, ownerId):
+    rows = AccountingAttachment.objects.filter(owner_type=ownerType, owner_id=ownerId)
+    names = [row.file.name for row in rows if row.file]
+    rows.delete()
+    scheduleStorageDeletesAfterCommit(names)
+
+
 class RecordDetailView(AccountingView):
     """单条会计记录的修改与删除，带审计。子类给 serializerClass 和 kind。"""
 
@@ -47,7 +56,8 @@ class RecordDetailView(AccountingView):
         return getattr(instance, "order", None)
 
     def beforeDelete(self, instance):
-        pass
+        if self.kind in AccountingAttachment.Owner.values:
+            removeAttachments(self.kind, instance.pk)
 
     def patch(self, request, pk):
         instance = self._find(pk)
