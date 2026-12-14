@@ -48,6 +48,7 @@ INSTALLED_APPS = [
     "apps.pricing",
     "apps.workspace",
     "apps.accounting",
+    "apps.announcements",
 ]
 
 MIDDLEWARE = [

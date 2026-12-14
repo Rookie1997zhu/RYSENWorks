@@ -49,6 +49,10 @@
             </el-dropdown-menu>
           </template>
         </el-dropdown>
+        <router-link v-if="!auth.isCustomer" to="/announcements" class="icon-btn bell-btn" :title="t('announcement.title')">
+          {{ t('announcement.short') }}
+          <span v-if="noticeUnread > 0" class="bell-dot"></span>
+        </router-link>
         <router-link to="/notifications" class="icon-btn bell-btn" :aria-label="t('nav.notifications')" :title="t('nav.notifications')">
           <el-icon><Bell /></el-icon>
           <span v-if="unread > 0" class="bell-dot"></span>
@@ -105,6 +109,7 @@
     <main>
       <router-view />
     </main>
+    <AnnouncementPopup v-if="popupUserId" :user-id="popupUserId" />
   </div>
 </template>
 
@@ -114,6 +119,8 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowDown, Bell } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
+import AnnouncementPopup from '@/components/AnnouncementPopup.vue'
+import { useAnnouncementUnread } from '@/composables/useAnnouncementUnread'
 import { notificationUnreadApi } from '@/api'
 import { setLocale } from '@/i18n'
 import { startApprovalTodoPolling, stopApprovalTodoPolling, useApprovalTodo } from '@/composables/useApprovalTodo'
@@ -124,6 +131,9 @@ const auth = useAuthStore()
 const router = useRouter()
 const route = useRoute()
 const unread = ref(0)
+const { unreadCount: noticeUnread, refresh: loadNoticeUnread } = useAnnouncementUnread()
+// 会话确认过身份后才挂弹窗，客户账号不挂
+const popupUserId = ref(null)
 const { todoCount } = useApprovalTodo()
 const { unreadCount: arrivalUnread } = useArrivalUnread()
 const lang = ref(locale.value)
@@ -173,6 +183,7 @@ const navGroups = computed(() => {
           label: t('nav.approvals'),
           badge: auth.isAdmin || auth.isPurchase ? todoCount.value : 0,
         },
+        staff && { to: '/announcements', label: t('announcement.title'), badge: noticeUnread.value },
         { to: '/notifications', label: t('nav.notifications'), badge: unread.value },
         auth.canAccessCustomers && {
           to: '/customers',
@@ -240,6 +251,8 @@ async function refreshSession() {
     stopArrivalUnreadPolling()
   } else {
     startArrivalUnreadPolling()
+    popupUserId.value = auth.user?.id || null
+    await loadNoticeUnread()
   }
   if (auth.isAdmin || auth.isPurchase) startApprovalTodoPolling()
 }

@@ -67,6 +67,7 @@ const drawerOpen = ref(false)
 
 const menuItems = [
   { name: 'console-analytics', label: 'console.menu.analytics' },
+  { name: 'console-announcements', label: 'announcement.title' },
   { name: 'console-users', label: 'console.menu.users' },
   { name: 'console-login-logs', label: 'console.menu.loginLogs' },
   { name: 'console-audit', label: 'console.menu.audit' },

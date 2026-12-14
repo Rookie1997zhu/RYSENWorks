@@ -94,6 +94,12 @@ const router = createRouter({
           component: () => import('@/views/NotificationView.vue'),
         },
         {
+          path: 'announcements',
+          name: 'announcements',
+          component: () => import('@/views/AnnouncementsView.vue'),
+          meta: { denyCustomer: true },
+        },
+        {
           path: 'help',
           name: 'help',
           component: () => import('@/views/HelpView.vue'),
@@ -148,6 +154,11 @@ const router = createRouter({
       meta: { admin: true },
       children: [
         { path: '', redirect: { name: 'console-analytics' } },
+        {
+          path: 'announcements',
+          name: 'console-announcements',
+          component: () => import('@/views/console/ConsoleAnnouncementsView.vue'),
+        },
         {
           path: 'analytics',
           name: 'console-analytics',

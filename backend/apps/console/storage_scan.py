@@ -5,6 +5,7 @@ import logging
 import os
 import re
 from datetime import datetime, timedelta
+from itertools import chain
 from datetime import timezone as dt_timezone
 
 import django_rq
@@ -13,6 +14,7 @@ from django.core.files.storage import default_storage
 from django.utils import timezone
 
 from apps.accounting.models import AccountingAttachment
+from apps.announcements.models import Announcement, AnnouncementAttachment
 from apps.approvals.models import ApprovalAttachment
 from apps.boms.models import BomImage
 from apps.common.oss_storage import isOssStorage
@@ -33,6 +35,7 @@ KNOWN_PREFIXES = (
     "stock_images",
     "approvals",
     "accounting",
+    "announcements",
 )
 OTHER_PREFIX = "other"
 KEEP_REPORTS = 30
@@ -89,7 +92,11 @@ def referencedObjectNames() -> set[str]:
     names |= _field_names(StockItem.objects.all(), "image")
     names |= _field_names(ApprovalAttachment.objects.all(), "file")
     names |= _field_names(AccountingAttachment.objects.all(), "file")
-    html_rows = Order.objects.exclude(image_html="").values_list("image_html", flat=True).iterator()
+    names |= _field_names(AnnouncementAttachment.objects.all(), "file")
+    html_rows = chain(
+        Order.objects.exclude(image_html="").values_list("image_html", flat=True).iterator(),
+        Announcement.objects.values_list("body_html", flat=True).iterator(),
+    )
     for html in html_rows:
         text = html or ""
         for match in _SRC_RE.finditer(text):

@@ -7,9 +7,11 @@ import zhAdminChatbot from './adminChatbot.zh-CN'
 import koAdminChatbot from './adminChatbot.ko-KR'
 import zhAccounting from './accounting.zh-CN'
 import koAccounting from './accounting.ko-KR'
+import zhAnnouncement from './announcement.zh-CN'
+import koAnnouncement from './announcement.ko-KR'
 
-const zh = { ...zhBase, console: zhConsole, adminChatbot: zhAdminChatbot, accounting: zhAccounting }
-const ko = { ...koBase, console: koConsole, adminChatbot: koAdminChatbot, accounting: koAccounting }
+const zh = { ...zhBase, console: zhConsole, adminChatbot: zhAdminChatbot, accounting: zhAccounting, announcement: zhAnnouncement }
+const ko = { ...koBase, console: koConsole, adminChatbot: koAdminChatbot, accounting: koAccounting, announcement: koAnnouncement }
 
 const saved = localStorage.getItem('erp_locale')
 const locale = saved === 'ko-KR' || saved === 'zh-CN' ? saved : 'zh-CN'
