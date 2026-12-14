@@ -62,7 +62,7 @@ def material_sheet(name, data_rows):
 
 
 def sample_row(order_no="RY-DL-HM-26-010", po=7469, name="硅胶套", spec="黑色", price=2.4, ordered=100, delivered=100):
-    return [order_no, po, date(2026, 2, 26), name, spec, price, price * ordered, ordered, delivered, ordered - (delivered or 0), date(2026, 3, 16), "供应商甲"]
+    return [order_no, po, date(2026, 2, 26), name, spec, price, price * ordered, ordered, delivered, (delivered or 0) - ordered, date(2026, 3, 16), "供应商甲"]
 
 
 @override_settings(STORAGES={"default": {"BACKEND": "django.core.files.storage.InMemoryStorage"}})
@@ -143,8 +143,9 @@ class ArrivalImportTests(TestCase):
         first = workbook_bytes([material_sheet("2026年采购物料", [sample_row(delivered=0)])])
         preview = self._upload(self.admin, first)
         self._confirm(self.admin, preview.data["data"]["preview_token"])
-        second = workbook_bytes([material_sheet("2026年采购物料", [sample_row(delivered=80)])])
+        second = workbook_bytes([material_sheet("2026年采购物料", [sample_row(ordered=120, delivered=80)])])
         preview = self._upload(self.admin, second)
+        self.assertEqual(preview.data["data"]["preserved_delivered_count"], 1)
         self.assertEqual(preview.data["data"]["updated_count"], 1)
         self.assertEqual(preview.data["data"]["added_count"], 0)
         self.assertEqual(preview.data["data"]["removed_count"], 0)
@@ -169,7 +170,9 @@ class ArrivalImportTests(TestCase):
         again = self.client.get("/api/material-arrivals/unread/")
         self.assertEqual(again.data["data"]["unread"], 0)
 
-        third = workbook_bytes([material_sheet("2026年采购物料", [sample_row(delivered=100), sample_row(name="新增螺丝", delivered=1)])])
+        third = workbook_bytes(
+            [material_sheet("2026年采购物料", [sample_row(ordered=150, delivered=100), sample_row(name="新增螺丝", delivered=1)])]
+        )
         preview = self._upload(self.admin, third)
         self.assertEqual(preview.data["data"]["changed_count"], 2)
         self._confirm(self.admin, preview.data["data"]["preview_token"])

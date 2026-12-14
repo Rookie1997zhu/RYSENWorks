@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 REMINDER_KEY = "reminder"
 AI_KEY = "ai"
 
-AI_PROVIDERS = ("gemini",)
+AI_PROVIDERS = ("kimi", "gemini")
 
 
 def _stored(key: str) -> dict:
@@ -97,7 +97,7 @@ def aiConfig() -> dict:
     stored = _stored(AI_KEY)
     config.update({field: stored[field] for field in config if field in stored})
     provider = (config.get("provider") or "kimi").strip().lower()
-    if provider not in ("kimi", "gemini"):
+    if provider not in AI_PROVIDERS:
         provider = "kimi"
     config["provider"] = provider
     if not (config.get("model") or "").strip():

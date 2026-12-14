@@ -9,6 +9,10 @@ class BotTokenAuthentication(authentication.BaseAuthentication):
 
     keyword = "Bearer"
 
+    def authenticate_header(self, request):
+        # DRF 只看第一个认证类的返回值；缺了它，未认证 / 坏令牌会从 401 降级为 403，客户端不会续期。
+        return f'{self.keyword} realm="api"'
+
     def authenticate(self, request):
         header = authentication.get_authorization_header(request).decode("utf-8")
         if not header:

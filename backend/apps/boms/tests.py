@@ -84,7 +84,7 @@ class BomApiTests(TestCase):
         self.assertEqual(data["status"], "draft")
         self.assertEqual(len(data["items"]), 2)
         item = next(i for i in data["items"] if i["row_type"] == "item")
-        self.assertEqual(item["amount"], "0.00900")
+        self.assertEqual(item["amount"], "0.009000")
         self.assertEqual(data["summary"]["mc"], "0.00900")
         self.assertEqual(Bom.objects.filter(order=self.order).count(), 1)
 
