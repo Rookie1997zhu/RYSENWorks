@@ -26,8 +26,6 @@
         <dd>{{ formatMoney(reference?.order_amount) }}</dd>
         <dt>{{ t('accounting.sales.received') }}</dt>
         <dd>{{ formatMoney(reference?.received) }}</dd>
-        <dt>{{ t('accounting.sales.shipped') }}</dt>
-        <dd>{{ reference ? reference.shipped_qty.toLocaleString() : '—' }}</dd>
         <dt>{{ t('accounting.sales.margin') }}</dt>
         <dd>{{ margin }}</dd>
       </dl>

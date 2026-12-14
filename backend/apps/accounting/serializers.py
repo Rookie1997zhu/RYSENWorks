@@ -11,8 +11,6 @@ from .models import (
     Employee,
     Expense,
     MonthlySales,
-    Payment,
-    ShipmentRecord,
 )
 
 
@@ -24,28 +22,14 @@ class LedgerQuerySerializer(serializers.Serializer):
 
 class LedgerUpdateSerializer(serializers.Serializer):
     amount_override = serializers.DecimalField(required=False, allow_null=True, min_value=0, **MONEY)
+    paid_amount = serializers.DecimalField(required=False, allow_null=True, min_value=0, **MONEY)
+    paid_on = serializers.DateField(required=False, allow_null=True)
     note = serializers.CharField(required=False, allow_blank=True, max_length=2000)
 
 
 class SettleSerializer(serializers.Serializer):
     order_ids = serializers.ListField(child=serializers.IntegerField(), allow_empty=False, max_length=2000)
     settled = serializers.BooleanField()
-
-
-class PaymentSerializer(serializers.ModelSerializer):
-    amount = serializers.DecimalField(min_value=Decimal("0.01"), **MONEY)
-
-    class Meta:
-        model = Payment
-        fields = ("id", "paid_on", "amount", "note")
-
-
-class ShipmentSerializer(serializers.ModelSerializer):
-    quantity = serializers.IntegerField(min_value=1, max_value=100_000_000)
-
-    class Meta:
-        model = ShipmentRecord
-        fields = ("id", "shipped_on", "quantity")
 
 
 class SalesSerializer(serializers.ModelSerializer):

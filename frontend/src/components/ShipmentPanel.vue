@@ -48,6 +48,17 @@
           <el-button size="small" type="success" :loading="generating" @click="generateDocs">
             {{ t('shipment.generateDocuments') }}
           </el-button>
+          <el-button
+            v-if="canDelete"
+            size="small"
+            type="danger"
+            plain
+            :loading="deleting"
+            :disabled="['pending', 'processing'].includes(shipment.generation_status)"
+            @click="removeShipment"
+          >
+            {{ t('shipment.deleteShipment') }}
+          </el-button>
         </div>
       </div>
 
@@ -320,12 +331,13 @@
 <script setup>
 import { computed, defineAsyncComponent, inject, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   customerListApi,
   orderDetailApi,
   shipmentCalculateFreightApi,
   shipmentCreateApi,
+  shipmentDeleteApi,
   shipmentGenerateDocumentsApi,
   shipmentListApi,
   shipmentPhotoUploadApi,
@@ -357,6 +369,7 @@ const saving = ref(false)
 const smartImportVisible = ref(false)
 const calculating = ref(false)
 const generating = ref(false)
+const deleting = ref(false)
 const shipments = ref([])
 const activeId = ref(null)
 const shipment = ref(null)
@@ -924,6 +937,28 @@ async function createBlank() {
     ElMessage.error(e?.message || t('shipment.saveFailed'))
   } finally {
     saving.value = false
+  }
+}
+
+async function removeShipment() {
+  const target = shipment.value
+  try {
+    await ElMessageBox.confirm(t('shipment.deleteConfirm', { no: target.invoice_no || `#${target.id}` }), t('shipment.deleteShipment'), {
+      type: 'warning',
+    })
+  } catch {
+    return
+  }
+  deleting.value = true
+  try {
+    await shipmentDeleteApi(target.id)
+    ElMessage.success(t('shipment.deleted'))
+    editorVisible.value = false
+    await loadList()
+  } catch (e) {
+    ElMessage.error(e?.message || t('common.error'))
+  } finally {
+    deleting.value = false
   }
 }
 

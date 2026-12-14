@@ -15,25 +15,17 @@ class OrderLedger(models.Model):
 
     order = models.OneToOneField("orders.Order", on_delete=models.CASCADE, related_name="ledger")
     amount_override = models.DecimalField(null=True, blank=True, **MONEY)
+    paid_amount = models.DecimalField(null=True, blank=True, **MONEY)
+    paid_on = models.DateField(null=True, blank=True)
     note = models.TextField(blank=True, default="")
     settled = models.BooleanField(default=False)
     settled_at = models.DateTimeField(null=True, blank=True)
     settled_by = _userFk()
 
 
-class Payment(models.Model):
-    order = models.ForeignKey("orders.Order", on_delete=models.PROTECT, related_name="payments")
-    paid_on = models.DateField()
-    amount = models.DecimalField(**MONEY)
-    note = models.CharField(max_length=200, blank=True, default="")
-    created_by = _userFk()
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        ordering = ["paid_on", "id"]
-
-
 class ShipmentRecord(models.Model):
+    """页面已去掉出货列，表保留着，以后要恢复时数据还在。"""
+
     order = models.ForeignKey("orders.Order", on_delete=models.CASCADE, related_name="shipment_records")
     shipped_on = models.DateField()
     quantity = models.PositiveIntegerField()
@@ -117,7 +109,7 @@ class Attendance(models.Model):
 
 class AccountingAttachment(models.Model):
     class Owner(models.TextChoices):
-        PAYMENT = "payment", "收款"
+        ORDER = "order", "收款凭证"
         SALES = "sales", "销售与成本"
         EXPENSE = "expense", "费用"
         PAY = "pay", "工资"

@@ -1,13 +1,14 @@
 from decimal import Decimal
 
+from django.db.models import Count
 from django.db.models.functions import Coalesce, TruncDate
 from django.utils import timezone
 
-from apps.orders.attention import shippingEnteredDateMap
 from apps.orders.models import Order
 from apps.orders.services import excludeSampleOrders
 
 from .amounts import money, orderAmount
+from .models import AccountingAttachment, OrderLedger
 
 ZERO = Decimal("0")
 
@@ -23,19 +24,26 @@ def orderDate(order):
     return order.start_date or timezone.localdate(order.created_at)
 
 
+def _orderVouchers(orderIds):
+    return AccountingAttachment.objects.filter(owner_type=AccountingAttachment.Owner.ORDER, owner_id__in=orderIds)
+
+
+def hasPaymentRecords(order) -> bool:
+    """有已付金额或汇款凭证。"""
+    paid = OrderLedger.objects.filter(order=order, paid_amount__gt=0).exists()
+    return paid or _orderVouchers([order.id]).exists()
+
+
 def _sum(rows, key):
     return sum((row[key] for row in rows if row[key] is not None), ZERO)
 
 
-def _row(order, stageDates, coverUrl):
+def _row(order, voucherCounts, coverUrl):
     amount, source = orderAmount(order)
     ledger = getattr(order, "ledger", None)
     settled = bool(ledger and ledger.settled)
-    payments = list(order.payments.all())
-    paid = sum((p.amount for p in payments), ZERO)
-    shipments = list(order.shipment_records.all())
-    shipped = sum(s.quantity for s in shipments)
-    quantity = order.quantity or 0
+    paid = ledger.paid_amount if ledger else None
+    covered = amount is not None and paid is not None and paid >= amount
     return {
         "order_id": order.id,
         "order_no": order.order_no,
@@ -43,33 +51,21 @@ def _row(order, stageDates, coverUrl):
         "customer_name": order.customer.name if order.customer_id else "",
         "name": order.name,
         "cover_image_url": coverUrl(order),
-        "quantity": quantity,
         "amount": amount,
         "amount_source": source,
         "paid": paid,
-        "balance": None if amount is None or settled else amount - paid,
+        "paid_on": ledger.paid_on.isoformat() if ledger and ledger.paid_on else None,
+        "balance": None if amount is None or settled else amount - (paid or ZERO),
         "settled": settled,
-        "paid_on": max(p.paid_on for p in payments).isoformat() if payments else None,
-        "shipments": [
-            {"id": s.id, "shipped_on": s.shipped_on.isoformat(), "quantity": s.quantity} for s in shipments
-        ],
-        "stage_shipped_on": (
-            stageDates[order.id].isoformat() if not shipments and order.id in stageDates else None
-        ),
-        "shipped_qty": shipped,
-        "unshipped_qty": quantity - shipped,
-        "delivery_date": order.delivery_date.isoformat() if order.delivery_date else None,
+        "pay_status": "paid" if settled or covered else "unpaid",
         "note": ledger.note if ledger else "",
-        "payment_count": len(payments),
+        "voucher_count": voucherCounts.get(order.id, 0),
     }
 
 
 def _subtotal(rows):
     return {
         "count": len(rows),
-        "quantity": sum(r["quantity"] for r in rows),
-        "shipped_qty": sum(r["shipped_qty"] for r in rows),
-        "unshipped_qty": sum(r["unshipped_qty"] for r in rows),
         "amount": money(_sum(rows, "amount")),
         "paid": money(_sum(rows, "paid")),
         "balance": money(_sum(rows, "balance")),
@@ -85,17 +81,18 @@ def buildLedger(year_from: int, year_to: int, customer_id: int | None = None, co
         ledgerOrders()
         .filter(ordered_on__year__gte=year_from, ordered_on__year__lte=year_to)
         .select_related("customer", "ledger")
-        .prefetch_related("payments", "shipment_records", "proforma_invoices__items")
+        .prefetch_related("proforma_invoices__items")
         .order_by("customer__name", "customer_id", "ordered_on", "id")
     )
     if customer_id:
         qs = qs.filter(customer_id=customer_id)
     orders = list(qs)
-    stageDates = shippingEnteredDateMap([o.id for o in orders])
+    counts = _orderVouchers([o.id for o in orders]).values("owner_id").annotate(n=Count("id")).order_by()
+    voucherCounts = {item["owner_id"]: item["n"] for item in counts}
 
     groups = {}
     for order in orders:
-        row = _row(order, stageDates, coverUrl)
+        row = _row(order, voucherCounts, coverUrl)
         group = groups.setdefault(
             order.customer_id, {"customer_id": order.customer_id, "customer_name": row["customer_name"], "rows": []}
         )
@@ -106,9 +103,6 @@ def buildLedger(year_from: int, year_to: int, customer_id: int | None = None, co
     sub = _subtotal(rows)
     totals = {
         "count": sub["count"],
-        "quantity": sub["quantity"],
-        "shipped_qty": sub["shipped_qty"],
-        "unshipped_qty": sub["unshipped_qty"],
         "balance": sub["balance"],
         "order_amount": sub["amount"],
         "received": sub["paid"],

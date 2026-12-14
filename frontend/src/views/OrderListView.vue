@@ -66,6 +66,23 @@
             :button-label="t('common.search')"
             @search="onOrderSearch"
           />
+          <select
+            v-if="showPhaseFilter"
+            class="filter-select"
+            :value="phaseValue"
+            :aria-label="t('order.filter.stageLabel')"
+            @change="onPhaseChange($event.target.value)"
+          >
+            <option v-for="opt in phaseOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+          </select>
+          <select
+            v-if="showDueFilter"
+            v-model="query.due"
+            class="filter-select"
+            :aria-label="t('order.filter.dueLabel')"
+          >
+            <option v-for="opt in dueOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+          </select>
           <el-switch
             v-model="groupByCustomer"
             class="group-by-customer-switch"
@@ -607,6 +624,8 @@ const { state: query, patchReserved } = useListQuerySync({
       default: 'active',
     },
     sort: { type: 'string', default: '', storageKey: SORT_KEY },
+    phase: { type: 'enum', values: ['order', 'purchase', 'warehouse', 'production', 'shipping'], default: '' },
+    due: { type: 'enum', values: ['attention', 'overdue', 'today', 'week', 'material_short'], default: '' },
   },
   reservedKeys: ['order', 'stage', 'focusStage'],
 })
@@ -950,7 +969,7 @@ watch(selectedOrderId, async (id, prev) => {
 let listQueryReady = false
 
 watch(
-  () => [query.q, query.tab, query.sort],
+  () => [query.q, query.tab, query.sort, query.phase, query.due],
   () => {
     listSearch.value = query.q || ''
     if (!listQueryReady) return
@@ -980,6 +999,37 @@ const listTabs = computed(() => {
   return tabs
 })
 const isCompact = computed(() => !!selectedOrderId.value)
+
+// 样品单没有生产阶段；已完成页签里交期筛选没有意义
+const showPhaseFilter = computed(() => !query.tab.startsWith('sample_'))
+const showDueFilter = computed(() => !['done', 'sample_done'].includes(query.tab))
+const phaseValue = computed(() => (query.tab === 'done' ? 'done' : query.phase))
+const phaseOptions = computed(() => [
+  { value: '', label: t('order.filter.allStages') },
+  ...['order', 'purchase', 'warehouse', 'production', 'shipping', 'done'].map((value) => ({
+    value,
+    label: value === 'production' ? t('order.filter.productionQc') : t(`order.stages.${value}`),
+  })),
+])
+const dueOptions = computed(() => {
+  const values = ['attention', 'overdue', 'today', 'week']
+  if (!auth.isCustomer) values.push('material_short')
+  return [
+    { value: '', label: t('order.filter.allDue') },
+    ...values.map((value) => ({ value, label: t(`order.filter.due.${value}`) })),
+  ]
+})
+
+// 完成的订单只在“已完成”页签里，所以选“完成”时切换页签
+function onPhaseChange(value) {
+  if (value === 'done') {
+    query.phase = ''
+    query.tab = 'done'
+    return
+  }
+  if (query.tab === 'done') query.tab = 'active'
+  query.phase = value
+}
 
 const showDocColumn = computed(() => auth.can('bom.view') || auth.can('pi.view'))
 
@@ -1057,6 +1107,8 @@ async function load({ page } = {}) {
     }
     const q = (query.q || '').trim()
     if (q) params.search = q
+    if (showPhaseFilter.value && query.tab !== 'done' && query.phase) params.phase = query.phase
+    if (showDueFilter.value && query.due) params.due = query.due
     if (query.sort) {
       const secondary = stripCustomerOrdering(query.sort)
       const { prop, order } = secondaryOrderingFromSort(secondary || query.sort)
@@ -1631,6 +1683,22 @@ onMounted(async () => {
 .filter-row :deep(.search-capsule) {
   flex: 1 1 220px;
   max-width: 320px;
+}
+.filter-select {
+  flex: 0 1 130px;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--erp-border);
+  border-radius: 8px;
+  background: #fff;
+  color: #1b2b32;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.filter-select:focus-visible {
+  outline: 3px solid rgba(0, 126, 115, 0.45);
+  outline-offset: 1px;
 }
 .sort-tools {
   display: flex;

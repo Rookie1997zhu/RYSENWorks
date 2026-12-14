@@ -6,7 +6,9 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
 from rest_framework.test import APIClient
 
-from .models import AccountingAttachment, Expense, Payment
+from apps.orders.models import Order
+
+from .models import AccountingAttachment, Expense
 from .tests_base import AccountingTestCase
 
 BASE = "/api/accounting/"
@@ -57,9 +59,14 @@ class AttachmentTests(AccountingTestCase):
 
     def test_deleting_owner_removes_attachments(self):
         self._upload()
-        order = self.makeOrder("ATT-1")
-        payment = Payment.objects.create(order=order, paid_on=date(2026, 4, 1), amount=Decimal("1"))
-        self._upload(owner_type="payment", owner_id=payment.id)
         self.client.delete(f"{BASE}expenses/{self.expense.id}/")
-        self.client.delete(f"{BASE}payments/{payment.id}/")
         self.assertEqual(AccountingAttachment.objects.count(), 0)
+
+    def test_order_vouchers(self):
+        order = self.makeOrder("ATT-1")
+        self.assertEqual(self._upload(owner_type="order", owner_id=order.id).status_code, 201)
+        self.assertEqual(self._upload(owner_type="order", owner_id=order.id).status_code, 201)
+        sample = self.makeOrder("ATT-S", order_type=Order.OrderType.SAMPLE)
+        self.assertEqual(self._upload(owner_type="order", owner_id=sample.id).status_code, 404)
+        ledger = self.client.get(f"{BASE}ledger/", {"year_from": 2026, "year_to": 2026}).data["data"]
+        self.assertEqual(ledger["groups"][0]["rows"][0]["voucher_count"], 2)

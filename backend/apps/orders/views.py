@@ -17,6 +17,7 @@ from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
+from apps.accounting.ledger import hasPaymentRecords
 from apps.common.gemini_translate import (
     GeminiNotConfiguredError,
     GeminiRateLimitError,
@@ -359,6 +360,10 @@ class OrderViewSet(viewsets.ModelViewSet):
         elif stage in Order.Stage.values:
             qs = excludeSampleOrders(qs).filter(current_stage=stage)
 
+        from apps.orders.list_filters import applyListFilters
+
+        qs = applyListFilters(qs, self.request.query_params, allow_material=not isCustomerRole(scope_user))
+
         if isCustomerRole(scope_user):
             qs = (
                 qs.filter(customer_id=scope_user.customer_id)
@@ -492,10 +497,10 @@ class OrderViewSet(viewsets.ModelViewSet):
 
     def destroy(self, request, *args, **kwargs):
         order = self.get_object()
-        if order.payments.exists():
+        if hasPaymentRecords(order):
             return fail(
                 "ACCOUNTING_ORDER_HAS_PAYMENTS",
-                "该订单有收款记录，请先删除收款",
+                "该订单有已付金额或汇款凭证，请先在会计管理里清除",
                 request=request,
                 status=409,
             )

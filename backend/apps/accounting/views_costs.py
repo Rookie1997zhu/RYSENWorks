@@ -10,7 +10,8 @@ from apps.common.oss_storage import scheduleStorageDeletesAfterCommit
 from apps.common.response import fail, ok
 
 from .audit import recordAccountingAudit
-from .models import AccountingAttachment, Expense, MonthlyPay, MonthlySales, Payment
+from .ledger import ledgerOrders
+from .models import AccountingAttachment, Expense, MonthlyPay, MonthlySales
 from .serializers import (
     AttachmentOwnerSerializer,
     AttachmentSerializer,
@@ -26,7 +27,12 @@ from .views_base import AccountingView, RecordDetailView, createRecord, notFound
 SALES_FIELDS = ("sales_amount", "sales_cost", "note")
 ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".pdf", ".xlsx", ".xls", ".csv", ".docx", ".doc"}
 MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
-OWNER_MODELS = {"payment": Payment, "sales": MonthlySales, "expense": Expense, "pay": MonthlyPay}
+OWNER_QUERYSETS = {
+    "order": ledgerOrders,
+    "sales": MonthlySales.objects.all,
+    "expense": Expense.objects.all,
+    "pay": MonthlyPay.objects.all,
+}
 
 
 def validPeriod(year, month):
@@ -100,7 +106,7 @@ class AttachmentListView(AccountingView):
         if not owner.is_valid():
             return invalid(owner, request)
         data = owner.validated_data
-        if not OWNER_MODELS[data["owner_type"]].objects.filter(pk=data["owner_id"]).exists():
+        if not OWNER_QUERYSETS[data["owner_type"]]().filter(pk=data["owner_id"]).exists():
             return notFound(request)
         upload = request.FILES.get("file")
         if not upload:

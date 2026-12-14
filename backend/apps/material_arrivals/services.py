@@ -113,6 +113,15 @@ def materialReadyOrderNorms():
     )
 
 
+def materialShortOrderNorms():
+    """来料未齐的标准化订单号：至少有一行部分到货或未到货。"""
+    return (
+        ArrivalRow.objects.filter(status__in=[ArrivalRow.Status.PARTIAL, ArrivalRow.Status.PENDING])
+        .annotate(norm_no=arrivalOrderNorm())
+        .values_list("norm_no", flat=True)
+    )
+
+
 def order_norm_linked(norm) -> bool:
     from apps.orders.models import Order
 

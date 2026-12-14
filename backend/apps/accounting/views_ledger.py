@@ -13,14 +13,12 @@ from .models import OrderLedger
 from .serializers import (
     LedgerQuerySerializer,
     LedgerUpdateSerializer,
-    PaymentSerializer,
     SettleSerializer,
-    ShipmentSerializer,
     invalid,
 )
-from .views_base import AccountingView, RecordDetailView, createRecord, notFound
+from .views_base import AccountingView, notFound
 
-LEDGER_FIELDS = ("amount_override", "note", "settled")
+LEDGER_FIELDS = ("amount_override", "paid_amount", "paid_on", "note", "settled")
 
 
 class LedgerView(AccountingView):
@@ -80,35 +78,3 @@ class LedgerSettleView(AccountingView):
                     },
                 )
         return ok({"updated": len(orders)}, message="已保存", request=request)
-
-
-class OrderPaymentsView(AccountingView):
-    def get(self, request, order_id):
-        order = ledgerOrders().filter(pk=order_id).first()
-        if order is None:
-            return notFound(request)
-        return ok({"items": PaymentSerializer(order.payments.all(), many=True).data}, request=request)
-
-    def post(self, request, order_id):
-        order = ledgerOrders().filter(pk=order_id).first()
-        if order is None:
-            return notFound(request)
-        return createRecord(request, PaymentSerializer, "payment", order=order, created_by=request.user)
-
-
-class OrderShipmentsView(AccountingView):
-    def post(self, request, order_id):
-        order = ledgerOrders().filter(pk=order_id).first()
-        if order is None:
-            return notFound(request)
-        return createRecord(request, ShipmentSerializer, "shipment", order=order)
-
-
-class PaymentDetailView(RecordDetailView):
-    serializerClass = PaymentSerializer
-    kind = "payment"
-
-
-class ShipmentDetailView(RecordDetailView):
-    serializerClass = ShipmentSerializer
-    kind = "shipment"

@@ -21,17 +21,15 @@ def notFound(request):
     return fail("NOT_FOUND", "记录不存在", request=request, status=404)
 
 
-def createRecord(request, serializerClass, kind, order=None, **extra):
+def createRecord(request, serializerClass, kind):
     serializer = serializerClass(data=request.data)
     if not serializer.is_valid():
         return invalid(serializer, request)
     with transaction.atomic():
-        if order is not None:
-            extra["order"] = order
-        instance = serializer.save(**extra)
+        instance = serializer.save()
         fields = [f for f in serializerClass.Meta.fields if f != "id"]
         recordAccountingAudit(
-            request, kind, instance, {}, snapshot(instance, fields), action=AuditLog.Action.CREATE, order=order
+            request, kind, instance, {}, snapshot(instance, fields), action=AuditLog.Action.CREATE
         )
     return ok(serializerClass(instance).data, message="已添加", request=request, status=201)
 

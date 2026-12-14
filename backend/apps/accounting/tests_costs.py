@@ -3,7 +3,7 @@ from decimal import Decimal
 
 from apps.audit.models import AuditLog
 
-from .models import Expense, MonthlySales, OrderLedger, Payment, ShipmentRecord
+from .models import Expense, MonthlySales, OrderLedger
 from .tests_base import AccountingTestCase
 
 BASE = "/api/accounting/"
@@ -29,13 +29,13 @@ class SalesTests(AccountingTestCase):
 
     def test_reference_figures(self):
         order = self.makeOrder("REF-1", start_date=date(2026, 3, 2))
-        OrderLedger.objects.create(order=order, amount_override=Decimal("300"))
-        Payment.objects.create(order=order, paid_on=date(2026, 4, 1), amount=Decimal("100"))
-        ShipmentRecord.objects.create(order=order, shipped_on=date(2026, 5, 1), quantity=40)
-        march, april, may = (self._get(m)["reference"] for m in (3, 4, 5))
-        self.assertEqual((march["order_amount"], march["received"], march["shipped_qty"]), ("300.00", "0.00", 0))
+        OrderLedger.objects.create(
+            order=order, amount_override=Decimal("300"), paid_amount=Decimal("100"), paid_on=date(2026, 4, 1)
+        )
+        march, april = (self._get(m)["reference"] for m in (3, 4))
+        self.assertEqual((march["order_amount"], march["received"]), ("300.00", "0.00"))
         self.assertEqual(april["received"], "100.00")
-        self.assertEqual(may["shipped_qty"], 40)
+        self.assertNotIn("shipped_qty", april)
         self._put()
         self.assertEqual(self._get()["reference"]["gross_margin"], "0.4100")
 
