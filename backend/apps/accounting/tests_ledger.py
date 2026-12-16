@@ -7,7 +7,7 @@ from django.test.utils import CaptureQueriesContext
 from apps.audit.models import AuditLog
 from apps.orders.models import Order
 
-from .models import OrderLedger
+from .models import OrderLedger, Payment
 from .tests_base import AccountingTestCase
 
 URL = "/api/accounting/ledger/"
@@ -16,13 +16,10 @@ URL = "/api/accounting/ledger/"
 class LedgerTests(AccountingTestCase):
     def _order(self, no, amount=None, paid=None, paid_on=date(2026, 4, 1), **kw):
         order = self.makeOrder(no, **kw)
-        if amount is not None or paid is not None:
-            OrderLedger.objects.create(
-                order=order,
-                amount_override=None if amount is None else Decimal(amount),
-                paid_amount=None if paid is None else Decimal(paid),
-                paid_on=None if paid is None else paid_on,
-            )
+        if amount is not None:
+            OrderLedger.objects.create(order=order, amount_override=Decimal(amount))
+        if paid is not None:
+            Payment.objects.create(order=order, amount=Decimal(paid), paid_on=paid_on)
         return order
 
     def _ledger(self, year_from=2026, year_to=2026):
@@ -85,31 +82,15 @@ class LedgerTests(AccountingTestCase):
         rows = self._rows(self._ledger())
         self.assertEqual(
             {no: row["pay_status"] for no, row in rows.items()},
-            {"FULL": "paid", "OVER": "paid", "PART": "unpaid", "NONE": "unpaid", "NOAMT": "unpaid"},
+            {"FULL": "paid", "OVER": "paid", "PART": "partial", "NONE": "unpaid", "NOAMT": "partial"},
         )
         self.assertIsNone(rows["NONE"]["paid"])
 
     def test_shipping_fields_removed(self):
         self._order("A")
         row = self._rows(self._ledger())["A"]
-        for key in ("quantity", "shipments", "shipped_qty", "unshipped_qty", "stage_shipped_on", "delivery_date"):
+        for key in ("shipments", "unshipped_qty", "stage_shipped_on", "delivery_date"):
             self.assertNotIn(key, row)
-
-    def test_patch_paid_amount_and_date(self):
-        order = self._order("A", "100")
-        url = f"{URL}{order.id}/"
-        res = self.client.patch(url, {"paid_amount": "100", "paid_on": "2026-05-02"}, format="json")
-        self.assertEqual(res.status_code, 200, res.data)
-        row = self._rows(self._ledger())["A"]
-        self.assertEqual(
-            (row["paid"], row["paid_on"], row["balance"], row["pay_status"]), ("100.00", "2026-05-02", "0.00", "paid")
-        )
-        self.client.patch(url, {"paid_amount": None, "paid_on": None}, format="json")
-        row = self._rows(self._ledger())["A"]
-        self.assertEqual((row["paid"], row["paid_on"], row["balance"]), (None, None, "100.00"))
-        self.assertEqual(self.client.patch(url, {"paid_amount": "-1"}, format="json").status_code, 400)
-        log = AuditLog.objects.filter(target_type="accounting_ledger", order=order).order_by("id").first()
-        self.assertIn("paid_amount", log.changes)
 
     def test_sample_orders_excluded(self):
         self._order("S", order_type=Order.OrderType.SAMPLE)

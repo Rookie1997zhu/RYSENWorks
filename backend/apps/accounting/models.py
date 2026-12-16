@@ -15,12 +15,27 @@ class OrderLedger(models.Model):
 
     order = models.OneToOneField("orders.Order", on_delete=models.CASCADE, related_name="ledger")
     amount_override = models.DecimalField(null=True, blank=True, **MONEY)
-    paid_amount = models.DecimalField(null=True, blank=True, **MONEY)
-    paid_on = models.DateField(null=True, blank=True)
+    # 手填的出货日期；为空时取订单点“完成”的时间
+    shipped_on = models.DateField(null=True, blank=True)
     note = models.TextField(blank=True, default="")
     settled = models.BooleanField(default=False)
     settled_at = models.DateTimeField(null=True, blank=True)
     settled_by = _userFk()
+
+
+class Payment(models.Model):
+    """客户分批付款，一批一条。"""
+
+    order = models.ForeignKey("orders.Order", on_delete=models.PROTECT, related_name="payments")
+    # 页面录入必填；早先只手填了累计金额、没填日期的记录转过来时为空
+    paid_on = models.DateField(null=True, blank=True)
+    amount = models.DecimalField(**MONEY)
+    note = models.CharField(max_length=200, blank=True, default="")
+    created_by = _userFk()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["paid_on", "id"]
 
 
 class ShipmentRecord(models.Model):
@@ -110,6 +125,7 @@ class Attendance(models.Model):
 class AccountingAttachment(models.Model):
     class Owner(models.TextChoices):
         ORDER = "order", "收款凭证"
+        PAYMENT = "payment", "付款凭证"
         SALES = "sales", "销售与成本"
         EXPENSE = "expense", "费用"
         PAY = "pay", "工资"

@@ -5,7 +5,7 @@ from django.db.models.functions import ExtractMonth
 
 from .amounts import money, orderAmount
 from .ledger import ZERO, ledgerOrders
-from .models import Expense, MonthlyPay, MonthlySales, OrderLedger
+from .models import Expense, MonthlyPay, MonthlySales, Payment
 
 
 def ratio(value: Decimal) -> str:
@@ -21,7 +21,7 @@ def monthReference(year: int, month: int) -> dict:
         .prefetch_related("proforma_invoices__items")
     )
     amounts = [orderAmount(order)[0] for order in orders]
-    received = OrderLedger.objects.filter(paid_on__year=year, paid_on__month=month).aggregate(v=Sum("paid_amount"))["v"]
+    received = Payment.objects.filter(paid_on__year=year, paid_on__month=month).aggregate(v=Sum("amount"))["v"]
     record = MonthlySales.objects.filter(year=year, month=month).first()
     margin = None
     if record and record.sales_amount:

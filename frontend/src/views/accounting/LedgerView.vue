@@ -22,6 +22,18 @@
 
     <div class="panel" v-loading="loading">
       <div class="tools">
+        <SearchCapsule
+          v-model="keyword"
+          :placeholder="t('accounting.ledger.searchPlaceholder')"
+          :button-label="t('common.search')"
+        />
+        <select v-model="statusFilter" class="filter-select" :aria-label="t('accounting.ledger.status')">
+          <option value="all">{{ t('accounting.ledger.allStatus') }}</option>
+          <option v-for="(label, key) in STATUS_KEYS" :key="key" :value="key">{{ t(`accounting.ledger.${label}`) }}</option>
+        </select>
+        <el-button class="export-btn" :loading="exporting" :disabled="!rows.length" @click="exportSheet">
+          {{ t('accounting.ledger.export') }}
+        </el-button>
         <label>{{ t('accounting.ledger.before') }}
           <el-date-picker v-model="before" type="date" value-format="YYYY-MM-DD" class="f-before" />
         </label>
@@ -32,15 +44,26 @@
       </div>
 
       <p v-if="!loading && !groups.length" class="muted">{{ t('accounting.ledger.empty') }}</p>
-      <div v-else class="table-scroll">
+      <p v-else-if="!sortedGroups.length" class="muted">{{ t('accounting.ledger.noMatch') }}</p>
+      <div v-else ref="tableBox" class="table-scroll">
         <table class="ledger">
           <thead>
             <tr>
               <th><input type="checkbox" :checked="allSelected" :aria-label="t('accounting.ledger.settle')" @change="toggleAll" /></th>
-              <th v-for="key in COLUMNS" :key="key" :class="[`col-${key}`, { num: MONEY_COLUMNS.includes(key) }]">{{ t(`accounting.ledger.${key}`) }}</th>
+              <th v-for="key in COLUMNS" :key="key" :class="[`col-${key}`, { num: NUMBER_COLUMNS.includes(key) }]">
+                <template v-if="key === 'orderNo'">
+                  <template v-for="(name, i) in SORT_KEYS" :key="name">
+                    <span v-if="i"> / </span>
+                    <button type="button" class="sort" :class="{ on: sort.key === name }" @click="toggleSort(name)">
+                      {{ t(`accounting.ledger.${name}`) }}<span v-if="sort.key === name">{{ sort.asc ? ' ▲' : ' ▼' }}</span>
+                    </button>
+                  </template>
+                </template>
+                <template v-else>{{ t(`accounting.ledger.${key}`) }}</template>
+              </th>
             </tr>
           </thead>
-          <tbody v-for="group in groups" :key="group.customer_id">
+          <tbody v-for="group in sortedGroups" :key="group.customer_id">
             <tr v-for="row in group.rows" :key="row.order_id">
               <td><input v-model="selected" type="checkbox" :value="row.order_id" :aria-label="row.order_no" /></td>
               <td>
@@ -54,6 +77,7 @@
                   <span class="auto">{{ row.name || '—' }}</span>
                 </div>
               </td>
+              <td class="num">{{ row.shipped_qty?.toLocaleString() ?? '—' }}</td>
               <td class="num edit" :class="row.amount_source === 'manual' ? 'manual' : 'auto'">
                 <small v-if="row.amount_source === 'pi_draft'" class="draft">{{ t('accounting.ledger.draft') }}</small>
                 <EditableCell
@@ -65,23 +89,33 @@
                 >{{ formatMoney(row.amount) }}</EditableCell>
               </td>
               <td class="num edit manual">
-                <EditableCell money :value="row.paid || ''" :label="t('accounting.ledger.paid')" @save="save(row, { paid_amount: $event })">
+                <button type="button" class="pay-btn" :title="t('accounting.ledger.payments')" @click="paying = row.order_id">
                   {{ formatMoney(row.paid) }}
-                </EditableCell>
+                </button>
               </td>
-              <td class="col-paidOn">
-                <el-date-picker
-                  class="f-paid-on"
-                  type="date"
-                  value-format="YYYY-MM-DD"
-                  :model-value="row.paid_on"
-                  :placeholder="t('accounting.ledger.pickDate')"
-                  :aria-label="t('accounting.ledger.paidOn')"
-                  @update:model-value="save(row, { paid_on: $event || null })"
-                />
+              <td class="col-paidOn manual">
+                <button type="button" class="pay-btn" :title="t('accounting.ledger.payments')" @click="paying = row.order_id">
+                  <template v-if="row.payment_count">
+                    {{ row.paid_on || '—' }}<span class="muted">{{ t('accounting.ledger.times', { count: row.payment_count }) }}</span>
+                  </template>
+                  <span v-else class="muted">{{ t('accounting.ledger.addPayment') }}</span>
+                </button>
               </td>
               <td class="num" :class="{ over: Number(row.balance) < 0 }">{{ formatMoney(row.balance) }}</td>
-              <td><span class="status" :class="row.pay_status">{{ t(row.pay_status === 'paid' ? 'accounting.ledger.statusPaid' : 'accounting.ledger.statusUnpaid') }}</span></td>
+              <td><span class="status" :class="row.pay_status">{{ t(`accounting.ledger.${STATUS_KEYS[row.pay_status]}`) }}</span></td>
+              <td class="col-shipDate">
+                <el-date-picker
+                  class="f-cell-date"
+                  :class="row.shipped_source === 'manual' ? 'manual' : 'auto'"
+                  type="date"
+                  value-format="YYYY-MM-DD"
+                  :clearable="row.shipped_source === 'manual'"
+                  :model-value="row.shipped_on"
+                  :placeholder="t('accounting.ledger.pickDate')"
+                  :aria-label="t('accounting.ledger.shipDate')"
+                  @update:model-value="save(row, { shipped_on: $event || null })"
+                />
+              </td>
               <td class="note manual">
                 <EditableCell :value="row.note" :label="t('accounting.ledger.note')" @save="save(row, { note: $event || '' })">
                   {{ row.note || '＋' }}
@@ -96,30 +130,32 @@
             <tr class="sub">
               <td></td>
               <td class="sum-label">{{ t('accounting.ledger.subtotal', { name: group.customer_name, count: group.subtotal.count }) }}</td>
-              <td colspan="2"></td>
+              <td colspan="3"></td>
               <td class="num">{{ formatMoney(group.subtotal.amount) }}</td>
               <td class="num">{{ formatMoney(group.subtotal.paid) }}</td>
               <td></td>
               <td class="num">{{ formatMoney(group.subtotal.balance) }}</td>
-              <td colspan="3"></td>
+              <td colspan="4"></td>
             </tr>
           </tbody>
-          <tfoot v-if="totals">
+          <tfoot v-if="shownTotals">
             <tr>
               <td></td>
-              <td class="sum-label">{{ t('accounting.ledger.total', { count: totals.count }) }}</td>
-              <td colspan="2"></td>
-              <td class="num">{{ formatMoney(totals.order_amount) }}</td>
-              <td class="num">{{ formatMoney(totals.received) }}</td>
-              <td></td>
-              <td class="num">{{ formatMoney(totals.balance) }}</td>
+              <td class="sum-label">{{ t('accounting.ledger.total', { count: shownTotals.count }) }}</td>
               <td colspan="3"></td>
+              <td class="num">{{ formatMoney(shownTotals.order_amount) }}</td>
+              <td class="num">{{ formatMoney(shownTotals.received) }}</td>
+              <td></td>
+              <td class="num">{{ formatMoney(shownTotals.balance) }}</td>
+              <td colspan="4"></td>
             </tr>
           </tfoot>
         </table>
       </div>
       <p class="muted foot">{{ t('accounting.ledger.footnote') }}</p>
     </div>
+
+    <PaymentDialog :row="payingRow" @close="paying = null" @changed="onPaymentsChanged" />
 
     <el-dialog
       :model-value="Boolean(currentRow)"
@@ -134,20 +170,25 @@
 </template>
 
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ledgerApi, ledgerSettleApi, ledgerUpdateApi } from '@/api/accounting'
+import { ledgerApi, ledgerExportApi, ledgerSettleApi, ledgerUpdateApi } from '@/api/accounting'
+import { saveBlob } from '@/utils/fileDownload'
 import AttachmentBox from './AttachmentBox.vue'
 import EditableCell from './EditableCell.vue'
+import PaymentDialog from './PaymentDialog.vue'
+import SearchCapsule from '@/components/SearchCapsule.vue'
 import { errorText, formatMoney } from './money'
 
 const props = defineProps({ year: { type: Number, required: true }, summary: { type: Object, default: null } })
 const emit = defineEmits(['changed'])
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
-const COLUMNS = ['orderNo', 'customer', 'product', 'amount', 'paid', 'paidOn', 'balance', 'status', 'note', 'voucher']
-const MONEY_COLUMNS = ['amount', 'paid', 'balance']
+const COLUMNS = ['orderNo', 'customer', 'product', 'shipQty', 'amount', 'paid', 'paidOn', 'balance', 'status', 'shipDate', 'note', 'voucher']
+const NUMBER_COLUMNS = ['shipQty', 'amount', 'paid', 'balance']
+const SORT_KEYS = ['orderNo', 'orderDate']
+const STATUS_KEYS = { paid: 'statusPaid', partial: 'statusPartial', unpaid: 'statusUnpaid' }
 
 const yearFrom = ref(props.year)
 const yearTo = ref(props.year)
@@ -159,8 +200,53 @@ const loading = ref(false)
 const selected = ref([])
 const before = ref('')
 const current = ref(null)
+const paying = ref(null)
+const sort = ref({ key: 'orderNo', asc: true })
 
-const rows = computed(() => groups.value.flatMap((g) => g.rows))
+// 按数字大小比较编号：169 → 169A → 170
+const byOrderNo = (a, b) => a.order_no.localeCompare(b.order_no, undefined, { numeric: true })
+
+// 搜索（订单号/客户/品名/备注）+ 付款状态筛选，都在前端过滤，打字即时生效
+const keyword = ref('')
+const statusFilter = ref('all')
+const filterActive = computed(() => Boolean(keyword.value.trim()) || statusFilter.value !== 'all')
+function matchRow(row) {
+  if (statusFilter.value !== 'all' && row.pay_status !== statusFilter.value) return false
+  const word = keyword.value.trim().toLowerCase()
+  if (!word) return true
+  return [row.order_no, row.customer_name, row.name, row.note].some((v) => String(v || '').toLowerCase().includes(word))
+}
+const sumOf = (list, key) => list.reduce((acc, r) => (r[key] == null ? acc : acc + Number(r[key])), 0).toFixed(2)
+const subtotalOf = (list) => ({ count: list.length, amount: sumOf(list, 'amount'), paid: sumOf(list, 'paid'), balance: sumOf(list, 'balance') })
+const sortedGroups = computed(() => {
+  const compare =
+    sort.value.key === 'orderDate' ? (a, b) => a.order_date.localeCompare(b.order_date) || byOrderNo(a, b) : byOrderNo
+  const direction = sort.value.asc ? 1 : -1
+  return groups.value
+    .map((g) => {
+      const list = filterActive.value ? g.rows.filter(matchRow) : g.rows
+      return { ...g, rows: [...list].sort((a, b) => direction * compare(a, b)), subtotal: filterActive.value ? subtotalOf(list) : g.subtotal }
+    })
+    .filter((g) => g.rows.length)
+})
+// 筛选时，小计和合计只算看得到的订单；上方四张卡片仍是全年汇总
+const shownTotals = computed(() => {
+  if (!totals.value) return null
+  if (!filterActive.value) return totals.value
+  const sub = subtotalOf(rows.value)
+  return { count: sub.count, order_amount: sub.amount, received: sub.paid, balance: sub.balance }
+})
+const rows = computed(() => sortedGroups.value.flatMap((g) => g.rows))
+// 筛选变化后，看不到的订单不能留在已勾选里（否则"标记已付"会误伤）
+watch([keyword, statusFilter], () => {
+  const visible = new Set(rows.value.map((r) => r.order_id))
+  selected.value = selected.value.filter((id) => visible.has(id))
+  nextTick(fitTable)
+})
+const payingRow = computed(() => rows.value.find((r) => r.order_id === paying.value) || null)
+function toggleSort(key) {
+  sort.value = { key, asc: sort.value.key === key ? !sort.value.asc : true }
+}
 const currentRow = computed(() => rows.value.find((r) => r.order_id === current.value) || null)
 const allSelected = computed(() => rows.value.length > 0 && selected.value.length === rows.value.length)
 const totalCards = computed(() => [
@@ -170,6 +256,24 @@ const totalCards = computed(() => [
   { key: 'overpaid', label: 'overpaid', value: totals.value?.overpaid },
 ])
 
+// 表格区高度 = 从表格顶部到窗口底部，表格自己上下滚动，表头吸顶不消失
+const tableBox = ref(null)
+const TOPBAR = 62
+function fitTable() {
+  const el = tableBox.value
+  if (!el) return
+  const top = Math.max(el.getBoundingClientRect().top, TOPBAR)
+  el.style.maxHeight = `${Math.max(320, window.innerHeight - top - 16)}px`
+}
+onMounted(() => {
+  window.addEventListener('scroll', fitTable, { passive: true })
+  window.addEventListener('resize', fitTable)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('scroll', fitTable)
+  window.removeEventListener('resize', fitTable)
+})
+
 async function load({ silent = false } = {}) {
   loading.value = !silent
   try {
@@ -178,6 +282,7 @@ async function load({ silent = false } = {}) {
     const data = (await ledgerApi(params)).data
     groups.value = data.groups
     totals.value = data.totals
+    nextTick(fitTable)
     if (!customer.value) customers.value = data.groups.map((g) => ({ id: g.customer_id, name: g.customer_name }))
     const ids = new Set(rows.value.map((r) => r.order_id))
     selected.value = selected.value.filter((id) => ids.has(id))
@@ -203,6 +308,27 @@ watch(
 function toggleAll(event) {
   selected.value = event.target.checked ? rows.value.map((r) => r.order_id) : []
 }
+// 导出页面上当前看到的订单（含搜索、筛选和排序）
+const exporting = ref(false)
+async function exportSheet() {
+  exporting.value = true
+  try {
+    const blob = await ledgerExportApi({
+      year_from: yearFrom.value,
+      year_to: yearTo.value,
+      order_ids: rows.value.map((r) => r.order_id),
+      lang: locale.value.startsWith('ko') ? 'ko' : 'zh',
+    })
+    const now = new Date()
+    const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-')
+    saveBlob(blob, `${t('accounting.ledger.exportName')}_${day}.xlsx`)
+  } catch (e) {
+    ElMessage.error(errorText(e, t('common.error')))
+  } finally {
+    exporting.value = false
+  }
+}
+
 function selectBefore() {
   selected.value = rows.value.filter((r) => r.order_date < before.value).map((r) => r.order_id)
 }
@@ -239,6 +365,11 @@ async function save(row, payload) {
   await load({ silent: true })
 }
 
+async function onPaymentsChanged() {
+  emit('changed')
+  await load({ silent: true })
+}
+
 async function closeVouchers() {
   current.value = null
   await load({ silent: true })
@@ -265,35 +396,46 @@ async function closeVouchers() {
 .ledger .num { text-align: right; font-variant-numeric: tabular-nums; padding-right: 15px; }
 /* 可编辑格子自带 7px 内边距和边框，这里扣掉，让数字与表头、合计右边对齐 */
 .ledger td.num.edit { padding-right: 8px; }
-.ledger .col-paidOn, .ledger .col-note { padding-left: 15px; }
-.ledger td.col-paidOn { padding-left: 8px; }
+.ledger .col-paidOn, .ledger .col-shipDate, .ledger .col-note { padding-left: 15px; }
+.ledger td.col-paidOn, .ledger td.col-shipDate { padding-left: 8px; }
+/* 多出来的宽度全给备注列，其余列按内容收紧 */
+.ledger th.col-note { width: 100%; min-width: 160px; }
 .ledger td.note { padding-left: 8px; }
 /* 横向滚动时固定勾选框和订单编号 */
 .ledger tr > :nth-child(1) { position: sticky; left: 0; z-index: 1; width: 34px; min-width: 34px; box-sizing: border-box; background: var(--erp-panel); }
 .ledger tr > :nth-child(2) { position: sticky; left: 34px; z-index: 1; }
 .ledger tbody tr:not(.sub) > :nth-child(2) { background: var(--erp-panel); }
-.ledger td.sum-label { max-width: 170px; white-space: normal; background: #f4f8f8; }
-.ledger thead tr > :nth-child(-n + 2) { background: #f8fafb; }
+.ledger td.sum-label { min-width: 170px; max-width: 170px; white-space: normal; background: #f4f8f8; }
+.ledger thead tr > :nth-child(-n + 2) { background: #f8fafb; z-index: 3; }
+/* 表头固定：表格区自己负责上下滚动，表头吸在顶部 */
+.table-scroll { min-height: 320px; overflow: auto; }
+.ledger thead tr > th { position: sticky; top: 0; z-index: 2; box-shadow: 0 1px 0 var(--erp-border); }
 .ledger tr.sub > :nth-child(1), .ledger tfoot tr > :nth-child(1) { background: #f4f8f8; }
 .ledger tr.sub td, .ledger tfoot td { background: #f4f8f8; font-weight: 700; }
 .ledger tfoot td { border-top: 2px solid var(--erp-accent); }
-.ledger td.note { max-width: 200px; }
+.ledger td.note { max-width: 0; }
 .ledger td.note :deep(.cell-input) { min-width: 180px; }
-.ledger :deep(.f-paid-on) { width: 130px; }
-.ledger :deep(.f-paid-on .el-input__prefix) { display: none; }
-.ledger :deep(.f-paid-on .el-input__wrapper) { padding: 0 7px; }
-.ledger :deep(.f-paid-on .el-input__wrapper) { box-shadow: none; background: transparent; }
-.ledger :deep(.f-paid-on .el-input__wrapper:hover), .ledger :deep(.f-paid-on .el-input__wrapper.is-focus) { box-shadow: 0 0 0 1px var(--erp-border) inset; }
-.ledger :deep(.f-paid-on input) { color: #a4560a; }
+.filter-select { flex: 0 1 130px; height: 32px; padding: 0 8px; border: 1px solid var(--erp-border); border-radius: 8px; background: #fff; color: #1b2b32; font: inherit; font-size: 13px; cursor: pointer; }
+.ledger :deep(.f-cell-date) { width: 122px; }
+.ledger :deep(.f-cell-date .el-input__prefix) { display: none; }
+.ledger :deep(.f-cell-date .el-input__wrapper) { padding: 0 7px; box-shadow: none; background: transparent; }
+.ledger :deep(.f-cell-date .el-input__wrapper:hover), .ledger :deep(.f-cell-date .el-input__wrapper.is-focus) { box-shadow: 0 0 0 1px var(--erp-border) inset; }
+.ledger :deep(.f-cell-date.auto input) { color: #2a5f9f; }
+.ledger :deep(.f-cell-date.manual input) { color: #a4560a; }
+.pay-btn { border: 1px dashed transparent; border-radius: 6px; background: none; padding: 2px 6px; font: inherit; color: inherit; cursor: pointer; }
+.pay-btn:hover, .pay-btn:focus-visible { border-color: var(--erp-border); background: var(--erp-panel); }
+.sort { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.sort.on { color: var(--erp-accent); font-weight: 700; }
 .status { display: inline-block; border-radius: 999px; padding: 1px 10px; font-size: 12px; font-weight: 700; }
 .status.paid { background: #e3f4ea; color: #1f6b45; }
 .status.unpaid { background: #fbe9ec; color: #a52e41; }
+.status.partial { background: #fdf0dc; color: #8a5200; }
 .auto { color: #2a5f9f; }
 .manual { color: #a4560a; }
 .over { color: #a52e41; font-weight: 700; }
 .strong { font-weight: 700; }
 .draft { color: #a4560a; }
-.prod { display: flex; align-items: center; gap: 8px; max-width: 240px; white-space: normal; }
+.prod { display: flex; align-items: center; gap: 8px; width: 230px; white-space: normal; }
 .prod img { width: 34px; height: 34px; border-radius: 6px; object-fit: cover; flex: none; }
 .foot { margin: 12px 0 0; font-size: 12px; }
 </style>

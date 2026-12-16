@@ -9,7 +9,7 @@ BEFORE = [("accounting", "0001_initial")]
 
 
 class PaymentMigrationTests(TransactionTestCase):
-    """旧的逐笔收款并到订单上，金额、日期、备注、凭证都不能丢。"""
+    """付款记录经过几次结构调整，金额、日期、备注、凭证都不能丢。"""
 
     def _migrate(self, targets):
         executor = MigrationExecutor(connection)
@@ -41,7 +41,31 @@ class PaymentMigrationTests(TransactionTestCase):
         new = self._migrate([node for node in leaves if node[0] == "accounting"])
 
         ledger = new.get_model("accounting", "OrderLedger").objects.get(order_id=order.id)
-        self.assertEqual((ledger.paid_amount, ledger.paid_on), (Decimal("15.50"), date(2026, 5, 1)))
+        payment = new.get_model("accounting", "Payment").objects.get()
+        self.assertEqual((payment.order_id, payment.amount, payment.paid_on), (order.id, Decimal("15.50"), date(2026, 5, 1)))
         self.assertEqual(ledger.note, "原备注\n定金")
         attachment = new.get_model("accounting", "AccountingAttachment").objects.get()
         self.assertEqual((attachment.owner_type, attachment.owner_id), ("order", order.id))
+
+    def test_hand_filled_total_becomes_first_payment(self):
+        old = self._migrate([("accounting", "0004_drop_payment")])
+        leaves = MigrationExecutor(connection).loader.graph.leaf_nodes()
+        User = old.get_model("accounts", "User")
+        Customer = old.get_model("catalog", "Customer")
+        Order = old.get_model("orders", "Order")
+        user = User.objects.create(username="m2_admin")
+        customer = Customer.objects.create(name="M2")
+        Ledger = old.get_model("accounting", "OrderLedger")
+        ids = []
+        for no, paid, paid_on in (("H-1", "80", date(2026, 6, 1)), ("H-2", "20", None), ("H-3", "0", None), ("H-4", None, None)):
+            order = Order.objects.create(order_no=no, customer=customer, created_by=user, delivery_date=date(2027, 1, 1))
+            Ledger.objects.create(order=order, paid_amount=None if paid is None else Decimal(paid), paid_on=paid_on)
+            ids.append(order.id)
+
+        new = self._migrate([node for node in leaves if node[0] == "accounting"])
+
+        rows = new.get_model("accounting", "Payment").objects.order_by("order_id")
+        self.assertEqual(
+            [(p.order_id, p.amount, p.paid_on) for p in rows],
+            [(ids[0], Decimal("80.00"), date(2026, 6, 1)), (ids[1], Decimal("20.00"), None)],
+        )

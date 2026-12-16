@@ -1,14 +1,14 @@
 from decimal import Decimal
 
-from django.db.models import Count
+from django.db.models import Count, Max
 from django.db.models.functions import Coalesce, TruncDate
 from django.utils import timezone
 
-from apps.orders.models import Order
+from apps.orders.models import Order, OrderStageTransition
 from apps.orders.services import excludeSampleOrders
 
 from .amounts import money, orderAmount
-from .models import AccountingAttachment, OrderLedger
+from .models import AccountingAttachment, Payment
 
 ZERO = Decimal("0")
 
@@ -29,21 +29,41 @@ def _orderVouchers(orderIds):
 
 
 def hasPaymentRecords(order) -> bool:
-    """有已付金额或汇款凭证。"""
-    paid = OrderLedger.objects.filter(order=order, paid_amount__gt=0).exists()
-    return paid or _orderVouchers([order.id]).exists()
+    """有付款记录或汇款凭证。"""
+    return Payment.objects.filter(order=order).exists() or _orderVouchers([order.id]).exists()
+
+
+def _completedDates(orders):
+    """处于“完成”阶段的订单 → 最近一次点完成的日期。回档过的不算。"""
+    ids = [o.id for o in orders if o.current_stage == Order.Stage.DONE]
+    rows = (
+        OrderStageTransition.objects.filter(order_id__in=ids, to_stage=Order.Stage.DONE)
+        .values("order_id")
+        .annotate(at=Max("created_at"))
+        .order_by()
+    )
+    return {row["order_id"]: timezone.localdate(row["at"]) for row in rows}
 
 
 def _sum(rows, key):
     return sum((row[key] for row in rows if row[key] is not None), ZERO)
 
 
-def _row(order, voucherCounts, coverUrl):
+def _payStatus(amount, paid, settled):
+    if settled or (amount is not None and paid is not None and paid >= amount):
+        return "paid"
+    return "partial" if paid else "unpaid"
+
+
+def _row(order, voucherCounts, completed, coverUrl):
     amount, source = orderAmount(order)
     ledger = getattr(order, "ledger", None)
     settled = bool(ledger and ledger.settled)
-    paid = ledger.paid_amount if ledger else None
-    covered = amount is not None and paid is not None and paid >= amount
+    payments = list(order.payments.all())
+    paid = sum((p.amount for p in payments), ZERO) if payments else None
+    lastPaid = max((p.paid_on for p in payments if p.paid_on), default=None)
+    manualShipped = ledger.shipped_on if ledger else None
+    shipped = manualShipped or completed.get(order.id)
     return {
         "order_id": order.id,
         "order_no": order.order_no,
@@ -54,10 +74,14 @@ def _row(order, voucherCounts, coverUrl):
         "amount": amount,
         "amount_source": source,
         "paid": paid,
-        "paid_on": ledger.paid_on.isoformat() if ledger and ledger.paid_on else None,
+        "paid_on": lastPaid.isoformat() if lastPaid else None,
+        "payment_count": len(payments),
+        "shipped_qty": order.quantity,
+        "shipped_on": shipped.isoformat() if shipped else None,
+        "shipped_source": "manual" if manualShipped else "auto" if shipped else None,
         "balance": None if amount is None or settled else amount - (paid or ZERO),
         "settled": settled,
-        "pay_status": "paid" if settled or covered else "unpaid",
+        "pay_status": _payStatus(amount, paid, settled),
         "note": ledger.note if ledger else "",
         "voucher_count": voucherCounts.get(order.id, 0),
     }
@@ -81,7 +105,7 @@ def buildLedger(year_from: int, year_to: int, customer_id: int | None = None, co
         ledgerOrders()
         .filter(ordered_on__year__gte=year_from, ordered_on__year__lte=year_to)
         .select_related("customer", "ledger")
-        .prefetch_related("proforma_invoices__items")
+        .prefetch_related("proforma_invoices__items", "payments")
         .order_by("customer__name", "customer_id", "ordered_on", "id")
     )
     if customer_id:
@@ -90,9 +114,11 @@ def buildLedger(year_from: int, year_to: int, customer_id: int | None = None, co
     counts = _orderVouchers([o.id for o in orders]).values("owner_id").annotate(n=Count("id")).order_by()
     voucherCounts = {item["owner_id"]: item["n"] for item in counts}
 
+    completed = _completedDates(orders)
+
     groups = {}
     for order in orders:
-        row = _row(order, voucherCounts, coverUrl)
+        row = _row(order, voucherCounts, completed, coverUrl)
         group = groups.setdefault(
             order.customer_id, {"customer_id": order.customer_id, "customer_name": row["customer_name"], "rows": []}
         )

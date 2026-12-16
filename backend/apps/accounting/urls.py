@@ -5,7 +5,10 @@ from . import views_costs, views_ledger, views_payroll
 urlpatterns = [
     path("ledger/", views_ledger.LedgerView.as_view()),
     path("ledger/settle/", views_ledger.LedgerSettleView.as_view()),
+    path("ledger/export/", views_ledger.LedgerExportView.as_view()),
     path("ledger/<int:order_id>/", views_ledger.LedgerOrderView.as_view()),
+    path("ledger/<int:order_id>/payments/", views_ledger.OrderPaymentsView.as_view()),
+    path("payments/<int:pk>/", views_ledger.PaymentDetailView.as_view()),
     path("sales/<int:year>/<int:month>/", views_costs.SalesView.as_view()),
     path("expenses/", views_costs.ExpenseListView.as_view()),
     path("expenses/<int:pk>/", views_costs.ExpenseDetailView.as_view()),

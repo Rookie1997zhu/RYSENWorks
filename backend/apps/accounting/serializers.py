@@ -11,6 +11,7 @@ from .models import (
     Employee,
     Expense,
     MonthlySales,
+    Payment,
 )
 
 
@@ -22,9 +23,24 @@ class LedgerQuerySerializer(serializers.Serializer):
 
 class LedgerUpdateSerializer(serializers.Serializer):
     amount_override = serializers.DecimalField(required=False, allow_null=True, min_value=0, **MONEY)
-    paid_amount = serializers.DecimalField(required=False, allow_null=True, min_value=0, **MONEY)
-    paid_on = serializers.DateField(required=False, allow_null=True)
+    shipped_on = serializers.DateField(required=False, allow_null=True)
     note = serializers.CharField(required=False, allow_blank=True, max_length=2000)
+
+
+class PaymentSerializer(serializers.ModelSerializer):
+    amount = serializers.DecimalField(min_value=Decimal("0.01"), **MONEY)
+    paid_on = serializers.DateField()
+
+    class Meta:
+        model = Payment
+        fields = ("id", "paid_on", "amount", "note")
+
+
+class LedgerExportSerializer(serializers.Serializer):
+    year_from = serializers.IntegerField(min_value=2000, max_value=2100)
+    year_to = serializers.IntegerField(min_value=2000, max_value=2100)
+    order_ids = serializers.ListField(child=serializers.IntegerField(), allow_empty=False, max_length=2000)
+    lang = serializers.ChoiceField(choices=["zh", "ko"], default="zh")
 
 
 class SettleSerializer(serializers.Serializer):

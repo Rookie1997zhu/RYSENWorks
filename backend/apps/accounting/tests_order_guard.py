@@ -6,7 +6,7 @@ from django.test import override_settings
 from apps.audit.models import AuditLog
 from apps.orders.models import Order
 
-from .models import AccountingAttachment, OrderLedger
+from .models import AccountingAttachment, OrderLedger, Payment
 from .tests_base import AccountingTestCase
 
 
@@ -28,8 +28,8 @@ class OrderDeleteGuardTests(AccountingTestCase):
         self.assertTrue(Order.objects.filter(pk=self.order.id).exists())
         self.assertFalse(AuditLog.objects.filter(target_type="order", action="delete").exists())
 
-    def test_blocked_with_paid_amount(self):
-        OrderLedger.objects.create(order=self.order, paid_amount=Decimal("1"))
+    def test_blocked_with_payment(self):
+        Payment.objects.create(order=self.order, amount=Decimal("1"), paid_on="2026-05-01")
         self._assertBlocked()
 
     def test_blocked_with_voucher_only(self):
@@ -43,6 +43,6 @@ class OrderDeleteGuardTests(AccountingTestCase):
         AccountingAttachment.objects.all().delete()
         self.assertEqual(self._delete().status_code, 200)
 
-    def test_allowed_with_note_or_zero_paid(self):
-        OrderLedger.objects.create(order=self.order, note="n", paid_amount=Decimal("0"))
+    def test_allowed_with_note_only(self):
+        OrderLedger.objects.create(order=self.order, note="n")
         self.assertEqual(self._delete().status_code, 200)

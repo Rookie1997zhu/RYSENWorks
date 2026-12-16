@@ -11,7 +11,7 @@ from apps.common.response import fail, ok
 
 from .audit import recordAccountingAudit
 from .ledger import ledgerOrders
-from .models import AccountingAttachment, Expense, MonthlyPay, MonthlySales
+from .models import AccountingAttachment, Expense, MonthlyPay, MonthlySales, Payment
 from .serializers import (
     AttachmentOwnerSerializer,
     AttachmentSerializer,
@@ -29,6 +29,7 @@ ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".pdf", ".xlsx",
 MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
 OWNER_QUERYSETS = {
     "order": ledgerOrders,
+    "payment": Payment.objects.all,
     "sales": MonthlySales.objects.all,
     "expense": Expense.objects.all,
     "pay": MonthlyPay.objects.all,
