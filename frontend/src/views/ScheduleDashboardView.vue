@@ -882,12 +882,13 @@ const workspaceMetricGroups = computed(() => {
           label: t('dashboard.metricWeekOrders'),
           value: o.week_order_count ?? 0,
         },
-        ...(auth.isAdmin
+        // 后端只给管理员和采购返回金额，没返回就不显示
+        ...(o.week_order_amount !== undefined
           ? [
               {
                 key: 'week_amount',
                 label: t('dashboard.metricWeekAmount'),
-                value: o.week_order_amount ?? '0.00',
+                value: o.week_order_amount,
               },
             ]
           : []),

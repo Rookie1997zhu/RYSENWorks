@@ -185,7 +185,8 @@ def buildWorkspaceSummary(*, base_qs, user, today: date | None = None) -> dict:
         "warehouse_complete_rate": _rate(warehouse_complete, active_count),
         "active_denominator": active_count,
     }
-    if is_admin:
+    # 本周订单金额：只有管理员和采购能看
+    if getattr(user, "role", None) in ("admin", "purchase"):
         overview["week_order_amount"] = str(sumPiAmount(pickLatestPiIds(week_order_ids)))
 
     payload = {

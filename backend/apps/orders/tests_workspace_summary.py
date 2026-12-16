@@ -230,3 +230,19 @@ class WorkspaceSummaryApiTests(TestCase):
         self.client.force_authenticate(self.customer_user)
         res_cust = self.client.get("/api/orders/workspace-summary/")
         self.assertEqual(res_cust.status_code, 403)
+
+
+class WorkspaceWeekAmountVisibilityTests(TestCase):
+    """本周订单金额只有管理员和采购能看。"""
+
+    def _overview(self, role):
+        user = User.objects.create_user(username=f"amt_{role}", password="x", role=role)
+        return buildWorkspaceSummary(base_qs=Order.objects.all(), user=user)["overview"]
+
+    def test_admin_and_purchase_see_amount(self):
+        for role in ("admin", "purchase"):
+            self.assertIn("week_order_amount", self._overview(role), role)
+
+    def test_others_do_not_see_amount(self):
+        for role in ("warehouse", "production"):
+            self.assertNotIn("week_order_amount", self._overview(role), role)
