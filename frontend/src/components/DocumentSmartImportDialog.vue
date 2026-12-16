@@ -3,6 +3,7 @@
     :model-value="modelValue"
     :title="t('documentSmart.title')"
     width="980px"
+    append-to-body
     destroy-on-close
     @update:model-value="emit('update:modelValue', $event)"
     @closed="onClosed"

@@ -256,6 +256,8 @@
       />
 
       <template v-else>
+        <OrderDocumentsOverview :docs="orderDocuments" />
+
         <div class="card-block stage-bar">
           <button
             v-for="s in stageKeys"
@@ -292,6 +294,7 @@
 
         <StageWorkbench
           :key="order.id"
+          ref="workbenchRef"
           :order-id="order.id"
           :stage="activeStage"
           :can-review="auth.canReviewAttachment && needsReview"
@@ -413,8 +416,10 @@ import { formatDateTime } from '@/utils/formatDateTime'
 import { formatAttentionOffset } from '@/utils/attention'
 import EmptyState from '@/components/EmptyState.vue'
 import OrderArrivalBlock from '@/components/OrderArrivalBlock.vue'
+import OrderDocumentsOverview from '@/components/OrderDocumentsOverview.vue'
 import OrderImageSection from '@/components/OrderImageSection.vue'
 import StageFileTree from '@/components/StageFileTree.vue'
+import { useOrderDocuments } from '@/composables/useOrderDocuments'
 
 const StageWorkbench = defineAsyncComponent(() => import('@/components/StageWorkbench.vue'))
 
@@ -466,6 +471,13 @@ const rollingBack = ref(false)
 const deleting = ref(false)
 const stageKeys = ['order', 'purchase', 'warehouse', 'production', 'shipping']
 const activeStage = ref('order')
+const workbenchRef = ref(null)
+const orderDocuments = useOrderDocuments({
+  // 样品单没有这四张单据，不请求总览
+  orderId: () => (order.value && !isSampleOrder.value ? order.value.id : null),
+  workbench: workbenchRef,
+})
+provide('orderDocuments', orderDocuments)
 const STAGE_ICONS = { order: Document, purchase: Box, warehouse: Download, production: Setting, shipping: Van }
 const imageSectionRef = ref(null)
 const arrivalStatus = ref(null)
@@ -802,6 +814,7 @@ async function load() {
 }
 
 async function onWorkbenchChanged(payload) {
+  if (!isSampleOrder.value) orderDocuments.refresh()
   try {
     const res = await orderDetailApi(props.orderId)
     order.value = res.data

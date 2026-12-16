@@ -185,9 +185,8 @@ class BomSmartImportApiTests(TestCase):
         self.assertEqual(res.data["data"]["status"], "pending")
         mock_enqueue.assert_called_once()
 
-    @patch("apps.boms.smart_import_service.enqueue_bom_document_generation")
     @patch("apps.boms.smart_import_service.enqueue_bom_smart_import")
-    def test_confirm_idempotent_and_price_missing(self, _enqueue, mock_doc):
+    def test_confirm_idempotent_and_price_missing(self, _enqueue):
         job = createBomSmartImport(
             order=self.order,
             uploaded=SimpleUploadedFile("h.xlsx", _heteroXlsxBytes()),
@@ -254,9 +253,8 @@ class BomSmartImportApiTests(TestCase):
         self.assertEqual(res.data["data"]["status"], "cancelled")
         self.assertEqual(Bom.objects.filter(order=self.order).count(), 0)
 
-    @patch("apps.boms.smart_import_service.enqueue_bom_document_generation")
     @patch("apps.boms.smart_import_service.enqueue_bom_smart_import")
-    def test_standard_path_precision(self, _enqueue, _doc):
+    def test_standard_path_precision(self, _enqueue):
         job = createBomSmartImport(
             order=self.order,
             uploaded=SimpleUploadedFile(

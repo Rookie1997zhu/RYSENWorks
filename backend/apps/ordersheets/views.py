@@ -14,9 +14,11 @@ from apps.common.response import fail, ok
 from apps.orders.access import getOrderForUser
 from apps.orders.models import Order, StageAttachment
 from apps.orders.serializers import StageAttachmentSerializer
+from apps.ordersheets.document_builder import deleteGeneratedDocuments
 from apps.ordersheets.import_parser import MAX_IMPORT_BYTES, OrdersheetImportError
 from apps.ordersheets.import_service import applyOrdersheetImport
 from apps.ordersheets.models import Ordersheet, OrdersheetImage
+from apps.ordersheets.prefill import readPrefillSource
 from apps.ordersheets.serializers import OrdersheetSerializer
 from apps.ordersheets.tasks import enqueue_ordersheet_document_generation
 
@@ -38,7 +40,12 @@ class OrderOrdersheetListCreateView(APIView):
     def post(self, request, order_id):
         order = getOrderForUser(request.user, order_id)
         ser = OrdersheetSerializer(
-            data=request.data, context={"order": order, "request": request}
+            data=request.data,
+            context={
+                "order": order,
+                "request": request,
+                "prefill_source": readPrefillSource(request.data, "ordersheet"),
+            },
         )
         if not ser.is_valid():
             return fail(
@@ -160,7 +167,11 @@ class OrdersheetDetailView(APIView):
             target_label=f"Ordersheet#{ordersheet.id}",
             order=ordersheet.order,
         )
-        ordersheet.delete()
+        with transaction.atomic():
+            # 先锁住单据，避免后台正在写入的文件漏删
+            Ordersheet.objects.select_for_update().filter(pk=ordersheet.pk).first()
+            deleteGeneratedDocuments(ordersheet)
+            ordersheet.delete()
         return ok({}, message="已删除", request=request)
 
 
@@ -279,7 +290,7 @@ class OrdersheetImportDocumentView(APIView):
         )
         data = OrdersheetSerializer(ordersheet, context={"request": request}).data
         data["warnings"] = result.get("warnings") or []
-        return ok(data, message="导入成功，已加入生成队列", request=request)
+        return ok(data, message="导入成功", request=request)
 
 
 class OrdersheetImageUploadView(APIView):

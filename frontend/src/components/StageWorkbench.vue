@@ -1,17 +1,16 @@
 <template>
   <div class="workbench">
-    <!-- 一键 Ordersheet：仅订单阶段（先于 PI） -->
+    <!-- 四张单据：入口在单据总览，这里只挂载它们的编辑和导入窗口 -->
     <OrdersheetPanel
-      v-if="stage === 'order' && auth.can('ordersheet.view')"
+      v-if="openedPanels.includes('ordersheet') && auth.can('ordersheet.view')"
       ref="ordersheetPanelRef"
       :order-id="orderId"
       @changed="emit('changed')"
       @open-pair="onOrdersheetOpenPair"
     />
 
-    <!-- 一键PI：仅订单阶段 -->
     <ProformaInvoicePanel
-      v-if="stage === 'order' && auth.can('pi.view')"
+      v-if="openedPanels.includes('proforma') && auth.can('pi.view')"
       ref="proformaPanelRef"
       :order-id="orderId"
       @changed="emit('changed')"
@@ -25,16 +24,16 @@
       :order-id="orderId"
     />
 
-    <!-- 一键BOM：仅采购阶段 -->
     <BomPanel
-      v-if="stage === 'purchase' && auth.can('bom.view')"
+      v-if="openedPanels.includes('bom') && auth.can('bom.view')"
+      ref="bomPanelRef"
       :order-id="orderId"
       @changed="onBomChanged"
     />
 
-    <!-- 出货单：仅出货阶段 -->
     <ShipmentPanel
-      v-if="stage === 'shipping' && auth.can('shipment.view')"
+      v-if="openedPanels.includes('shipment') && auth.can('shipment.view')"
+      ref="shipmentPanelRef"
       :order-id="orderId"
       @changed="emit('changed')"
     />
@@ -197,7 +196,7 @@
 </template>
 
 <script setup>
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import {
@@ -246,18 +245,47 @@ const translationMap = ref({})
 const purchasePoPanelRef = ref(null)
 const ordersheetPanelRef = ref(null)
 const proformaPanelRef = ref(null)
+const bomPanelRef = ref(null)
+const shipmentPanelRef = ref(null)
+const orderDocuments = inject('orderDocuments', null)
+
+const PANEL_REF = {
+  ordersheet: ordersheetPanelRef,
+  proforma: proformaPanelRef,
+  bom: bomPanelRef,
+  shipment: shipmentPanelRef,
+}
+// 第一次用到某张单据时才挂载它的面板
+const openedPanels = ref([])
+
+async function documentPanel(kind) {
+  if (!openedPanels.value.includes(kind)) {
+    openedPanels.value = [...openedPanels.value, kind]
+    await nextTick()
+  }
+  return PANEL_REF[kind].value
+}
+
+watch(
+  () => props.orderId,
+  () => {
+    openedPanels.value = []
+  },
+)
+
+defineExpose({ documentPanel })
 let commentsLoadSeq = 0
 
 function onOrdersheetOpenPair(result) {
   const pairId = result?.pair_proforma
   if (!pairId) return
-  proformaPanelRef.value?.openEditById?.(pairId)
+  orderDocuments?.open('proforma', pairId)
 }
 
 function onProformaOpenPair(result) {
   const pairId = result?.pair_ordersheet
   if (!pairId) return
-  ordersheetPanelRef.value?.openEditById?.(pairId)
+  orderDocuments?.open('ordersheet', pairId)
 }
 
 let univerIdleHandle = null

@@ -25,6 +25,7 @@ from apps.common.oss_storage import scheduleStorageDeletesAfterCommit
 from apps.common.permissions import STAGE_PURCHASE, RequirePermission, canUploadOrAdvance, isCustomerRole
 from apps.common.response import fail, ok
 from apps.orders.access import getOrderForUser
+from apps.ordersheets.prefill import readPrefillSource
 from apps.orders.models import Order, StageAttachment
 from apps.orders.serializers import StageAttachmentSerializer
 from apps.orders.tasks import enqueue_attachment_pdf_conversion
@@ -65,7 +66,12 @@ class OrderBomListCreateView(APIView):
     def post(self, request, order_id):
         order = get_object_or_404(Order, pk=order_id)
         ser = BomSerializer(
-            data=request.data, context={"order": order, "request": request}
+            data=request.data,
+            context={
+                "order": order,
+                "request": request,
+                "prefill_source": readPrefillSource(request.data, "bom"),
+            },
         )
         if not ser.is_valid():
             return fail(
@@ -416,7 +422,7 @@ class BomImportDocumentView(APIView):
         data["warnings"] = result.get("warnings") or []
         return ok(
             data,
-            message="导入成功，已创建 BOM 草稿并加入生成队列",
+            message="导入成功，已创建 BOM 草稿",
             request=request,
             status=201,
         )

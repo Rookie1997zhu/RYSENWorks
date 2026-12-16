@@ -1,6 +1,8 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
+from apps.orders.document_export import OrderDocumentExportView
+from apps.orders.document_overview import OrderDocumentsOverviewView
 from apps.orders.document_smart_views import (
     DocumentSmartImportCancelView,
     DocumentSmartImportConfirmView,
@@ -138,6 +140,16 @@ urlpatterns = [
         "orders/<int:order_id>/quality-inspections/<int:inspection_id>/",
         OrderQualityInspectionDetailView.as_view(),
         name="order_quality_inspection_detail",
+    ),
+    path(
+        "orders/<int:order_id>/documents-overview/",
+        OrderDocumentsOverviewView.as_view(),
+        name="order_documents_overview",
+    ),
+    path(
+        "orders/<int:order_id>/documents/<str:kind>/<int:document_id>/export/",
+        OrderDocumentExportView.as_view(),
+        name="order_document_export",
     ),
     path(
         "orders/<int:order_id>/comments/<int:comment_id>/translate/",

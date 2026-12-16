@@ -12,7 +12,6 @@ from django.db import transaction
 from apps.boms.import_parser import BomImportError, parseBomWorkbook
 from apps.boms.models import Bom, BomImage, BomItem
 from apps.boms.serializers import compressUploadedImage, deriveAmount
-from apps.boms.tasks import enqueue_bom_document_generation
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +55,6 @@ def applyBomImport(*, order, file_bytes: bytes, actor) -> dict:
         doc_date=header.get("doc_date"),
         author=header.get("author") or "",
         status=Bom.Status.DRAFT,
-        generation_status=Bom.GenerationStatus.PENDING,
     )
 
     image_index = 0
@@ -103,8 +101,6 @@ def applyBomImport(*, order, file_bytes: bytes, actor) -> dict:
             image=image,
         )
 
-    actor_id = getattr(actor, "id", None)
-    transaction.on_commit(lambda: enqueue_bom_document_generation(bom.id, actor_id))
     refreshed = (
         Bom.objects.filter(pk=bom.pk)
         .prefetch_related("items", "items__image")

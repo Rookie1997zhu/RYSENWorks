@@ -8,29 +8,57 @@ from django.core.files.base import ContentFile
 
 logger = logging.getLogger(__name__)
 
+SOURCE_NONE = "none"
+# 每种单据可以从哪些单据带出明细，按推荐顺序排列
+PREFILL_SOURCES = {
+    "ordersheet": ("proforma",),
+    "proforma": ("ordersheet",),
+    "bom": ("proforma", "ordersheet"),
+    "shipment": ("ordersheet", "proforma"),
+}
+
+
+def readPrefillSource(data, kind: str) -> str | None:
+    """Read and validate `prefill_source`; None means the caller did not choose one."""
+    from rest_framework.exceptions import ValidationError
+
+    value = str(data.get("prefill_source") or "").strip()
+    if not value:
+        return None
+    if value != SOURCE_NONE and value not in PREFILL_SOURCES[kind]:
+        raise ValidationError({"prefill_source": "不支持的来源单据"})
+    return value
+
+
+def _preferConfirmed(model, order):
+    """Newest confirmed document that has items, otherwise the newest draft."""
+    qs = (
+        model.objects.filter(order=order, items__isnull=False)
+        .prefetch_related("items", "items__image")
+        .distinct()
+        .order_by("-id")
+    )
+    return qs.filter(status=model.Status.CONFIRMED).first() or qs.first()
+
 
 def latestOrdersheetFor(order):
     from apps.ordersheets.models import Ordersheet
 
-    return (
-        Ordersheet.objects.filter(order=order, items__isnull=False)
-        .prefetch_related("items", "items__image")
-        .distinct()
-        .order_by("-id")
-        .first()
-    )
+    return _preferConfirmed(Ordersheet, order)
 
 
 def latestProformaFor(order):
     from apps.proformas.models import ProformaInvoice
 
-    return (
-        ProformaInvoice.objects.filter(order=order, items__isnull=False)
-        .prefetch_related("items", "items__image")
-        .distinct()
-        .order_by("-id")
-        .first()
-    )
+    return _preferConfirmed(ProformaInvoice, order)
+
+
+def sourceDocument(order, source: str):
+    if source == "ordersheet":
+        return latestOrdersheetFor(order)
+    if source == "proforma":
+        return latestProformaFor(order)
+    return None
 
 
 def copyImageFile(src_image, dest_model, **owner_kwargs):
@@ -88,6 +116,38 @@ def proformaItemsFromOrdersheet(ordersheet, proforma):
             }
         )
     return items
+
+
+def bomProductRowsFromOrdersheet(ordersheet, bom):
+    """Create BOM PRODUCT row payloads from Ordersheet items (quantity includes spare)."""
+    from apps.boms.models import BomImage, BomItem
+
+    return [
+        {
+            "line_no": idx,
+            "row_type": BomItem.RowType.PRODUCT,
+            "seq_no": str(idx),
+            "part_name": (src.description or "")[:200],
+            "quantity": _qtyWithSpare(src),
+            "image": copyImageFile(src.image, BomImage, bom=bom),
+        }
+        for idx, src in enumerate(ordersheet.items.all(), start=1)
+    ]
+
+
+def shipmentItemsFromProforma(proforma, shipment):
+    """Return ShipmentItem field dicts from PI items (name / qty / image only)."""
+    from apps.logistics.models import ShipmentPhoto
+
+    return [
+        {
+            "line_no": idx,
+            "description": (src.model_name or "")[:300],
+            "quantity": (src.quantity or Decimal("0")).quantize(Decimal("0.01")),
+            "product_photo": copyImageFile(src.image, ShipmentPhoto, shipment=shipment),
+        }
+        for idx, src in enumerate(proforma.items.all(), start=1)
+    ]
 
 
 def shipmentItemsFromOrdersheet(ordersheet, shipment):

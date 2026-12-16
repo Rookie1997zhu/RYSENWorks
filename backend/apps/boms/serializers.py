@@ -15,18 +15,6 @@ def deriveAmount(quantity, unit_price) -> Decimal:
     return (qty * price).quantize(Decimal("0.000001"), rounding=ROUND_HALF_UP)
 
 
-def latestProformaFor(order):
-    from apps.proformas.models import ProformaInvoice
-
-    return (
-        ProformaInvoice.objects.filter(order=order, items__isnull=False)
-        .prefetch_related("items", "items__image")
-        .distinct()
-        .order_by("-id")
-        .first()
-    )
-
-
 def bomProductRowsFromProforma(proforma, bom):
     """Create PRODUCT row payloads from PI items (name / qty / image only)."""
     from apps.ordersheets.prefill import copyImageFile
@@ -346,10 +334,18 @@ class BomSerializer(serializers.ModelSerializer):
         bom = Bom.objects.create(order=order, created_by=user, **validated_data)
         if items:
             self._syncItems(bom, items)
-        elif self.context.get("prefill_from_proforma", True):
-            source = latestProformaFor(order)
+        else:
+            from apps.ordersheets.prefill import bomProductRowsFromOrdersheet, sourceDocument
+
+            kind = self.context.get("prefill_source") or "proforma"
+            source = sourceDocument(order, kind)
             if source is not None:
-                for payload in bomProductRowsFromProforma(source, bom):
+                build = (
+                    bomProductRowsFromOrdersheet
+                    if kind == "ordersheet"
+                    else bomProductRowsFromProforma
+                )
+                for payload in build(source, bom):
                     BomItem.objects.create(bom=bom, **payload)
         return bom
 

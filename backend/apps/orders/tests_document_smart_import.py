@@ -131,10 +131,8 @@ class DocumentSmartImportTests(TestCase):
         self.assertEqual(ProformaInvoice.objects.filter(order=self.order).count(), 1)
         self.assertEqual(Ordersheet.objects.filter(order=self.order).count(), 0)
 
-    @patch("apps.orders.document_smart_service.enqueue_ordersheet_document_generation")
-    @patch("apps.orders.document_smart_service.enqueue_proforma_document_generation")
     @patch("apps.orders.document_smart_service.enqueue_document_smart_import")
-    def test_ordersheet_overwrites_draft_pi(self, _enqueue, _enqueue_pi, _enqueue_os):
+    def test_ordersheet_overwrites_draft_pi(self, _enqueue):
         pi = ProformaInvoice.objects.create(order=self.order, created_by=self.admin, status="draft")
         ProformaInvoiceItem.objects.create(
             proforma=pi, line_no=1, model_name="OLD", quantity=Decimal("1")
@@ -177,10 +175,8 @@ class DocumentSmartImportTests(TestCase):
         again = confirmDocumentSmartImport(job=confirmed, actor=self.admin)
         self.assertEqual(again.result_ordersheet_id, confirmed.result_ordersheet_id)
 
-    @patch("apps.orders.document_smart_service.enqueue_ordersheet_document_generation")
-    @patch("apps.orders.document_smart_service.enqueue_proforma_document_generation")
     @patch("apps.orders.document_smart_service.enqueue_document_smart_import")
-    def test_ordersheet_overwrites_draft_ordersheet(self, _enqueue, _enqueue_pi, _enqueue_os):
+    def test_ordersheet_overwrites_draft_ordersheet(self, _enqueue):
         sheet = Ordersheet.objects.create(order=self.order, created_by=self.admin, status="draft")
         OrdersheetItem.objects.create(
             ordersheet=sheet, line_no=1, description="OLD", quantity=Decimal("1")
@@ -204,11 +200,9 @@ class DocumentSmartImportTests(TestCase):
         self.assertEqual(sheet.items.first().description, "LED PART")
         self.assertEqual(confirmed.pair_status, DocumentSmartImport.PairStatus.CREATED)
 
-    @patch("apps.orders.document_smart_service.enqueue_ordersheet_document_generation")
-    @patch("apps.orders.document_smart_service.enqueue_proforma_document_generation")
     @patch("apps.orders.document_smart_service.enqueue_document_smart_import")
     @patch("apps.orders.document_smart_service.extractDocumentPreview")
-    def test_proforma_overwrites_draft_ordersheet(self, extract, _enqueue, _enqueue_pi, _enqueue_os):
+    def test_proforma_overwrites_draft_ordersheet(self, extract, _enqueue):
         sheet = Ordersheet.objects.create(order=self.order, created_by=self.admin, status="draft")
         OrdersheetItem.objects.create(
             ordersheet=sheet, line_no=1, description="OLD", quantity=Decimal("9")

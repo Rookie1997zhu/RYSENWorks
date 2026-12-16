@@ -355,7 +355,8 @@ def renderOrdersheetWorkbook(ordersheet: Ordersheet) -> tuple[str, bytes]:
     return buildDocumentFilename(ordersheet), buf.getvalue()
 
 
-def _deletePreviousGenerated(ordersheet: Ordersheet):
+def deleteGeneratedDocuments(ordersheet: Ordersheet) -> None:
+    """Remove files generated from this document; must run inside a transaction."""
     marker = f"[ordersheet:{ordersheet.id}]"
     qs = StageAttachment.objects.filter(
         order_id=ordersheet.order_id,
@@ -376,6 +377,13 @@ def _deletePreviousGenerated(ordersheet: Ordersheet):
         scheduleStorageDeletesAfterCommit(storage_names)
 
 
+def _setGenerationStatus(ordersheet: Ordersheet, status: str, error: str = "") -> None:
+    """Update by query so a document deleted meanwhile is ignored instead of raising."""
+    Ordersheet.objects.filter(pk=ordersheet.pk).update(
+        generation_status=status, generation_error=error, updated_at=timezone.now()
+    )
+
+
 def generateAndAttachOrdersheetDocument(
     ordersheet_id: int, user_id: int | None
 ) -> list[int]:
@@ -392,9 +400,7 @@ def generateAndAttachOrdersheetDocument(
         logger.warning("generate ordersheet skip: %s missing", ordersheet_id)
         return []
 
-    ordersheet.generation_status = Ordersheet.GenerationStatus.PROCESSING
-    ordersheet.generation_error = ""
-    ordersheet.save(update_fields=["generation_status", "generation_error", "updated_at"])
+    _setGenerationStatus(ordersheet, Ordersheet.GenerationStatus.PROCESSING)
 
     user = None
     if user_id:
@@ -404,16 +410,18 @@ def generateAndAttachOrdersheetDocument(
     if user is None:
         user = User.objects.filter(role="admin").order_by("id").first()
     if user is None:
-        ordersheet.generation_status = Ordersheet.GenerationStatus.FAILED
-        ordersheet.generation_error = "无可用上传用户"
-        ordersheet.save(update_fields=["generation_status", "generation_error", "updated_at"])
+        _setGenerationStatus(ordersheet, Ordersheet.GenerationStatus.FAILED, "无可用上传用户")
         return []
 
     try:
         filename, content = renderOrdersheetWorkbook(ordersheet)
         attachment_ids = []
         with transaction.atomic():
-            _deletePreviousGenerated(ordersheet)
+            # 与删除接口抢同一把行锁：渲染期间单据已被删除就不再留下文件
+            if not Ordersheet.objects.select_for_update().filter(pk=ordersheet.pk).first():
+                logger.warning("generate ordersheet skip: %s deleted while rendering", ordersheet_id)
+                return []
+            deleteGeneratedDocuments(ordersheet)
             marked = filename.replace(".xlsx", f" [ordersheet:{ordersheet.id}].xlsx")
             att = StageAttachment(
                 order=ordersheet.order,
@@ -435,13 +443,9 @@ def generateAndAttachOrdersheetDocument(
             except Exception:
                 logger.exception("enqueue pdf failed attachment=%s", att_id)
 
-        ordersheet.generation_status = Ordersheet.GenerationStatus.DONE
-        ordersheet.generation_error = ""
-        ordersheet.save(update_fields=["generation_status", "generation_error", "updated_at"])
+        _setGenerationStatus(ordersheet, Ordersheet.GenerationStatus.DONE)
         return attachment_ids
     except Exception as exc:
         logger.exception("generate ordersheet document failed id=%s", ordersheet_id)
-        ordersheet.generation_status = Ordersheet.GenerationStatus.FAILED
-        ordersheet.generation_error = str(exc)[:480]
-        ordersheet.save(update_fields=["generation_status", "generation_error", "updated_at"])
+        _setGenerationStatus(ordersheet, Ordersheet.GenerationStatus.FAILED, str(exc)[:480])
         return []

@@ -572,10 +572,6 @@ export function shipmentCalculateFreightApi(id, payload) {
   return http.post(`/logistics/shipments/${id}/calculate-freight/`, payload)
 }
 
-export function shipmentGenerateDocumentsApi(id) {
-  return http.post(`/logistics/shipments/${id}/generate-documents/`)
-}
-
 export function shipmentPhotoUploadApi(id, file) {
   const form = new FormData()
   form.append('file', file)
@@ -606,10 +602,6 @@ export function bomUploadImageApi(id, file) {
   const form = new FormData()
   form.append('file', file)
   return http.post(`/boms/${id}/images/`, form, uploadRequestConfig())
-}
-
-export function bomGenerateDocumentApi(id) {
-  return http.post(`/boms/${id}/generate-document/`)
 }
 
 export function bomImportWorkbookApi(orderId, file) {
@@ -679,24 +671,6 @@ export function bomSmartImportRetryApi(orderId, importId) {
   return http.post(`/orders/${orderId}/boms/smart-imports/${importId}/retry/`)
 }
 
-export function bomDocumentListApi(orderId) {
-  return http.get(`/orders/${orderId}/bom-documents/`)
-}
-
-export function bomDocumentImportApi(orderId, file, onUploadProgress = null) {
-  const form = new FormData()
-  form.append('file', file)
-  const config = uploadRequestConfig()
-  if (typeof onUploadProgress === 'function') {
-    config.onUploadProgress = onUploadProgress
-  }
-  return http.post(`/orders/${orderId}/bom-documents/`, form, config)
-}
-
-export function bomDocumentDeleteApi(attachmentId) {
-  return http.delete(`/bom-documents/${attachmentId}/`)
-}
-
 export function proformaListApi(orderId) {
   return http.get(`/orders/${orderId}/proforma-invoices/`)
 }
@@ -713,10 +687,6 @@ export function proformaDeleteApi(id) {
   return http.delete(`/proforma-invoices/${id}/`)
 }
 
-export function proformaGenerateDocumentApi(id) {
-  return http.post(`/proforma-invoices/${id}/generate-document/`)
-}
-
 export function proformaImportDocumentApi(orderId, file) {
   const form = new FormData()
   form.append('file', file)
@@ -727,14 +697,6 @@ export function proformaUploadImageApi(id, file) {
   const form = new FormData()
   form.append('file', file)
   return http.post(`/proforma-invoices/${id}/images/`, form, uploadRequestConfig())
-}
-
-export function proformaDocumentListApi(orderId) {
-  return http.get(`/orders/${orderId}/proforma-documents/`)
-}
-
-export function proformaDocumentDeleteApi(attachmentId) {
-  return http.delete(`/proforma-documents/${attachmentId}/`)
 }
 
 export function purchasePoExtractListApi(orderId) {
@@ -757,6 +719,20 @@ export function purchaseSamplePriceSaveApi(orderId, payload) {
   return http.put(`/orders/${orderId}/purchase-sample-prices/`, payload)
 }
 
+export function orderDocumentsOverviewApi(orderId) {
+  return http.get(`/orders/${orderId}/documents-overview/`)
+}
+
+/** 按单据当前内容临时生成文件，返回 { blob, filename } */
+export function orderDocumentExportApi(orderId, kind, id, { pdf = false } = {}) {
+  return http.get(`/orders/${orderId}/documents/${kind}/${id}/export/`, {
+    params: pdf ? { as: 'pdf' } : {},
+    responseType: 'blob',
+    withFilename: true,
+    timeout: 150000,
+  })
+}
+
 export function ordersheetListApi(orderId) {
   return http.get(`/orders/${orderId}/ordersheets/`)
 }
@@ -773,10 +749,6 @@ export function ordersheetDeleteApi(id) {
   return http.delete(`/ordersheets/${id}/`)
 }
 
-export function ordersheetGenerateDocumentApi(id) {
-  return http.post(`/ordersheets/${id}/generate-document/`)
-}
-
 export function ordersheetImportDocumentApi(id, file) {
   const form = new FormData()
   form.append('file', file)
@@ -787,14 +759,6 @@ export function ordersheetUploadImageApi(id, file) {
   const form = new FormData()
   form.append('file', file)
   return http.post(`/ordersheets/${id}/images/`, form, uploadRequestConfig())
-}
-
-export function ordersheetDocumentListApi(orderId) {
-  return http.get(`/orders/${orderId}/ordersheet-documents/`)
-}
-
-export function ordersheetDocumentDeleteApi(attachmentId) {
-  return http.delete(`/ordersheet-documents/${attachmentId}/`)
 }
 
 export function analyticsEventBatchCreateApi(payload) {

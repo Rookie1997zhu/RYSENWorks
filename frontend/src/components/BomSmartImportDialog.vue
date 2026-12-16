@@ -3,6 +3,7 @@
     :model-value="modelValue"
     :title="t('bom.smartImportTitle')"
     width="960px"
+    append-to-body
     destroy-on-close
     class="bom-smart-import-dialog"
     @update:model-value="emit('update:modelValue', $event)"

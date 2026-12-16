@@ -26,6 +26,7 @@ from apps.logistics.serializers import (
     ShipmentSerializer,
 )
 from apps.orders.models import Order
+from apps.ordersheets.prefill import readPrefillSource
 
 
 def shipmentQueryset():
@@ -57,17 +58,20 @@ class OrderShipmentListCreateView(APIView):
     def post(self, request, order_id):
         order = get_object_or_404(Order, pk=order_id)
         data = request.data.copy()
+        source = readPrefillSource(data, "shipment")
         prefill = str(data.pop("prefill_from_ordersheet", "")).lower() in (
             "1",
             "true",
             "yes",
         )
+        if source is None and prefill:
+            source = "ordersheet"
         ser = ShipmentSerializer(
             data=data,
             context={
                 "order": order,
                 "request": request,
-                "prefill_from_ordersheet": prefill,
+                "prefill_source": source,
             },
         )
         if not ser.is_valid():

@@ -6,7 +6,9 @@ from rest_framework.test import APIClient
 
 from apps.boms.models import Bom
 from apps.catalog.models import Customer
+from apps.logistics.models import Shipment
 from apps.orders.models import Order, StageAttachment
+from apps.ordersheets.models import Ordersheet
 from apps.proformas.models import ProformaInvoice
 
 User = get_user_model()
@@ -32,20 +34,31 @@ class OrderListDocumentFlagTests(TestCase):
         rows = data["items"]
         return rows[0]
 
-    def test_flags_are_false_without_documents(self):
-        row = self._row(self.admin)
-        self.assertIs(row["has_bom"], False)
-        self.assertIs(row["has_pi"], False)
+    KEYS = ("ordersheet_state", "pi_state", "bom_state", "shipment_state")
 
-    def test_flags_follow_each_document(self):
-        Bom.objects.create(order=self.order, created_by=self.admin)
-        row = self._row(self.admin)
-        self.assertIs(row["has_bom"], True)
-        self.assertIs(row["has_pi"], False)
+    def _states(self, user=None):
+        row = self._row(user or self.admin)
+        return tuple(row[key] for key in self.KEYS)
 
-        ProformaInvoice.objects.create(order=self.order, customer=self.customer, created_by=self.admin)
-        row = self._row(self.admin)
-        self.assertIs(row["has_pi"], True)
+    def _createAll(self, **extra):
+        return (
+            Ordersheet.objects.create(order=self.order, created_by=self.admin, **extra),
+            ProformaInvoice.objects.create(order=self.order, customer=self.customer, created_by=self.admin, **extra),
+            Bom.objects.create(order=self.order, created_by=self.admin, **extra),
+        )
+
+    def test_missing_without_documents(self):
+        self.assertEqual(self._states(), ("missing",) * 4)
+
+    def test_created_but_unconfirmed_is_draft_not_done(self):
+        self._createAll()
+        Shipment.objects.create(order=self.order, created_by=self.admin)
+        self.assertEqual(self._states(), ("draft",) * 4)
+
+    def test_confirmed_or_generated_is_done(self):
+        self._createAll(status="confirmed")
+        Shipment.objects.create(order=self.order, created_by=self.admin, generation_status="done")
+        self.assertEqual(self._states(), ("done",) * 4)
 
     def _upload(self, stage, zone):
         StageAttachment.objects.create(
@@ -57,26 +70,24 @@ class OrderListDocumentFlagTests(TestCase):
             uploaded_by=self.admin,
         )
 
-    def test_uploaded_zone_files_count_as_present(self):
-        self._upload(Order.Stage.PURCHASE, StageAttachment.DisplayZone.BOM)
-        row = self._row(self.admin)
-        self.assertIs(row["has_bom"], True)
-        self.assertIs(row["has_pi"], False)
-
+    def test_uploaded_zone_files_count_as_done(self):
+        self._upload(Order.Stage.ORDER, StageAttachment.DisplayZone.ORDERSHEET)
         self._upload(Order.Stage.ORDER, StageAttachment.DisplayZone.PROFORMA)
-        self.assertIs(self._row(self.admin)["has_pi"], True)
+        self._upload(Order.Stage.PURCHASE, StageAttachment.DisplayZone.BOM)
+        self.assertEqual(self._states(), ("done", "done", "done", "missing"))
+
+    def test_unconfirmed_document_stays_draft_even_with_uploaded_file(self):
+        Bom.objects.create(order=self.order, created_by=self.admin)
+        self._upload(Order.Stage.PURCHASE, StageAttachment.DisplayZone.BOM)
+        self.assertEqual(self._states()[2], "draft")
 
     def test_ordinary_files_do_not_count(self):
         self._upload(Order.Stage.PURCHASE, StageAttachment.DisplayZone.PANEL)
-        row = self._row(self.admin)
-        self.assertIs(row["has_bom"], False)
-        self.assertIs(row["has_pi"], False)
+        self.assertEqual(self._states(), ("missing",) * 4)
 
-    def test_customer_account_gets_no_flags(self):
-        Bom.objects.create(order=self.order, created_by=self.admin)
+    def test_customer_account_gets_no_states(self):
+        self._createAll()
         buyer = User.objects.create_user(
             username="docs_buyer", password="x", role="customer", customer=self.customer
         )
-        row = self._row(buyer)
-        self.assertIsNone(row["has_bom"])
-        self.assertIsNone(row["has_pi"])
+        self.assertEqual(self._states(buyer), (None,) * 4)

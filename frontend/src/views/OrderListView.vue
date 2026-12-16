@@ -210,7 +210,7 @@
                 <span v-else class="muted">—</span>
               </template>
             </el-table-column>
-            <el-table-column v-if="!isCompact && showDocColumn" label="BOM / PI" width="164">
+            <el-table-column v-if="!isCompact && showDocColumn" :label="t('order.documents')" width="216">
               <template #default="{ row }">
                 <div v-if="docFlags(row).length" class="doc-chips">
                   <span v-for="doc in docFlags(row)" :key="doc.name" class="doc-chip" :class="doc.tone">
@@ -1031,17 +1031,24 @@ function onPhaseChange(value) {
   query.phase = value
 }
 
-const showDocColumn = computed(() => auth.can('bom.view') || auth.can('pi.view'))
+const showDocColumn = computed(() => ['ordersheet', 'pi', 'bom', 'shipment'].some((code) => auth.can(`${code}.view`)))
 
-/** BOM / PI 有无；无查看权限时后端返回 null，样品单不走这两种单据 */
+/** 四张单据状态：已确认 ✓ / 草稿 / 缺；无查看权限时后端返回 null，样品单不走这些单据 */
+const DOC_STATES = {
+  done: { mark: () => '✓', tone: 'is-ready' },
+  draft: { mark: () => t('order.docDraft'), tone: 'is-draft' },
+  missing: { mark: () => t('order.docMissing'), tone: 'is-missing' },
+}
 function docFlags(row) {
   if (row.order_type === 'sample') return []
   return [
-    ['BOM', row.has_bom],
-    ['PI', row.has_pi],
+    ['ORDERSHEET', row.ordersheet_state],
+    ['PI', row.pi_state],
+    ['BOM', row.bom_state],
+    [t('order.docShipment'), row.shipment_state],
   ]
-    .filter(([, has]) => typeof has === 'boolean')
-    .map(([name, has]) => ({ name, mark: has ? '✓' : t('order.docMissing'), tone: has ? 'is-ready' : 'is-missing' }))
+    .filter(([, state]) => DOC_STATES[state])
+    .map(([name, state]) => ({ name, mark: DOC_STATES[state].mark(), tone: DOC_STATES[state].tone }))
 }
 const pageCount = computed(() => Math.max(1, Math.ceil(pagination.count / PAGE_SIZE)))
 
@@ -1900,6 +1907,10 @@ onMounted(async () => {
 .doc-chip.is-ready {
   background: #e3f3ec;
   color: #0c6b4a;
+}
+.doc-chip.is-draft {
+  background: #fdf0da;
+  color: #9a5b00;
 }
 .doc-chip.is-missing {
   border: 1px dashed #e3a5af;

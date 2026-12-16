@@ -270,8 +270,10 @@ class OrderListSerializer(serializers.ModelSerializer):
     cover_image_url = serializers.SerializerMethodField()
     delivery_offset_days = serializers.SerializerMethodField()
     border_tone = serializers.SerializerMethodField()
-    has_bom = serializers.SerializerMethodField()
-    has_pi = serializers.SerializerMethodField()
+    ordersheet_state = serializers.SerializerMethodField()
+    pi_state = serializers.SerializerMethodField()
+    bom_state = serializers.SerializerMethodField()
+    shipment_state = serializers.SerializerMethodField()
 
     class Meta:
         model = Order
@@ -309,13 +311,15 @@ class OrderListSerializer(serializers.ModelSerializer):
             "has_unread_mention",
             "has_unread_reply",
             "cover_image_url",
-            "has_bom",
-            "has_pi",
+            "ordersheet_state",
+            "pi_state",
+            "bom_state",
+            "shipment_state",
         )
         read_only_fields = fields
 
-    def _documentFlag(self, obj, code, annotation):
-        """单据有无；客户账号或没有查看权限时返回 None。"""
+    def _documentState(self, obj, code, annotation):
+        """单据状态 done / draft / missing；客户账号或没有查看权限时返回 None。"""
         request = self.context.get("request")
         user = getattr(request, "user", None) if request else None
         if not user or isCustomerRole(user):
@@ -323,14 +327,19 @@ class OrderListSerializer(serializers.ModelSerializer):
         if user.role != "admin" and not userHasPermission(user, code):
             return None
         # 只有 OrderViewSet 的查询带标记，其它来源返回 None
-        value = getattr(obj, annotation, None)
-        return None if value is None else bool(value)
+        return getattr(obj, annotation, None)
 
-    def get_has_bom(self, obj):
-        return self._documentFlag(obj, "bom.view", "_has_bom")
+    def get_ordersheet_state(self, obj):
+        return self._documentState(obj, "ordersheet.view", "_ordersheet_state")
 
-    def get_has_pi(self, obj):
-        return self._documentFlag(obj, "pi.view", "_has_pi")
+    def get_pi_state(self, obj):
+        return self._documentState(obj, "pi.view", "_pi_state")
+
+    def get_bom_state(self, obj):
+        return self._documentState(obj, "bom.view", "_bom_state")
+
+    def get_shipment_state(self, obj):
+        return self._documentState(obj, "shipment.view", "_shipment_state")
 
     def _today(self):
         from django.utils import timezone

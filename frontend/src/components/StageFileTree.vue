@@ -430,10 +430,6 @@ async function downloadFolder(folder) {
   await startFolderDownload(folder.id, folder.name)
 }
 
-const panelFiles = computed(() =>
-  attachments.value.filter((f) => (f.display_zone || 'panel') === 'panel'),
-)
-
 const currentFolders = computed(() =>
   folders.value
     .filter((f) => f.parent_id === currentFolderId.value)
@@ -442,7 +438,7 @@ const currentFolders = computed(() =>
 )
 
 const currentFiles = computed(() =>
-  panelFiles.value
+  attachments.value
     .filter((f) => f.folder_id === currentFolderId.value)
     .slice()
     .sort((a, b) => String(a.original_name || '').localeCompare(String(b.original_name || ''))),
@@ -555,14 +551,14 @@ function countSubtree(folderId) {
     }
   }
   const allIds = new Set([folderId, ...childFolderIds])
-  const fileCount = panelFiles.value.filter((f) => allIds.has(f.folder_id)).length
+  const fileCount = attachments.value.filter((f) => allIds.has(f.folder_id)).length
   return { folderCount: childFolderIds.length, fileCount }
 }
 
 function buildSummary() {
   return {
     folderCount: folders.value.length,
-    fileCount: panelFiles.value.length,
+    fileCount: attachments.value.length,
   }
 }
 

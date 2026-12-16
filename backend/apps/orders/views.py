@@ -5,7 +5,7 @@ import uuid
 
 from django.core.files.storage import default_storage
 from django.db import transaction
-from django.db.models import Count, Exists, F, IntegerField, OuterRef, Prefetch, Q, Value
+from django.db.models import Case, CharField, Count, Exists, F, IntegerField, OuterRef, Prefetch, Q, Value, When
 from django.db.models.functions import Coalesce, TruncDate
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404
@@ -37,6 +37,7 @@ from apps.common.permissions import (
     canViewStageFiles,
     isCustomerRole,
 )
+from apps.common.permission_registry import userHasPermission
 from apps.common.response import fail, ok
 from apps.common.html_sanitize import strip_html_to_text
 from apps.common.system_settings import reminderConfig
@@ -267,26 +268,44 @@ class OrderViewSet(viewsets.ModelViewSet):
 
         qs = applySampleOrderVisibility(qs, scope_user if scope_user is not None else user)
 
-        # 列表的 BOM / PI 有无标记：系统内单据或对应区域上传的文件都算有
+        # 列表的四张单据状态：
+        # done    = 单据已确认（出货单没有确认步骤，以已生成文件为准），或系统里没建单据但对应区域传了文件
+        # draft   = 建了单据但还没确认
+        # missing = 两者都没有
         from apps.boms.models import Bom
+        from apps.logistics.models import Shipment
+        from apps.ordersheets.models import Ordersheet
         from apps.proformas.models import ProformaInvoice
 
         zone_files = StageAttachment.objects.filter(order_id=OuterRef("pk"))
+
+        def documentState(model, finished, files=None):
+            docs = model.objects.filter(order_id=OuterRef("pk"))
+            cases = [
+                When(Exists(docs.filter(**finished)), then=Value("done")),
+                When(Exists(docs), then=Value("draft")),
+            ]
+            if files is not None:
+                cases.append(When(Exists(files), then=Value("done")))
+            return Case(*cases, default=Value("missing"), output_field=CharField())
+
         qs = qs.annotate(
-            _has_bom=Exists(Bom.objects.filter(order_id=OuterRef("pk")))
-            | Exists(
-                zone_files.filter(
-                    stage=Order.Stage.PURCHASE,
-                    display_zone=StageAttachment.DisplayZone.BOM,
-                )
+            _ordersheet_state=documentState(
+                Ordersheet,
+                {"status": "confirmed"},
+                zone_files.filter(display_zone=StageAttachment.DisplayZone.ORDERSHEET),
             ),
-            _has_pi=Exists(ProformaInvoice.objects.filter(order_id=OuterRef("pk")))
-            | Exists(
-                zone_files.filter(
-                    stage=Order.Stage.ORDER,
-                    display_zone=StageAttachment.DisplayZone.PROFORMA,
-                )
+            _pi_state=documentState(
+                ProformaInvoice,
+                {"status": "confirmed"},
+                zone_files.filter(stage=Order.Stage.ORDER, display_zone=StageAttachment.DisplayZone.PROFORMA),
             ),
+            _bom_state=documentState(
+                Bom,
+                {"status": "confirmed"},
+                zone_files.filter(stage=Order.Stage.PURCHASE, display_zone=StageAttachment.DisplayZone.BOM),
+            ),
+            _shipment_state=documentState(Shipment, {"generation_status": "done"}),
         )
 
         if user.is_authenticated:
@@ -1089,8 +1108,16 @@ class OrderCommentListCreateView(APIView):
         )
 
 
+def _fileAreaAttachments(user, order, stage):
+    """文件区内容：普通文件；采购阶段另含 BOM 文件（需 BOM 查看权限）。"""
+    zones = [StageAttachment.DisplayZone.PANEL]
+    if stage == Order.Stage.PURCHASE and userHasPermission(user, "bom.view"):
+        zones.append(StageAttachment.DisplayZone.BOM)
+    return order.attachments.filter(stage=stage, display_zone__in=zones)
+
+
 class StageAttachmentSummaryView(APIView):
-    """阶段附件轻量计数，不签发文件 URL。file_count 与 FileTree panel 区口径一致。"""
+    """阶段附件轻量计数，不签发文件 URL。file_count 与文件区口径一致。"""
 
     permission_classes = [IsAuthenticated]
 
@@ -1100,10 +1127,7 @@ class StageAttachmentSummaryView(APIView):
         if not canViewStageFiles(request.user, stage):
             return fail("AUTH_FORBIDDEN", "无权查看该阶段文件", request=request, status=403)
         order = getOrderForUser(request.user, order_id)
-        panel_qs = order.attachments.filter(
-            stage=stage,
-            display_zone=StageAttachment.DisplayZone.PANEL,
-        )
+        panel_qs = _fileAreaAttachments(request.user, order, stage)
         return ok(
             {
                 "file_count": panel_qs.count(),
@@ -1126,11 +1150,9 @@ class StageAttachmentListCreateView(APIView):
         if not canViewStageFiles(request.user, stage):
             return fail("AUTH_FORBIDDEN", "无权查看该阶段文件", request=request, status=403)
         order = getOrderForUser(request.user, order_id)
-        # 与 Summary / 文件区一致：仅 panel；BOM / PI / Ordersheet 走各自专区接口
-        qs = order.attachments.filter(
-            stage=stage,
-            display_zone=StageAttachment.DisplayZone.PANEL,
-        ).select_related("uploaded_by", "reviewed_by")
+        qs = _fileAreaAttachments(request.user, order, stage).select_related(
+            "uploaded_by", "reviewed_by"
+        )
         data = StageAttachmentSerializer(qs, many=True, context={"request": request}).data
         return ok(data, request=request)
 

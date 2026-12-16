@@ -249,7 +249,7 @@ class OrdersheetSerializer(serializers.ModelSerializer):
         )
         if items:
             self._syncItems(ordersheet, items)
-        elif self.context.get("prefill_from_proforma", True):
+        elif (self.context.get("prefill_source") or "proforma") == "proforma":
             from apps.ordersheets.prefill import (
                 latestProformaFor,
                 ordersheetItemsFromProforma,

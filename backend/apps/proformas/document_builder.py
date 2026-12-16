@@ -357,7 +357,8 @@ def renderProformaWorkbook(proforma: ProformaInvoice) -> tuple[str, bytes]:
     return buildDocumentFilename(proforma), _restoreWhitespacePreserve(buf.getvalue())
 
 
-def _deletePreviousGenerated(proforma: ProformaInvoice):
+def deleteGeneratedDocuments(proforma: ProformaInvoice) -> None:
+    """Remove files generated from this document; must run inside a transaction."""
     marker = f"[proforma:{proforma.id}]"
     qs = StageAttachment.objects.filter(
         order_id=proforma.order_id,
@@ -378,6 +379,13 @@ def _deletePreviousGenerated(proforma: ProformaInvoice):
         scheduleStorageDeletesAfterCommit(storage_names)
 
 
+def _setGenerationStatus(proforma: ProformaInvoice, status: str, error: str = "") -> None:
+    """Update by query so a document deleted meanwhile is ignored instead of raising."""
+    ProformaInvoice.objects.filter(pk=proforma.pk).update(
+        generation_status=status, generation_error=error, updated_at=timezone.now()
+    )
+
+
 def generateAndAttachProformaDocument(proforma_id: int, user_id: int | None) -> list[int]:
     from django.contrib.auth import get_user_model
 
@@ -392,9 +400,7 @@ def generateAndAttachProformaDocument(proforma_id: int, user_id: int | None) -> 
         logger.warning("generate pi skip: proforma %s missing", proforma_id)
         return []
 
-    proforma.generation_status = ProformaInvoice.GenerationStatus.PROCESSING
-    proforma.generation_error = ""
-    proforma.save(update_fields=["generation_status", "generation_error", "updated_at"])
+    _setGenerationStatus(proforma, ProformaInvoice.GenerationStatus.PROCESSING)
 
     user = None
     if user_id:
@@ -404,16 +410,18 @@ def generateAndAttachProformaDocument(proforma_id: int, user_id: int | None) -> 
     if user is None:
         user = User.objects.filter(role="admin").order_by("id").first()
     if user is None:
-        proforma.generation_status = ProformaInvoice.GenerationStatus.FAILED
-        proforma.generation_error = "无可用上传用户"
-        proforma.save(update_fields=["generation_status", "generation_error", "updated_at"])
+        _setGenerationStatus(proforma, ProformaInvoice.GenerationStatus.FAILED, "无可用上传用户")
         return []
 
     try:
         filename, content = renderProformaWorkbook(proforma)
         attachment_ids = []
         with transaction.atomic():
-            _deletePreviousGenerated(proforma)
+            # 与删除接口抢同一把行锁：渲染期间单据已被删除就不再留下文件
+            if not ProformaInvoice.objects.select_for_update().filter(pk=proforma.pk).first():
+                logger.warning("generate proforma skip: %s deleted while rendering", proforma_id)
+                return []
+            deleteGeneratedDocuments(proforma)
             marked = filename.replace(".xlsx", f" [proforma:{proforma.id}].xlsx")
             att = StageAttachment(
                 order=proforma.order,
@@ -435,13 +443,9 @@ def generateAndAttachProformaDocument(proforma_id: int, user_id: int | None) -> 
             except Exception:
                 logger.exception("enqueue pdf failed attachment=%s", att_id)
 
-        proforma.generation_status = ProformaInvoice.GenerationStatus.DONE
-        proforma.generation_error = ""
-        proforma.save(update_fields=["generation_status", "generation_error", "updated_at"])
+        _setGenerationStatus(proforma, ProformaInvoice.GenerationStatus.DONE)
         return attachment_ids
     except Exception as exc:
         logger.exception("generate proforma document failed proforma=%s", proforma_id)
-        proforma.generation_status = ProformaInvoice.GenerationStatus.FAILED
-        proforma.generation_error = str(exc)[:480]
-        proforma.save(update_fields=["generation_status", "generation_error", "updated_at"])
+        _setGenerationStatus(proforma, ProformaInvoice.GenerationStatus.FAILED, str(exc)[:480])
         return []

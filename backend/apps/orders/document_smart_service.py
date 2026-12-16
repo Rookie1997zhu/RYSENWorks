@@ -26,10 +26,8 @@ from apps.orders.document_smart_extract import (
 from apps.orders.models import DocumentSmartImport, Order
 from apps.ordersheets.models import Ordersheet, OrdersheetImage, OrdersheetItem, OrdersheetItemImage
 from apps.ordersheets.prefill import ordersheetItemsFromProforma, proformaItemsFromOrdersheet
-from apps.ordersheets.tasks import enqueue_ordersheet_document_generation
 from apps.proformas.models import ProformaImage, ProformaInvoice, ProformaInvoiceItem
 from apps.proformas.serializers import defaultPiNo
-from apps.proformas.tasks import enqueue_proforma_document_generation
 
 logger = logging.getLogger(__name__)
 
@@ -384,7 +382,7 @@ def _applyOrdersheetHeader(sheet: Ordersheet, order, preview: dict) -> None:
     sheet.note = str(header.get("note") or "")[:500]
     sheet.design_issue = str(header.get("design_issue") or "")
     sheet.status = Ordersheet.Status.DRAFT
-    sheet.generation_status = Ordersheet.GenerationStatus.PENDING
+    sheet.generation_status = Ordersheet.GenerationStatus.IDLE
 
 
 def _fillOrdersheetItems(sheet: Ordersheet, preview: dict) -> None:
@@ -429,7 +427,6 @@ def _createOrdersheet(order, actor, preview) -> Ordersheet:
         order=order,
         created_by=actor,
         status=Ordersheet.Status.DRAFT,
-        generation_status=Ordersheet.GenerationStatus.PENDING,
     )
     _applyOrdersheetHeader(sheet, order, preview)
     sheet.save()
@@ -463,7 +460,7 @@ def _applyProformaHeader(proforma: ProformaInvoice, order, preview: dict) -> Non
     proforma.freight_note = str(header.get("freight_note") or "")[:200]
     proforma.freight_amount = _decimal(header.get("freight_amount"))
     proforma.status = ProformaInvoice.Status.DRAFT
-    proforma.generation_status = ProformaInvoice.GenerationStatus.PENDING
+    proforma.generation_status = ProformaInvoice.GenerationStatus.IDLE
 
 
 def _fillProformaItems(proforma: ProformaInvoice, preview: dict) -> None:
@@ -494,7 +491,6 @@ def _createProforma(order, actor, preview) -> ProformaInvoice:
         created_by=actor,
         customer=order.customer,
         status=ProformaInvoice.Status.DRAFT,
-        generation_status=ProformaInvoice.GenerationStatus.PENDING,
     )
     _applyProformaHeader(proforma, order, preview)
     proforma.save()
@@ -513,7 +509,7 @@ def _overwriteProforma(proforma: ProformaInvoice, order, preview: dict) -> Profo
 def _overwriteProformaFromOrdersheet(proforma: ProformaInvoice, primary: Ordersheet) -> ProformaInvoice:
     _clearProformaContent(proforma)
     proforma.status = ProformaInvoice.Status.DRAFT
-    proforma.generation_status = ProformaInvoice.GenerationStatus.PENDING
+    proforma.generation_status = ProformaInvoice.GenerationStatus.IDLE
     proforma.save(update_fields=["status", "generation_status", "updated_at"])
     for payload in proformaItemsFromOrdersheet(primary, proforma):
         ProformaInvoiceItem.objects.create(proforma=proforma, **payload)
@@ -523,7 +519,7 @@ def _overwriteProformaFromOrdersheet(proforma: ProformaInvoice, primary: Ordersh
 def _overwriteOrdersheetFromProforma(sheet: Ordersheet, primary: ProformaInvoice) -> Ordersheet:
     _clearOrdersheetContent(sheet)
     sheet.status = Ordersheet.Status.DRAFT
-    sheet.generation_status = Ordersheet.GenerationStatus.PENDING
+    sheet.generation_status = Ordersheet.GenerationStatus.IDLE
     sheet.save(update_fields=["status", "generation_status", "updated_at"])
     for payload in ordersheetItemsFromProforma(primary, sheet):
         OrdersheetItem.objects.create(ordersheet=sheet, **payload)
@@ -608,7 +604,6 @@ def _pair(order, actor, primary, kind: str, *, overwrite: bool = False):
             pi_no=defaultPiNo(issue_date),
             issue_date=issue_date,
             status=ProformaInvoice.Status.DRAFT,
-            generation_status=ProformaInvoice.GenerationStatus.PENDING,
         )
         for payload in proformaItemsFromOrdersheet(primary, proforma):
             ProformaInvoiceItem.objects.create(proforma=proforma, **payload)
@@ -633,7 +628,6 @@ def _pair(order, actor, primary, kind: str, *, overwrite: bool = False):
         order_date=timezone.localdate(),
         export_date=order.delivery_date,
         status=Ordersheet.Status.DRAFT,
-        generation_status=Ordersheet.GenerationStatus.PENDING,
     )
     for payload in ordersheetItemsFromProforma(primary, sheet):
         OrdersheetItem.objects.create(ordersheet=sheet, **payload)
@@ -691,15 +685,6 @@ def confirmDocumentSmartImport(
     locked.status = DocumentSmartImport.Status.CONFIRMED
     locked.confirmed_at = timezone.now()
     locked.save()
-    actor_id = getattr(actor, "id", None)
-    if locked.result_ordersheet_id:
-        transaction.on_commit(lambda: enqueue_ordersheet_document_generation(locked.result_ordersheet_id, actor_id))
-    if locked.result_proforma_id:
-        transaction.on_commit(lambda: enqueue_proforma_document_generation(locked.result_proforma_id, actor_id))
-    if locked.pair_ordersheet_id:
-        transaction.on_commit(lambda: enqueue_ordersheet_document_generation(locked.pair_ordersheet_id, actor_id))
-    if locked.pair_proforma_id:
-        transaction.on_commit(lambda: enqueue_proforma_document_generation(locked.pair_proforma_id, actor_id))
     return locked
 
 

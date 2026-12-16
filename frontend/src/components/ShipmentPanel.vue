@@ -1,335 +1,269 @@
 <template>
-  <section class="shipment-panel panel-inner">
-    <div class="section-head">
-      <h3>{{ t('shipment.title') }}</h3>
-      <div class="head-actions">
-        <el-button v-if="canCreate && !shipment" size="small" type="primary" :loading="saving" @click="createBlank">
-          {{ t('shipment.create') }}
-        </el-button>
-        <el-button v-if="canCreate" size="small" @click="smartImportVisible = true">
-          {{ t('shipment.smartImport') }}
-        </el-button>
-        <el-select
-          v-if="shipments.length > 1"
-          v-model="activeId"
-          size="small"
-          style="width: 160px"
-          @change="onSelectShipment"
-        >
-          <el-option
-            v-for="s in shipments"
-            :key="s.id"
-            :label="`#${s.id} ${modeLabel(s.transport_mode)}`"
-            :value="s.id"
-          />
-        </el-select>
-      </div>
+  <DocumentEditorShell
+    v-if="shipment"
+    v-model="editorVisible"
+    kind="shipment"
+    :before-leave="guard.beforeLeave"
+    :title="t('shipment.title')"
+    :default-open="['basic']"
+  >
+    <template #status>
+      <el-tag>{{ modeLabel(form.transport_mode) }}</el-tag>
+    </template>
+    <template #actions>
+      <el-button v-if="canWrite" :loading="saving" @click="save">{{ t('common.save') }}</el-button>
+      <el-button v-if="canWrite && form.transport_mode === 'air'" :loading="calculating" @click="calculateFreight">
+        {{ t('shipment.calculateFreight') }}
+      </el-button>
+      <el-button type="primary" :loading="orderDocuments?.exportingKind === 'shipment'" @click="exportExcel">
+        {{ t('orderDocs.export') }}
+      </el-button>
+    </template>
+    <template #info>
+      <el-form label-position="top" class="shipment-form" @submit.prevent>
+        <el-collapse-item name="basic">
+          <template #title>
+            {{ t('common.basicInfo') }}
+            <span class="doc-editor-summary">{{ modeLabel(form.transport_mode) }} · {{ form.invoice_no || '—' }}</span>
+          </template>
+          <div class="form-row">
+      <el-form-item :label="t('shipment.transportMode')">
+        <el-radio-group v-model="form.transport_mode" :disabled="!canWrite" @change="onModeChange">
+          <el-radio-button value="air">{{ t('shipment.air') }}</el-radio-button>
+          <el-radio-button value="sea">{{ t('shipment.sea') }}</el-radio-button>
+        </el-radio-group>
+      </el-form-item>
+      <el-form-item v-if="form.transport_mode === 'air'" :label="t('shipment.paymentType')">
+        <el-radio-group v-model="form.payment_type" :disabled="!canWrite">
+          <el-radio value="collect">{{ t('shipment.collect') }}</el-radio>
+          <el-radio value="prepaid">{{ t('shipment.prepaid') }}</el-radio>
+        </el-radio-group>
+      </el-form-item>
     </div>
 
-    <div v-if="loading" class="muted">{{ t('common.loading') }}</div>
-    <EmptyState v-else-if="!shipment" :text="t('shipment.empty')" />
-    <template v-else>
-      <div class="shipment-summary">
-        <div class="summary-facts">
-          <el-tag>{{ modeLabel(form.transport_mode) }}</el-tag>
-          <span>{{ t('shipment.invoiceNo') }}: {{ form.invoice_no || '—' }}</span>
-          <span>{{ t('shipment.invoiceDate') }}: {{ form.invoice_date || '—' }}</span>
-          <span>{{ t('shipment.itemCount', { count: form.items.length }) }}</span>
-          <span v-if="form.transport_mode === 'air'">{{ t('shipment.photoCount', { count: airPhotoCount }) }}</span>
-        </div>
-        <div v-if="shipment.generation_status && shipment.generation_status !== 'idle'" class="gen-status">
-          <span>{{ t('shipment.generationStatus') }}: {{ t(`shipment.gen.${shipment.generation_status}`) }}</span>
-          <span v-if="shipment.generation_error" class="err">{{ shipment.generation_error }}</span>
-        </div>
-        <div class="summary-actions">
-          <el-button size="small" type="primary" @click="editorVisible = true">
-            {{ canWrite ? t('shipment.editShipment') : t('shipment.viewShipment') }}
-          </el-button>
-          <el-button size="small" type="success" :loading="generating" @click="generateDocs">
-            {{ t('shipment.generateDocuments') }}
-          </el-button>
-          <el-button
-            v-if="canDelete"
-            size="small"
-            type="danger"
-            plain
-            :loading="deleting"
-            :disabled="['pending', 'processing'].includes(shipment.generation_status)"
-            @click="removeShipment"
-          >
-            {{ t('shipment.deleteShipment') }}
-          </el-button>
+          <div class="doc-editor-fields">
+      <el-form-item :label="t('shipment.invoiceNo')">
+        <el-input
+          v-model="form.invoice_no"
+          :placeholder="t('shipment.emptyDefaultHint')"
+          :disabled="!canWrite"
+        />
+      </el-form-item>
+      <el-form-item :label="t('shipment.invoiceDate')">
+        <el-date-picker
+          v-model="form.invoice_date"
+          type="date"
+          value-format="YYYY-MM-DD"
+          :disabled="!canWrite"
+          style="width: 100%"
+        />
+      </el-form-item>
+      <el-form-item :label="t('shipment.paymentTerms')">
+        <el-input v-model="form.payment_terms" :disabled="!canWrite" />
+      </el-form-item>
+      <el-form-item :label="t('shipment.deliveryTerms')">
+        <el-input v-model="form.delivery_terms" :disabled="!canWrite" />
+      </el-form-item>
+      <el-form-item :label="t('shipment.portOfLoading')">
+        <el-input v-model="form.port_of_loading" :disabled="!canWrite" />
+      </el-form-item>
+      <el-form-item :label="t('shipment.finalDestination')">
+        <el-input v-model="form.final_destination" :disabled="!canWrite" />
+      </el-form-item>
+      <el-form-item :label="t('shipment.carrier')">
+        <el-input
+          v-model="form.carrier"
+          :placeholder="t('shipment.emptyDefaultHint')"
+          :disabled="!canWrite"
+        />
+      </el-form-item>
+      <el-form-item :label="t('shipment.vessel')">
+        <el-input
+          v-model="form.vessel"
+          :placeholder="t('shipment.emptyDefaultHint')"
+          :disabled="!canWrite"
+        />
+      </el-form-item>
+      <el-form-item :label="t('shipment.onBoardDate')">
+        <el-date-picker
+          v-model="form.on_board_date"
+          type="date"
+          value-format="YYYY-MM-DD"
+          :disabled="!canWrite"
+          style="width: 100%"
+        />
+      </el-form-item>
+      <el-form-item :label="t('shipment.blNo')">
+        <el-input
+          v-model="form.bl_no"
+          :placeholder="t('shipment.emptyDefaultHint')"
+          :disabled="!canWrite"
+        />
+      </el-form-item>
+      <el-form-item :label="t('shipment.otherReferences')">
+        <el-input v-model="form.other_references" :disabled="!canWrite" />
+      </el-form-item>
+      <el-form-item :label="t('shipment.remarks')">
+        <el-input
+          v-model="form.remarks"
+          :placeholder="t('shipment.emptyDefaultHint')"
+          :disabled="!canWrite"
+        />
+      </el-form-item>
+    </div>
+        </el-collapse-item>
+
+        <el-collapse-item name="consignee" :title="t('shipment.consignee')">
+    <div class="doc-editor-fields">
+      <el-form-item :label="t('shipment.consigneeSourceType')">
+        <el-radio-group
+          v-model="consigneeSourceType"
+          :disabled="!canWrite"
+          @change="onConsigneeSourceTypeChange"
+        >
+          <el-radio-button value="customer">{{ t('shipment.consigneeFromCustomer') }}</el-radio-button>
+          <el-radio-button value="end_customer">{{ t('shipment.consigneeFromEndCustomer') }}</el-radio-button>
+        </el-radio-group>
+      </el-form-item>
+      <el-form-item :label="t('shipment.consigneeSourceSelect')">
+        <el-select
+          v-if="consigneeSourceType === 'customer'"
+          v-model="selectedCustomerId"
+          filterable
+          remote
+          clearable
+          :remote-method="searchCustomers"
+          :loading="customerSearchLoading"
+          :disabled="!canWrite"
+          :placeholder="t('shipment.consigneeCustomerPlaceholder')"
+          style="width: 100%"
+          @change="onPickCustomer"
+        >
+          <el-option
+            v-for="c in customerOptions"
+            :key="c.id"
+            :label="customerOptionLabel(c)"
+            :value="c.id"
+          />
+        </el-select>
+        <el-select
+          v-else
+          v-model="selectedEndCustomerId"
+          filterable
+          clearable
+          :disabled="!canWrite"
+          :placeholder="t('shipment.consigneeEndCustomerPlaceholder')"
+          style="width: 100%"
+          @change="onPickEndCustomer"
+        >
+          <el-option
+            v-for="ec in endCustomerOptions"
+            :key="ec.id"
+            :label="endCustomerOptionLabel(ec)"
+            :value="ec.id"
+          />
+        </el-select>
+      </el-form-item>
+      <el-form-item :label="t('shipment.consigneeName')">
+        <el-input v-model="form.consignee_name" :disabled="!canWrite" />
+      </el-form-item>
+      <el-form-item :label="t('shipment.consigneeContact')">
+        <el-input v-model="form.consignee_contact" :disabled="!canWrite" />
+      </el-form-item>
+      <el-form-item :label="t('shipment.consigneePhone')">
+        <el-input v-model="form.consignee_phone" :disabled="!canWrite" />
+      </el-form-item>
+      <el-form-item :label="t('shipment.consigneeFax')">
+        <el-input v-model="form.consignee_fax" :disabled="!canWrite" />
+      </el-form-item>
+      <el-form-item class="span-2" :label="t('shipment.consigneeAddress')">
+        <el-input v-model="form.consignee_address" :disabled="!canWrite" />
+      </el-form-item>
+      <el-form-item class="span-2" :label="t('shipment.consigneeAddressKo')">
+        <el-input v-model="form.consignee_address_ko" :disabled="!canWrite" />
+      </el-form-item>
+    </div>
+        </el-collapse-item>
+
+        <el-collapse-item v-if="form.transport_mode === 'air'" name="photos" :title="t('shipment.packPhotos')">
+      <div class="pack-photo-grid">
+        <div v-for="slot in airPhotoSlots" :key="slot.key" class="pack-photo-slot">
+          <span class="pack-photo-label">{{ t(slot.label) }}</span>
+          <el-image
+            v-if="form[slot.urlKey]"
+            :src="form[slot.urlKey]"
+            fit="cover"
+            class="pack-photo-thumb"
+            :preview-src-list="[form[slot.urlKey]]"
+            preview-teleported
+          />
+          <div v-if="canWrite" class="pack-photo-actions">
+            <el-upload
+              :show-file-list="false"
+              accept="image/*"
+              :http-request="(option) => uploadAirPhoto(slot, option.file)"
+            >
+              <el-button size="small" link type="primary">{{ t('shipment.uploadPhoto') }}</el-button>
+            </el-upload>
+            <el-button
+              v-if="form[slot.key]"
+              size="small"
+              link
+              type="danger"
+              @click="clearAirPhoto(slot)"
+            >
+              {{ t('common.delete') }}
+            </el-button>
+          </div>
+          <span v-else-if="!form[slot.urlKey]" class="muted">—</span>
         </div>
       </div>
+        </el-collapse-item>
 
-      <DocumentEditorShell
-        v-model="editorVisible"
-        :title="t('shipment.title')"
-        :default-open="['basic']"
-        @resized="repositionHandle"
-      >
-        <template #status>
-          <el-tag>{{ modeLabel(form.transport_mode) }}</el-tag>
-          <span v-if="shipment.generation_status && shipment.generation_status !== 'idle'" class="muted">
-            {{ t('shipment.generationStatus') }}: {{ t(`shipment.gen.${shipment.generation_status}`) }}
-          </span>
-        </template>
-        <template v-if="canWrite" #actions>
-          <el-button type="primary" :loading="saving" @click="save">{{ t('common.save') }}</el-button>
-          <el-button v-if="form.transport_mode === 'air'" :loading="calculating" @click="calculateFreight">
-            {{ t('shipment.calculateFreight') }}
-          </el-button>
-          <el-button type="success" :loading="generating" @click="generateDocs">
-            {{ t('shipment.generateDocuments') }}
-          </el-button>
-        </template>
-        <template #info>
-          <el-form label-position="top" class="shipment-form" @submit.prevent>
-            <el-collapse-item name="basic">
-              <template #title>
-                {{ t('common.basicInfo') }}
-                <span class="doc-editor-summary">{{ modeLabel(form.transport_mode) }} · {{ form.invoice_no || '—' }}</span>
-              </template>
-              <div class="form-row">
-          <el-form-item :label="t('shipment.transportMode')">
-            <el-radio-group v-model="form.transport_mode" :disabled="!canWrite" @change="onModeChange">
-              <el-radio-button value="air">{{ t('shipment.air') }}</el-radio-button>
-              <el-radio-button value="sea">{{ t('shipment.sea') }}</el-radio-button>
-            </el-radio-group>
-          </el-form-item>
-          <el-form-item v-if="form.transport_mode === 'air'" :label="t('shipment.paymentType')">
-            <el-radio-group v-model="form.payment_type" :disabled="!canWrite">
-              <el-radio value="collect">{{ t('shipment.collect') }}</el-radio>
-              <el-radio value="prepaid">{{ t('shipment.prepaid') }}</el-radio>
-            </el-radio-group>
-          </el-form-item>
-        </div>
-
-              <div class="doc-editor-fields">
-          <el-form-item :label="t('shipment.invoiceNo')">
-            <el-input
-              v-model="form.invoice_no"
-              :placeholder="t('shipment.emptyDefaultHint')"
-              :disabled="!canWrite"
-            />
-          </el-form-item>
-          <el-form-item :label="t('shipment.invoiceDate')">
-            <el-date-picker
-              v-model="form.invoice_date"
-              type="date"
-              value-format="YYYY-MM-DD"
-              :disabled="!canWrite"
-              style="width: 100%"
-            />
-          </el-form-item>
-          <el-form-item :label="t('shipment.paymentTerms')">
-            <el-input v-model="form.payment_terms" :disabled="!canWrite" />
-          </el-form-item>
-          <el-form-item :label="t('shipment.deliveryTerms')">
-            <el-input v-model="form.delivery_terms" :disabled="!canWrite" />
-          </el-form-item>
-          <el-form-item :label="t('shipment.portOfLoading')">
-            <el-input v-model="form.port_of_loading" :disabled="!canWrite" />
-          </el-form-item>
-          <el-form-item :label="t('shipment.finalDestination')">
-            <el-input v-model="form.final_destination" :disabled="!canWrite" />
-          </el-form-item>
-          <el-form-item :label="t('shipment.carrier')">
-            <el-input
-              v-model="form.carrier"
-              :placeholder="t('shipment.emptyDefaultHint')"
-              :disabled="!canWrite"
-            />
-          </el-form-item>
-          <el-form-item :label="t('shipment.vessel')">
-            <el-input
-              v-model="form.vessel"
-              :placeholder="t('shipment.emptyDefaultHint')"
-              :disabled="!canWrite"
-            />
-          </el-form-item>
-          <el-form-item :label="t('shipment.onBoardDate')">
-            <el-date-picker
-              v-model="form.on_board_date"
-              type="date"
-              value-format="YYYY-MM-DD"
-              :disabled="!canWrite"
-              style="width: 100%"
-            />
-          </el-form-item>
-          <el-form-item :label="t('shipment.blNo')">
-            <el-input
-              v-model="form.bl_no"
-              :placeholder="t('shipment.emptyDefaultHint')"
-              :disabled="!canWrite"
-            />
-          </el-form-item>
-          <el-form-item :label="t('shipment.otherReferences')">
-            <el-input v-model="form.other_references" :disabled="!canWrite" />
-          </el-form-item>
-          <el-form-item :label="t('shipment.remarks')">
-            <el-input
-              v-model="form.remarks"
-              :placeholder="t('shipment.emptyDefaultHint')"
-              :disabled="!canWrite"
-            />
-          </el-form-item>
-        </div>
-            </el-collapse-item>
-
-            <el-collapse-item name="consignee" :title="t('shipment.consignee')">
-        <div class="doc-editor-fields">
-          <el-form-item :label="t('shipment.consigneeSourceType')">
-            <el-radio-group
-              v-model="consigneeSourceType"
-              :disabled="!canWrite"
-              @change="onConsigneeSourceTypeChange"
-            >
-              <el-radio-button value="customer">{{ t('shipment.consigneeFromCustomer') }}</el-radio-button>
-              <el-radio-button value="end_customer">{{ t('shipment.consigneeFromEndCustomer') }}</el-radio-button>
-            </el-radio-group>
-          </el-form-item>
-          <el-form-item :label="t('shipment.consigneeSourceSelect')">
-            <el-select
-              v-if="consigneeSourceType === 'customer'"
-              v-model="selectedCustomerId"
-              filterable
-              remote
-              clearable
-              :remote-method="searchCustomers"
-              :loading="customerSearchLoading"
-              :disabled="!canWrite"
-              :placeholder="t('shipment.consigneeCustomerPlaceholder')"
-              style="width: 100%"
-              @change="onPickCustomer"
-            >
-              <el-option
-                v-for="c in customerOptions"
-                :key="c.id"
-                :label="customerOptionLabel(c)"
-                :value="c.id"
-              />
-            </el-select>
-            <el-select
-              v-else
-              v-model="selectedEndCustomerId"
-              filterable
-              clearable
-              :disabled="!canWrite"
-              :placeholder="t('shipment.consigneeEndCustomerPlaceholder')"
-              style="width: 100%"
-              @change="onPickEndCustomer"
-            >
-              <el-option
-                v-for="ec in endCustomerOptions"
-                :key="ec.id"
-                :label="endCustomerOptionLabel(ec)"
-                :value="ec.id"
-              />
-            </el-select>
-          </el-form-item>
-          <el-form-item :label="t('shipment.consigneeName')">
-            <el-input v-model="form.consignee_name" :disabled="!canWrite" />
-          </el-form-item>
-          <el-form-item :label="t('shipment.consigneeContact')">
-            <el-input v-model="form.consignee_contact" :disabled="!canWrite" />
-          </el-form-item>
-          <el-form-item :label="t('shipment.consigneePhone')">
-            <el-input v-model="form.consignee_phone" :disabled="!canWrite" />
-          </el-form-item>
-          <el-form-item :label="t('shipment.consigneeFax')">
-            <el-input v-model="form.consignee_fax" :disabled="!canWrite" />
-          </el-form-item>
-          <el-form-item class="span-2" :label="t('shipment.consigneeAddress')">
-            <el-input v-model="form.consignee_address" :disabled="!canWrite" />
-          </el-form-item>
-          <el-form-item class="span-2" :label="t('shipment.consigneeAddressKo')">
-            <el-input v-model="form.consignee_address_ko" :disabled="!canWrite" />
-          </el-form-item>
-        </div>
-            </el-collapse-item>
-
-            <el-collapse-item v-if="form.transport_mode === 'air'" name="photos" :title="t('shipment.packPhotos')">
-          <div class="pack-photo-grid">
-            <div v-for="slot in airPhotoSlots" :key="slot.key" class="pack-photo-slot">
-              <span class="pack-photo-label">{{ t(slot.label) }}</span>
-              <el-image
-                v-if="form[slot.urlKey]"
-                :src="form[slot.urlKey]"
-                fit="cover"
-                class="pack-photo-thumb"
-                :preview-src-list="[form[slot.urlKey]]"
-                preview-teleported
-              />
-              <div v-if="canWrite" class="pack-photo-actions">
-                <el-upload
-                  :show-file-list="false"
-                  accept="image/*"
-                  :http-request="(option) => uploadAirPhoto(slot, option.file)"
-                >
-                  <el-button size="small" link type="primary">{{ t('shipment.uploadPhoto') }}</el-button>
-                </el-upload>
-                <el-button
-                  v-if="form[slot.key]"
-                  size="small"
-                  link
-                  type="danger"
-                  @click="clearAirPhoto(slot)"
-                >
-                  {{ t('common.delete') }}
-                </el-button>
-              </div>
-              <span v-else-if="!form[slot.urlKey]" class="muted">—</span>
-            </div>
-          </div>
-            </el-collapse-item>
-
-            <el-collapse-item v-if="form.transport_mode === 'air'" name="freight" :title="t('shipment.freight')">
-          <div v-if="freightResult" class="freight-grid">
-            <div>{{ t('shipment.actualWeight') }}: {{ freightResult.selected?.actual_weight }}</div>
-            <div>{{ t('shipment.volumeWeight') }}: {{ freightResult.selected?.volume_weight }}</div>
-            <div>{{ t('shipment.chargeableWeight') }}: {{ freightResult.selected?.chargeable_weight }}</div>
-            <div>{{ t('shipment.freightBasis') }}: {{ basisLabel(freightResult.selected?.freight_basis) }}</div>
-            <div>{{ t('shipment.collectAmount') }}: {{ freightResult.collect?.freight_amount }} {{ freightResult.collect?.freight_currency }}</div>
-            <div>{{ t('shipment.prepaidAmount') }}: {{ freightResult.prepaid?.freight_amount }} {{ freightResult.prepaid?.freight_currency }}</div>
-          </div>
-          <p v-else class="muted">{{ t('shipment.freightHint') }}</p>
-            </el-collapse-item>
-          </el-form>
-        </template>
-        <template #toolbar>
-          <h4 class="sub-title">{{ t('shipment.items') }}</h4>
-          <el-button v-if="canWrite" size="small" @click="addItem">{{ t('shipment.addItem') }}</el-button>
-          <p v-if="canWrite" class="sheet-hint sheet-hint-full">{{ t('sheet.hint') }}</p>
-        </template>
-        <template #table="{ tableHeight }">
-          <DocumentItemsTable
-            v-if="editorVisible"
-            ref="sheetRef"
-            :height="tableHeight"
-            :columns="sheetColumns"
-            :items="form.items"
-            :can-write="canWrite"
-            :blank-item="blankItem"
-            :recalc-row="recalcRow"
-            :upload-image="uploadItemPhoto"
-            :clear-image="clearItemPhoto"
-            @items-change="onSheetItems"
-          />
-        </template>
-      </DocumentEditorShell>
+        <el-collapse-item v-if="form.transport_mode === 'air'" name="freight" :title="t('shipment.freight')">
+      <div v-if="freightResult" class="freight-grid">
+        <div>{{ t('shipment.actualWeight') }}: {{ freightResult.selected?.actual_weight }}</div>
+        <div>{{ t('shipment.volumeWeight') }}: {{ freightResult.selected?.volume_weight }}</div>
+        <div>{{ t('shipment.chargeableWeight') }}: {{ freightResult.selected?.chargeable_weight }}</div>
+        <div>{{ t('shipment.freightBasis') }}: {{ basisLabel(freightResult.selected?.freight_basis) }}</div>
+        <div>{{ t('shipment.collectAmount') }}: {{ freightResult.collect?.freight_amount }} {{ freightResult.collect?.freight_currency }}</div>
+        <div>{{ t('shipment.prepaidAmount') }}: {{ freightResult.prepaid?.freight_amount }} {{ freightResult.prepaid?.freight_currency }}</div>
+      </div>
+      <p v-else class="muted">{{ t('shipment.freightHint') }}</p>
+        </el-collapse-item>
+      </el-form>
     </template>
-    <DocumentSmartImportDialog
-      v-model="smartImportVisible"
-      :order-id="orderId"
-      target-kind="shipment"
-      @confirmed="onSmartConfirmed"
-    />
-  </section>
+    <template #toolbar>
+      <h4 class="sub-title">{{ t('shipment.items') }}</h4>
+      <el-button v-if="canWrite" size="small" @click="addItem">{{ t('shipment.addItem') }}</el-button>
+      <p v-if="canWrite" class="sheet-hint sheet-hint-full">{{ t('sheet.hint') }}</p>
+    </template>
+    <template #table="{ tableHeight }">
+      <DocumentItemsTable
+        v-if="editorVisible"
+        ref="sheetRef"
+        :height="tableHeight"
+        :columns="sheetColumns"
+        :items="form.items"
+        :can-write="canWrite"
+        :blank-item="blankItem"
+        :recalc-row="recalcRow"
+        :upload-image="uploadItemPhoto"
+        :clear-image="clearItemPhoto"
+        @items-change="onSheetItems"
+      />
+    </template>
+  </DocumentEditorShell>
+  <DocumentSmartImportDialog
+    v-model="smartImportVisible"
+    :order-id="orderId"
+    target-kind="shipment"
+    @confirmed="onSmartConfirmed"
+  />
 </template>
 
 <script setup>
-import { computed, defineAsyncComponent, inject, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, inject, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
@@ -338,18 +272,16 @@ import {
   shipmentCalculateFreightApi,
   shipmentCreateApi,
   shipmentDeleteApi,
-  shipmentGenerateDocumentsApi,
   shipmentListApi,
   shipmentPhotoUploadApi,
   shipmentUpdateApi,
 } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 import DocumentEditorShell from '@/components/DocumentEditorShell.vue'
-import EmptyState from '@/components/EmptyState.vue'
 
 import DocumentItemsTable from '@/components/DocumentItemsTable.vue'
 const DocumentSmartImportDialog = defineAsyncComponent(() => import('@/components/DocumentSmartImportDialog.vue'))
-import { registerPoll, unregisterPoll } from '@/utils/pollScheduler'
+import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 
 const props = defineProps({
   orderId: { type: [Number, String], required: true },
@@ -361,15 +293,11 @@ const { t } = useI18n()
 const auth = useAuthStore()
 const canCreate = computed(() => auth.can('shipment.create'))
 const canEdit = computed(() => auth.can('shipment.edit'))
-const canDelete = computed(() => auth.can('shipment.delete'))
 const canWrite = computed(() => canEdit.value || canCreate.value)
 
-const loading = ref(false)
 const saving = ref(false)
 const smartImportVisible = ref(false)
 const calculating = ref(false)
-const generating = ref(false)
-const deleting = ref(false)
 const shipments = ref([])
 const activeId = ref(null)
 const shipment = ref(null)
@@ -387,8 +315,16 @@ const selectedEndCustomerId = ref(null)
 const customerOptions = ref([])
 const customerSearchLoading = ref(false)
 const sharedOrderDetail = inject('orderDetail', null)
+const orderDocuments = inject('orderDocuments', null)
 
 const form = reactive(blankForm())
+const guard = useUnsavedGuard({
+  t,
+  canWrite,
+  payload: () => buildPayload(),
+  save: () => save(),
+  discard: () => applyShipment(shipment.value),
+})
 
 const endCustomerOptions = computed(() => {
   const fromOrder = orderMeta.value?.customer_detail?.end_customers || []
@@ -438,7 +374,6 @@ const airPhotoSlots = [
   { key: 'small_pack_photo', urlKey: 'small_pack_photo_url', label: 'shipment.smallPackPhoto' },
   { key: 'large_pack_photo', urlKey: 'large_pack_photo_url', label: 'shipment.largePackPhoto' },
 ]
-const airPhotoCount = computed(() => airPhotoSlots.filter((slot) => form[slot.key]).length)
 
 function formatBilingualLabel(nameEn, nameKo, fallback = '') {
   const en = (nameEn || '').trim()
@@ -587,6 +522,7 @@ function applyShipment(s) {
     selectedCustomerId.value = null
     selectedEndCustomerId.value = null
     consigneeSourceType.value = 'end_customer'
+    guard.mark()
     sheetRef.value?.reload(form.items)
     return
   }
@@ -600,6 +536,7 @@ function applyShipment(s) {
     product_photo_id: it.product_photo || null,
     inbox_photo_id: it.inbox_photo || null,
   }))
+  guard.mark()
   sheetRef.value?.reload(form.items)
   selectedCustomerId.value = s.customer || null
   selectedEndCustomerId.value = s.end_customer || null
@@ -708,7 +645,6 @@ async function loadOrderMeta() {
 }
 
 async function loadList() {
-  loading.value = true
   try {
     const res = await shipmentListApi(props.orderId)
     shipments.value = res.data || []
@@ -720,20 +656,16 @@ async function loadList() {
     }
   } catch (e) {
     ElMessage.error(e?.message || t('shipment.loadFailed'))
-  } finally {
-    loading.value = false
   }
-}
-
-function onSelectShipment(id) {
-  const s = shipments.value.find((x) => x.id === id)
-  if (s) applyShipment(s)
 }
 
 async function onSmartConfirmed(result) {
   await loadList()
   const created = shipments.value.find((item) => item.id === result.result_shipment)
-  if (created) applyShipment(created)
+  if (created) {
+    applyShipment(created)
+    editorVisible.value = true
+  }
   emit('changed')
 }
 
@@ -903,7 +835,7 @@ function clearAirPhoto(slot) {
   form[slot.urlKey] = ''
 }
 
-async function createBlank() {
+async function createFrom(source = 'none') {
   await loadOrderMeta()
   if (orderMeta.value?.customer_detail) {
     ensureCustomerOption(orderMeta.value.customer_detail)
@@ -911,34 +843,56 @@ async function createBlank() {
     await searchCustomers('')
   }
   applyDefaultConsigneeFromOrder()
-  const payload = buildPayload()
-  if (!payload.items.length) {
-    const row = {
-      ...blankItem(),
-      description: orderMeta.value?.name || '',
-      quantity: orderMeta.value?.quantity || 0,
-    }
-    recalcRow(row)
-    payload.items = [row]
-  }
-  payload.prefill_from_ordersheet = true
+  const payload = { ...buildPayload(), prefill_source: source }
   saving.value = true
   try {
     const res = await shipmentCreateApi(props.orderId, payload)
     ElMessage.success(t('shipment.created'))
-    if ((res.data?.items || []).length) {
-      ElMessage.info(t('shipment.prefilledFromOrdersheet'))
-    }
     applyShipment(res.data)
     await loadList()
     applyShipment(shipments.value.find((s) => s.id === res.data.id) || res.data)
     editorVisible.value = true
+    emit('changed')
+    return true
   } catch (e) {
     ElMessage.error(e?.message || t('shipment.saveFailed'))
+    return false
   } finally {
     saving.value = false
   }
 }
+
+// 先保存再导出，避免 Excel 里是旧内容
+async function exportExcel() {
+  if (!form.items.length) {
+    ElMessage.warning(t('shipment.needItems'))
+    return
+  }
+  if (!(await guard.saveChanges())) return
+  await orderDocuments?.exportFile('shipment', shipment.value.id)
+}
+
+async function openEditById(id) {
+  await loadList()
+  const target = shipments.value.find((item) => item.id === id) || shipments.value[0] || null
+  if (!target) return
+  applyShipment(target)
+  editorVisible.value = true
+}
+
+function openImport() {
+  smartImportVisible.value = true
+}
+
+async function removeById(id) {
+  await loadList()
+  const target = shipments.value.find((item) => item.id === id)
+  if (!target) return
+  applyShipment(target)
+  await removeShipment()
+}
+
+defineExpose({ openEditById, createFrom, openImport, removeById })
 
 async function removeShipment() {
   const target = shipment.value
@@ -949,23 +903,20 @@ async function removeShipment() {
   } catch {
     return
   }
-  deleting.value = true
   try {
     await shipmentDeleteApi(target.id)
     ElMessage.success(t('shipment.deleted'))
     editorVisible.value = false
     await loadList()
+    emit('changed')
   } catch (e) {
     ElMessage.error(e?.message || t('common.error'))
-  } finally {
-    deleting.value = false
   }
 }
 
 async function save() {
   if (!shipment.value?.id) {
-    await createBlank()
-    return
+    return createFrom()
   }
   saving.value = true
   try {
@@ -973,8 +924,10 @@ async function save() {
     ElMessage.success(t('shipment.saved'))
     applyShipment(res.data)
     await loadList()
+    return true
   } catch (e) {
     ElMessage.error(e?.message || t('shipment.saveFailed'))
+    return false
   } finally {
     saving.value = false
   }
@@ -1017,96 +970,10 @@ async function calculateFreight() {
   }
 }
 
-function shipGenPollKey() {
-  return `ship-gen:${props.orderId}`
-}
-
-function stopPoll() {
-  unregisterPoll(shipGenPollKey())
-}
-
-function startPoll() {
-  stopPoll()
-  let ticks = 0
-  registerPoll(
-    shipGenPollKey(),
-    async () => {
-      ticks += 1
-      await loadList()
-      const status = shipment.value?.generation_status
-      if (status === 'done') {
-        stopPoll()
-        ElMessage.success(t('shipment.generateDone'))
-        emit('changed')
-      } else if (status === 'failed') {
-        stopPoll()
-        ElMessage.error(shipment.value?.generation_error || t('shipment.generateFailed'))
-      } else if (ticks > 40) {
-        stopPoll()
-      }
-    },
-    { maxTicks: 40 },
-  )
-}
-
-async function generateDocs() {
-  if (!shipment.value?.id) {
-    ElMessage.warning(t('shipment.saveFirst'))
-    return
-  }
-  if (!form.items.length) {
-    ElMessage.warning(t('shipment.needItems'))
-    return
-  }
-  generating.value = true
-  try {
-    await shipmentUpdateApi(shipment.value.id, buildPayload())
-    await shipmentGenerateDocumentsApi(shipment.value.id)
-    ElMessage.success(t('shipment.generateQueued'))
-    await loadList()
-    startPoll()
-    emit('changed')
-  } catch (e) {
-    ElMessage.error(e?.message || t('shipment.generateFailed'))
-  } finally {
-    generating.value = false
-  }
-}
-
-watch(
-  () => props.orderId,
-  async () => {
-    stopPoll()
-    activeId.value = null
-    await loadOrderMeta()
-    await loadList()
-  },
-  { immediate: true },
-)
-
-onBeforeUnmount(stopPoll)
+loadOrderMeta()
 </script>
 
 <style scoped>
-.shipment-panel {
-  margin-bottom: 16px;
-}
-.section-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 12px;
-}
-.section-head h3 {
-  margin: 0;
-  font-size: 16px;
-}
-.head-actions {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
 .sub-title {
   margin: 12px 0 8px;
   font-size: 14px;
@@ -1130,23 +997,6 @@ onBeforeUnmount(stopPoll)
 .items-table-wrap {
   height: 100%;
   overflow: hidden;
-}
-.shipment-summary {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.summary-facts {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 14px;
-  font-size: 13px;
-}
-.summary-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
 }
 .sheet-hint-full {
   flex: 1 0 100%;
@@ -1194,14 +1044,6 @@ onBeforeUnmount(stopPoll)
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 16px;
-}
-.gen-status {
-  margin-top: 8px;
-  font-size: 13px;
-}
-.gen-status .err {
-  color: var(--el-color-danger);
-  margin-left: 8px;
 }
 .muted {
   color: var(--el-text-color-secondary);

@@ -16,7 +16,6 @@ from apps.ordersheets.models import (
     OrdersheetItem,
     OrdersheetItemImage,
 )
-from apps.ordersheets.tasks import enqueue_ordersheet_document_generation
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +79,7 @@ def applyOrdersheetImport(*, ordersheet: Ordersheet, file_bytes: bytes, actor) -
     ordersheet.export_method = header.get("export_method") or ""
     ordersheet.note = header.get("note") or ""
     ordersheet.design_issue = header.get("design_issue") or ""
-    ordersheet.generation_status = Ordersheet.GenerationStatus.PENDING
+    ordersheet.generation_status = Ordersheet.GenerationStatus.IDLE
     ordersheet.generation_error = ""
     ordersheet.save(
         update_fields=[
@@ -132,11 +131,6 @@ def applyOrdersheetImport(*, ordersheet: Ordersheet, file_bytes: bytes, actor) -
                 image=extra,
                 sort_order=item.extra_images.count() + 1,
             )
-
-    actor_id = getattr(actor, "id", None)
-    transaction.on_commit(
-        lambda: enqueue_ordersheet_document_generation(ordersheet.id, actor_id)
-    )
 
     refreshed = (
         Ordersheet.objects.filter(pk=ordersheet.pk)

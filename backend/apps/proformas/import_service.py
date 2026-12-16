@@ -18,7 +18,6 @@ from apps.proformas.models import (
     ProformaItemImage,
 )
 from apps.proformas.serializers import defaultPiNo
-from apps.proformas.tasks import enqueue_proforma_document_generation
 
 logger = logging.getLogger(__name__)
 
@@ -86,7 +85,6 @@ def applyProformaImport(*, order, file_bytes: bytes, actor) -> dict:
         side_payment_note=header.get("side_payment_note") or "",
         side_shipping_note=header.get("side_shipping_note") or "",
         status=ProformaInvoice.Status.DRAFT,
-        generation_status=ProformaInvoice.GenerationStatus.PENDING,
     )
 
     image_index = 0
@@ -122,10 +120,6 @@ def applyProformaImport(*, order, file_bytes: bytes, actor) -> dict:
                 sort_order=item.extra_images.count() + 1,
             )
 
-    actor_id = getattr(actor, "id", None)
-    transaction.on_commit(
-        lambda: enqueue_proforma_document_generation(proforma.id, actor_id)
-    )
     refreshed = (
         ProformaInvoice.objects.filter(pk=proforma.pk)
         .prefetch_related("items", "items__image", "items__extra_images")

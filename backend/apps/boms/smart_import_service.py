@@ -15,7 +15,6 @@ from apps.boms.import_service import _saveImage
 from apps.boms.models import Bom, BomItem, BomSmartImport
 from apps.boms.serializers import deriveAmount
 from apps.boms.smart_extract import BomSmartExtractError, extractBomSmartPreview
-from apps.boms.tasks import enqueue_bom_document_generation
 
 logger = logging.getLogger(__name__)
 
@@ -318,7 +317,6 @@ def confirmBomSmartImport(*, job: BomSmartImport, actor) -> Bom:
         doc_date=doc_date,
         author=header.get("author") or "",
         status=Bom.Status.DRAFT,
-        generation_status=Bom.GenerationStatus.PENDING,
     )
 
     images = dict(preview.get("_images") or {})
@@ -383,8 +381,6 @@ def confirmBomSmartImport(*, job: BomSmartImport, actor) -> Bom:
         update_fields=["status", "result_bom", "confirmed_at", "updated_at"]
     )
 
-    actor_id = getattr(actor, "id", None)
-    transaction.on_commit(lambda: enqueue_bom_document_generation(bom.id, actor_id))
     return (
         Bom.objects.filter(pk=bom.pk)
         .prefetch_related("items", "items__image")
