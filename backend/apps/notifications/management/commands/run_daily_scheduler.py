@@ -16,6 +16,7 @@ from apps.common.scheduler_state import (
     recordSchedulerJob,
 )
 from apps.notifications.reminder_service import secondsUntilNextRun, sendDateReminders
+from apps.workspace.weather_history import collectWeatherHistory
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +41,8 @@ def _dailyJobs():
         # after rollup so last week's stats are complete
         ("weekly_ai_report", runScheduledWeeklyReport),
         ("storage_scan", runScheduledStorageScan),
+        # 每天收集前一天的天气（也会补齐停机期间的缺口），供查询历史和出货影响分析
+        ("weather_history", collectWeatherHistory),
     ]
 
 

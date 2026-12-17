@@ -10,7 +10,7 @@ from rest_framework.test import APIClient
 from apps.approvals.models import ApprovalRequest
 from apps.catalog.models import Customer
 from apps.material_arrivals.models import ArrivalRow
-from apps.orders.models import Order, OrderQualityInspection
+from apps.orders.models import Order, OrderQualityInspection, OrderStageTransition
 from apps.orders.workspace_summary import (
     buildWorkspaceSummary,
     naturalWeekBounds,
@@ -246,3 +246,139 @@ class WorkspaceWeekAmountVisibilityTests(TestCase):
     def test_others_do_not_see_amount(self):
         for role in ("warehouse", "production"):
             self.assertNotIn("week_order_amount", self._overview(role), role)
+
+
+class WorkspaceDeliveryPerformanceTests(TestCase):
+    """累计交期实绩：已完成的订单，按完成日对比交货日分提前/按期/延迟。"""
+
+    def setUp(self):
+        self.customer = Customer.objects.create(name="实绩客户")
+        self.admin = User.objects.create_user(username="dp_admin", password="x", role="admin")
+        self.today = date(2026, 12, 8)
+        self.seq = 0
+
+    def _order(self, stage, delivery, doneOn=None, orderType=None):
+        self.seq += 1
+        order = Order.objects.create(
+            order_no=f"DP-{self.seq}",
+            name="x",
+            customer=self.customer,
+            customer_seq=self.seq,
+            delivery_date=delivery,
+            start_date=self.today,
+            current_stage=stage,
+            created_by=self.admin,
+            **({"order_type": orderType} if orderType else {}),
+        )
+        if doneOn:
+            t = OrderStageTransition.objects.create(
+                order=order,
+                from_stage=Order.Stage.SHIPPING,
+                to_stage=Order.Stage.DONE,
+                kind=OrderStageTransition.Kind.ADVANCE,
+                actor=self.admin,
+            )
+            OrderStageTransition.objects.filter(pk=t.pk).update(
+                created_at=timezone.make_aware(datetime.combine(doneOn, datetime.min.time()))
+            )
+        return order
+
+    def _performance(self, user=None):
+        user = user or self.admin
+        return buildWorkspaceSummary(base_qs=Order.objects.all(), user=user, today=self.today)[
+            "delivery_performance"
+        ]
+
+    def test_counts_early_on_time_late_and_rate(self):
+        d = date(2026, 12, 1)
+        self._order(Order.Stage.DONE, d, doneOn=date(2026, 11, 29))  # 提前
+        self._order(Order.Stage.DONE, d, doneOn=d)  # 按期
+        self._order(Order.Stage.DONE, d, doneOn=date(2026, 12, 3))  # 延迟
+        self._order(Order.Stage.DONE, d, doneOn=date(2026, 12, 2))  # 延迟
+        self._order(Order.Stage.PRODUCTION, d)  # 未完成
+        perf = self._performance()
+        self.assertEqual(perf["total_orders"], 5)
+        self.assertEqual(perf["completed"], 4)
+        self.assertEqual((perf["early"], perf["on_time"], perf["late"]), (1, 1, 2))
+        self.assertEqual(perf["achievement_rate"], 50.0)
+
+    def test_rolled_back_order_is_not_counted_and_samples_are_excluded(self):
+        d = date(2026, 12, 1)
+        self._order(Order.Stage.SHIPPING, d, doneOn=d)  # 完成后又回档
+        self._order(Order.Stage.DONE, d, doneOn=d, orderType=Order.OrderType.SAMPLE)
+        perf = self._performance()
+        self.assertEqual(perf["total_orders"], 1)
+        self.assertEqual(perf["completed"], 0)
+        self.assertIsNone(perf["achievement_rate"])
+
+    def test_visible_to_every_internal_role(self):
+        user = User.objects.create_user(username="dp_prod", password="x", role="production")
+        self.assertIn("delivery_performance", buildWorkspaceSummary(base_qs=Order.objects.all(), user=user))
+
+
+class WorkspaceAmountAnalysisTests(TestCase):
+    """管理员经营分析：累计 / 本月 / 本周 + 近 6 个月，仅管理员和采购返回。"""
+
+    def setUp(self):
+        self.customer = Customer.objects.create(name="金额客户")
+        self.admin = User.objects.create_user(username="aa_admin", password="x", role="admin")
+        self.today = date(2026, 12, 9)  # 周三
+        self.seq = 0
+
+    def _order(self, createdOn, amount):
+        self.seq += 1
+        order = Order.objects.create(
+            order_no=f"AA-{self.seq}",
+            name="x",
+            customer=self.customer,
+            customer_seq=self.seq,
+            delivery_date=self.today,
+            start_date=createdOn,
+            current_stage=Order.Stage.PURCHASE,
+            created_by=self.admin,
+        )
+        Order.objects.filter(pk=order.pk).update(
+            created_at=timezone.make_aware(datetime.combine(createdOn, datetime.min.time()))
+        )
+        pi = ProformaInvoice.objects.create(
+            order=order, customer=self.customer, status=ProformaInvoice.Status.CONFIRMED
+        )
+        pi.items.create(line_no=1, quantity=Decimal("1"), unit_price=Decimal(amount))
+        return order
+
+    def _analysis(self, user):
+        return buildWorkspaceSummary(base_qs=Order.objects.all(), user=user, today=self.today).get(
+            "amount_analysis"
+        )
+
+    def test_totals_and_six_month_series(self):
+        self._order(date(2026, 12, 8), "100")  # 本周 + 本月
+        self._order(date(2026, 12, 1), "200")  # 本月（上周）
+        self._order(date(2026, 11, 20), "300")
+        self._order(date(2026, 7, 5), "400")  # 6 个月窗口之外，只计入累计
+        self._order(date(2026, 8, 15), "50")
+        data = self._analysis(self.admin)
+        self.assertEqual(data["total"], "1050.00")
+        self.assertEqual(data["month"], "300.00")
+        self.assertEqual(data["week"], "100.00")
+        self.assertEqual(
+            data["months"],
+            [
+                {"month": "2026-07", "amount": "400.00"},
+                {"month": "2026-08", "amount": "50.00"},
+                {"month": "2026-09", "amount": "0.00"},
+                {"month": "2026-10", "amount": "0.00"},
+                {"month": "2026-11", "amount": "300.00"},
+                {"month": "2026-12", "amount": "300.00"},
+            ],
+        )
+
+    def test_samples_are_excluded(self):
+        order = self._order(date(2026, 12, 8), "100")
+        Order.objects.filter(pk=order.pk).update(order_type=Order.OrderType.SAMPLE)
+        self.assertEqual(self._analysis(self.admin)["total"], "0.00")
+
+    def test_only_admin_and_purchase_get_it(self):
+        for role, expected in (("admin", True), ("purchase", True), ("warehouse", False), ("production", False)):
+            user = User.objects.create_user(username=f"aa_role_{role}", password="x", role=role)
+            self.assertEqual(self._analysis(user) is not None, expected, role)

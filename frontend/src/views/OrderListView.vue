@@ -1457,6 +1457,12 @@ onMounted(async () => {
   await nextTick()
   syncTableSortIndicator()
   updateSplitHeight()
+  // 从工作台点“新建订单”进来：直接打开新建对话框，并把参数清掉，刷新页面不会再弹
+  if (route.query.create === '1') {
+    const { create: _create, ...rest } = route.query
+    router.replace({ query: rest })
+    if (auth.canManageOrders) await openCreate()
+  }
   if (selectedOrderId.value) {
     try {
       await notificationReadOrderApi(selectedOrderId.value)

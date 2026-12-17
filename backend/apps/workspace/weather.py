@@ -12,7 +12,7 @@ from django.utils import timezone
 
 logger = logging.getLogger(__name__)
 
-CACHE_KEY = "workspace:weather:dg"
+CACHE_KEY = "workspace:weather:dg:v2"
 WEEKDAY_KEYS = (
     "monday",
     "tuesday",
@@ -80,7 +80,37 @@ def _basePayload(today: date, cfg: dict, *, available: bool) -> dict:
         "temperature_c": None,
         "weather_code": None,
         "weather_label": None,
+        "humidity_pct": None,
+        "temp_min_c": None,
+        "temp_max_c": None,
+        "forecast": [],
     }
+
+
+def _at(values, index):
+    try:
+        return values[index]
+    except (TypeError, IndexError):
+        return None
+
+
+def _dailyPart(daily: dict) -> dict:
+    """今日最高/最低，以及接下来两天（明天、后天）的天气。"""
+    days = daily.get("time") or []
+    codes = daily.get("weather_code") or []
+    highs = daily.get("temperature_2m_max") or []
+    lows = daily.get("temperature_2m_min") or []
+    forecast = [
+        {
+            "date": days[i],
+            "weather_code": _at(codes, i),
+            "weather_label": weatherLabel(_at(codes, i)),
+            "temperature_max_c": _at(highs, i),
+        }
+        for i in (1, 2)
+        if i < len(days)
+    ]
+    return {"temp_min_c": _at(lows, 0), "temp_max_c": _at(highs, 0), "forecast": forecast}
 
 
 def fetchDongguanWeather(*, today: date | None = None, force_refresh: bool = False) -> dict:
@@ -96,7 +126,9 @@ def fetchDongguanWeather(*, today: date | None = None, force_refresh: bool = Fal
     params = {
         "latitude": cfg["lat"],
         "longitude": cfg["lon"],
-        "current": "temperature_2m,weather_code",
+        "current": "temperature_2m,weather_code,relative_humidity_2m",
+        "daily": "weather_code,temperature_2m_max,temperature_2m_min",
+        "forecast_days": 3,
         "timezone": "Asia/Shanghai",
     }
     try:
@@ -113,6 +145,8 @@ def fetchDongguanWeather(*, today: date | None = None, force_refresh: bool = Fal
                 "temperature_c": temp,
                 "weather_code": code,
                 "weather_label": weatherLabel(code),
+                "humidity_pct": current.get("relative_humidity_2m"),
+                **_dailyPart(data.get("daily") or {}),
             }
         )
         cache.set(CACHE_KEY, payload, cfg["cache_seconds"])

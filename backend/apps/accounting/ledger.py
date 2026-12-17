@@ -1,11 +1,11 @@
 from decimal import Decimal
 
-from django.db.models import Count, Max
+from django.db.models import Count
 from django.db.models.functions import Coalesce, TruncDate
 from django.utils import timezone
 
-from apps.orders.models import Order, OrderStageTransition
-from apps.orders.services import excludeSampleOrders
+from apps.orders.models import Order
+from apps.orders.services import completedDates, excludeSampleOrders
 
 from .amounts import money, orderAmount
 from .models import AccountingAttachment, Payment
@@ -31,18 +31,6 @@ def _orderVouchers(orderIds):
 def hasPaymentRecords(order) -> bool:
     """有付款记录或汇款凭证。"""
     return Payment.objects.filter(order=order).exists() or _orderVouchers([order.id]).exists()
-
-
-def _completedDates(orders):
-    """处于“完成”阶段的订单 → 最近一次点完成的日期。回档过的不算。"""
-    ids = [o.id for o in orders if o.current_stage == Order.Stage.DONE]
-    rows = (
-        OrderStageTransition.objects.filter(order_id__in=ids, to_stage=Order.Stage.DONE)
-        .values("order_id")
-        .annotate(at=Max("created_at"))
-        .order_by()
-    )
-    return {row["order_id"]: timezone.localdate(row["at"]) for row in rows}
 
 
 def _sum(rows, key):
@@ -114,7 +102,7 @@ def buildLedger(year_from: int, year_to: int, customer_id: int | None = None, co
     counts = _orderVouchers([o.id for o in orders]).values("owner_id").annotate(n=Count("id")).order_by()
     voucherCounts = {item["owner_id"]: item["n"] for item in counts}
 
-    completed = _completedDates(orders)
+    completed = completedDates(orders)
 
     groups = {}
     for order in orders:

@@ -190,7 +190,9 @@ class DailyJobsTests(TestCase):
         from apps.notifications.management.commands import run_daily_scheduler
 
         cache.clear()
-        with mock.patch.object(run_daily_scheduler, "sendDateReminders", side_effect=RuntimeError("boom")):
+        with mock.patch.object(
+            run_daily_scheduler, "sendDateReminders", side_effect=RuntimeError("boom")
+        ), mock.patch.object(run_daily_scheduler, "collectWeatherHistory", return_value="skip"):
             results = run_daily_scheduler.runDailyJobs()
         self.assertEqual(results["date_reminders"], "failed")
         self.assertEqual(results["analytics_rollup"], "ok")

@@ -1,3 +1,6 @@
+from django.db.models import Max
+from django.utils import timezone
+
 from apps.notifications.models import Notification
 from apps.notifications.services import create_notification
 from apps.orders.models import Order, OrderStageTransition
@@ -30,6 +33,18 @@ def canManageSampleOrderFiles(user, order, stage: str) -> bool:
     if stage != Order.Stage.ORDER:
         return False
     return userCanSeeSampleOrders(user)
+
+
+def completedDates(orders):
+    """处于“完成”阶段的订单 → 最近一次点完成的日期。回档过的不算。"""
+    ids = [o.id for o in orders if o.current_stage == Order.Stage.DONE]
+    rows = (
+        OrderStageTransition.objects.filter(order_id__in=ids, to_stage=Order.Stage.DONE)
+        .values("order_id")
+        .annotate(at=Max("created_at"))
+        .order_by()
+    )
+    return {row["order_id"]: timezone.localdate(row["at"]) for row in rows}
 
 
 def excludeSampleOrders(qs):

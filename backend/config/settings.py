@@ -179,6 +179,12 @@ WEATHER_LON = float(os.getenv("WEATHER_LON", "113.75"))
 WEATHER_CITY = os.getenv("WEATHER_CITY", "东莞")
 WEATHER_CACHE_SECONDS = int(os.getenv("WEATHER_CACHE_SECONDS", "1800"))
 WEATHER_TIMEOUT_SECONDS = float(os.getenv("WEATHER_TIMEOUT_SECONDS", "3"))
+# 历史天气一次可能取一整年，超时放宽
+WEATHER_HISTORY_TIMEOUT_SECONDS = float(os.getenv("WEATHER_HISTORY_TIMEOUT_SECONDS", "20"))
+# 汇率：exchangerate.host，密钥只放环境变量（.env），不要写进代码
+EXCHANGE_API_KEY = os.getenv("EXCHANGE_API_KEY", "")
+EXCHANGE_TIMEOUT_SECONDS = float(os.getenv("EXCHANGE_TIMEOUT_SECONDS", "5"))
+EXCHANGE_RETRY_SECONDS = int(os.getenv("EXCHANGE_RETRY_SECONDS", "1800"))
 
 
 AUTH_USER_MODEL = "accounts.User"

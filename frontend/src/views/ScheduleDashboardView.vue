@@ -1,114 +1,61 @@
 <template>
   <div class="page dashboard-page">
-    <div class="header-row">
-      <h2 class="page-title">{{ t('dashboard.title') }}<small class="page-sub">{{ t('pageSub.dashboard') }}</small></h2>
-      <div class="header-tools">
-        <el-button @click="router.push({ name: 'orders' })">{{ t('nav.orders') }}</el-button>
-        <el-button @click="router.push({ name: 'schedule' })">{{ t('dashboard.openCalendar') }}</el-button>
-        <el-button
-          :loading="loading || workspaceLoading || weatherLoading || staffLoading || otherLoading || scheduleLoading"
-          @click="refreshAll"
+    <DashboardHeader
+      :weather="weather"
+      :exchange="exchange"
+      :as-of="payload.as_of"
+      :minimal="auth.isCustomer"
+      :can-create="auth.canManageOrders"
+      :weather-loading="weatherLoading"
+      :exchange-loading="exchangeLoading"
+      @create="createOrder"
+    />
+
+    <section v-if="!auth.isCustomer" class="workspace-summary" v-loading="workspaceLoading">
+      <h2 class="block-title">{{ t('dashboard.workspaceSummary') }}</h2>
+      <div class="metric-groups">
+        <div
+          v-for="group in workspaceMetricGroups"
+          :key="group.key"
+          class="metric-group"
+          :class="group.tone"
         >
-          {{ t('common.refresh') }}
-        </el-button>
-      </div>
-    </div>
-
-    <div class="as-of-row">
-      <div class="as-of-weather">
-        <p class="muted as-of" v-if="payload.as_of">{{ t('dashboard.asOf', { date: payload.as_of }) }}</p>
-        <p class="weather-line" v-loading="weatherLoading">
-          <span>{{ weatherDateLabel }}</span>
-          <span v-if="weather.available">
-            · {{ weather.city }} {{ weather.weather_label }}
-            <template v-if="weather.temperature_c != null"> {{ weather.temperature_c }}°C</template>
-          </span>
-          <span v-else-if="!weatherLoading"> · {{ t('dashboard.weatherUnavailable') }}</span>
-        </p>
-      </div>
-      <el-radio-group v-model="mustSeeMode" size="small" class="must-see-toggle" @change="persistMustSeeMode">
-        <el-radio-button value="urgent">{{ t('dashboard.mustSeeUrgent') }}</el-radio-button>
-        <el-radio-button value="window">{{ t('dashboard.mustSeeWindow', { days: aheadDays }) }}</el-radio-button>
-      </el-radio-group>
-    </div>
-
-    <div class="ops-layout">
-      <aside class="ops-side ops-side-left panel">
-        <h3 class="section-title">{{ t('dashboard.stageBacklog') }}</h3>
-        <EmptyState
-          v-if="!loading && !payload.stage_backlog?.length"
-          class="empty-hint"
-          :text="t('dashboard.stageBacklogEmpty')"
-        />
-        <ul v-else class="stage-list" v-loading="loading">
-          <li v-for="row in payload.stage_backlog" :key="row.stage">
-            <button
-              type="button"
-              class="stage-item"
-              :class="{ active: activeStage === row.stage }"
-              @click="toggleStage(row.stage)"
-            >
-              <span class="stage-name">{{ stageLabel(row.stage) }}</span>
-              <span class="stage-count">{{ row.count }}</span>
-            </button>
-          </li>
-        </ul>
-      </aside>
-
-      <main class="ops-main">
-        <section class="workspace-summary" v-loading="workspaceLoading">
-          <h3 class="section-title">{{ t('dashboard.workspaceSummary') }}</h3>
-          <div class="metric-groups">
-            <div
-              v-for="group in workspaceMetricGroups"
-              :key="group.key"
-              class="metric-group"
-              :class="group.tone"
-            >
-              <h4 class="metric-group-title">{{ group.title }}</h4>
-              <div class="metric-group-grid">
-                <div v-for="item in group.items" :key="item.key" class="metric-group-item">
-                  <span class="metric-group-label">{{ item.label }}</span>
-                  <b class="metric-group-value">{{ item.value }}<small v-if="item.sub" class="metric-group-sub">{{ item.sub }}</small></b>
-                </div>
-              </div>
+          <h4 class="metric-group-title">{{ group.title }}</h4>
+          <div class="metric-group-grid">
+            <div v-for="item in group.items" :key="item.key" class="metric-group-item">
+              <span class="metric-group-label">{{ item.label }}</span>
+              <b class="metric-group-value" :class="item.tone">{{ item.value }}<small v-if="item.sub" class="metric-group-sub">{{ item.sub }}</small></b>
             </div>
           </div>
-        </section>
-
-        <div class="metric-grid" v-loading="loading">
-          <button
-            v-for="card in metricCards"
-            :key="card.key"
-            type="button"
-            class="metric-card"
-            :class="[card.tone, { active: activeFilter === card.key, 'is-zero': !Number(card.value) }]"
-            @click="setFilter(card.key)"
-          >
-            <div class="metric-value">{{ card.value }}</div>
-            <div class="metric-label">{{ card.label }}</div>
-          </button>
         </div>
+      </div>
+    </section>
 
-        <div class="panel todo-panel">
-          <div class="section-head">
-            <h3 class="section-title section-title-row">
+    <div class="metric-grid" v-loading="loading">
+      <button
+        v-for="card in metricCards"
+        :key="card.key"
+        type="button"
+        class="metric-card"
+        :class="[card.tone, { active: activeFilter === card.key, 'is-zero': !Number(card.value) }]"
+        @click="setFilter(card.key)"
+      >
+        <div class="metric-value">{{ card.value }}</div>
+        <div class="metric-label">{{ card.label }}</div>
+      </button>
+    </div>
+
+    <div class="dash-columns">
+      <div class="dash-col dash-left">
+        <section class="card prio-card">
+          <div class="card-head">
+            <h2 class="card-title">
               <span>{{ todoSectionTitle }}</span>
               <span v-if="todoSectionCount" class="section-count">{{ todoSectionCount }}</span>
-              <el-button
-                v-if="activeFilter !== 'all' || activeStage"
-                link
-                type="primary"
-                @click="clearFilters"
-              >
+              <el-button v-if="activeFilter !== 'all'" link type="primary" @click="clearFilters">
                 {{ t('dashboard.clearFilter') }}
               </el-button>
-              <el-button
-                v-if="isApprovalsFilter"
-                link
-                type="primary"
-                @click="router.push({ name: 'approvals' })"
-              >
+              <el-button v-if="isApprovalsFilter" link type="primary" @click="router.push({ name: 'approvals' })">
                 {{ t('dashboard.openApprovals') }}
               </el-button>
               <el-button
@@ -127,25 +74,19 @@
               >
                 {{ t('dashboard.openNotifications') }}
               </el-button>
-            </h3>
-            <el-button-group v-if="!isSpecialListFilter" class="view-toggle">
-              <el-tooltip :content="t('order.viewList')" placement="top">
-                <el-button
-                  :type="listViewMode === 'table' ? 'primary' : 'default'"
-                  @click="setListViewMode('table')"
-                >
-                  <el-icon><List /></el-icon>
-                </el-button>
-              </el-tooltip>
-              <el-tooltip :content="t('order.viewCover')" placement="top">
-                <el-button
-                  :type="listViewMode === 'cover' ? 'primary' : 'default'"
-                  @click="setListViewMode('cover')"
-                >
-                  <el-icon><Grid /></el-icon>
-                </el-button>
-              </el-tooltip>
-            </el-button-group>
+            </h2>
+            <div class="card-tools">
+              <el-radio-group
+                v-if="!isSpecialListFilter"
+                v-model="mustSeeMode"
+                size="small"
+                @change="persistMustSeeMode"
+              >
+                <el-radio-button value="urgent">{{ t('dashboard.mustSeeUrgent') }}</el-radio-button>
+                <el-radio-button value="window">{{ t('dashboard.mustSeeWindow', { days: aheadDays }) }}</el-radio-button>
+              </el-radio-group>
+              <router-link class="head-link" :to="{ name: 'orders' }">{{ t('dashboard.viewAll') }}</router-link>
+            </div>
           </div>
 
           <template v-if="isApprovalsFilter">
@@ -250,181 +191,92 @@
             />
           </template>
 
+
           <template v-else>
-            <el-table
-              v-if="listViewMode === 'table'"
-              :data="filteredTodos"
-              v-loading="loading"
-              :empty-text="t('common.emptyDash')"
-              highlight-current-row
-              style="cursor: pointer"
-              @row-click="openOrder"
-            >
-              <el-table-column :label="t('dashboard.todoType')" min-width="100">
-                <template #default="{ row }">
-                  <span class="type-tag" :class="row.source">{{ todoTypeLabel(row) }}</span>
-                </template>
-              </el-table-column>
-              <el-table-column prop="order_no" :label="t('order.orderNo')" min-width="120" />
-              <el-table-column :label="t('order.name')" min-width="160" show-overflow-tooltip>
-                <template #default="{ row }">
-                  {{ row.name || todoDetailLabel(row) }}
-                </template>
-              </el-table-column>
-              <el-table-column :label="t('order.customer')" min-width="140" show-overflow-tooltip>
-                <template #default="{ row }">
-                  {{ row.customer_name || '—' }}
-                </template>
-              </el-table-column>
-              <el-table-column :label="t('dashboard.todoDate')" min-width="120">
-                <template #default="{ row }">
-                  {{ row.event_date || '—' }}
-                </template>
-              </el-table-column>
-              <el-table-column :label="t('dashboard.urgency')" min-width="120">
-                <template #default="{ row }">
-                  <span class="level-tag" :class="row.level">{{ formatAttentionOffset(t, row.offset_days) }}</span>
-                </template>
-              </el-table-column>
-            </el-table>
-
-            <div v-else class="cover-grid" v-loading="loading">
-              <article
-                v-for="row in filteredTodos"
-                :key="row.row_key"
-                class="cover-card"
-                @click="openOrder(row)"
-              >
-                <div class="cover-media">
-                  <el-image
-                    v-if="row.cover_image_url"
-                    :src="row.cover_image_url"
-                    fit="cover"
-                    class="cover-img"
-                    lazy
-                  />
-                  <div v-else class="cover-placeholder">{{ t('order.noCover') }}</div>
-                </div>
-                <div class="cover-body">
-                  <p class="cover-title" :title="`${row.order_no} ${row.name || ''}`">
-                    <strong>{{ row.order_no }}</strong>
-                    <span v-if="row.name"> · {{ row.name }}</span>
-                  </p>
-                  <p class="cover-meta muted">
-                    <span class="type-tag" :class="row.source">{{ todoTypeLabel(row) }}</span>
-                    <span>·</span>
-                    <span>{{ row.event_date || '—' }}</span>
-                  </p>
-                  <span class="level-tag" :class="row.level">{{ formatAttentionOffset(t, row.offset_days) }}</span>
-                </div>
-              </article>
+            <div class="chip-row">
+              <span class="tag red">{{ t('dashboard.chipOverdue', { n: priorityChips.overdue }) }}</span>
+              <span class="tag org">{{ t('dashboard.chipToday', { n: priorityChips.today }) }}</span>
+              <span class="tag blu">{{ t('dashboard.chipSoon', { n: priorityChips.soon }) }}</span>
+              <span class="muted sort-hint">{{ t('dashboard.sortByDelivery') }}</span>
             </div>
-
-            <EmptyState
-              v-if="!loading && !filteredTodos.length"
-              class="empty-hint"
-              :text="t('dashboard.todoEmpty')"
-            />
+            <div v-loading="loading" class="table-wrap">
+              <table v-if="priorityRows.length" class="prio-table">
+                <thead>
+                  <tr>
+                    <th>{{ t('dashboard.colProduct') }}</th>
+                    <th>{{ t('dashboard.colDelivery') }}</th>
+                    <th>{{ t('dashboard.colStage') }}</th>
+                    <th>{{ t('dashboard.colStatus') }}</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="row in priorityRows" :key="row.row_key" @click="openOrder(row)">
+                    <td>
+                      <div class="prod">
+                        <span class="thumb">
+                          <el-image v-if="row.cover_image_url" :src="row.cover_image_url" fit="cover" class="thumb-img" lazy />
+                          <el-icon v-else><Picture /></el-icon>
+                        </span>
+                        <div class="prod-text">
+                          <strong>{{ row.name || todoDetailLabel(row) }}</strong>
+                          <small class="muted">{{ row.order_no }} · {{ row.customer_name || '—' }}</small>
+                        </div>
+                      </div>
+                    </td>
+                    <td>{{ shortDate(row.event_date) }}</td>
+                    <td>
+                      <span v-if="row.source === 'milestone'" class="tag">{{ todoTypeLabel(row) }}</span>
+                      <span v-else class="tag" :class="STAGE_TONES[row.current_stage]">{{ stageLabel(row.current_stage) }}</span>
+                    </td>
+                    <td>
+                      <span class="tag" :class="levelTone(row.level)">{{ formatAttentionOffset(t, row.offset_days) }}</span>
+                    </td>
+                    <td class="chev"><el-icon><ArrowRight /></el-icon></td>
+                  </tr>
+                </tbody>
+              </table>
+              <EmptyState v-else-if="!loading" class="empty-hint" :text="t('dashboard.todoEmpty')" />
+            </div>
           </template>
-        </div>
+        </section>
 
-        <div class="panel">
-          <div class="section-head">
-            <h3 class="section-title section-title-row">
-              <span>{{ t('dashboard.otherDeliverySection') }}</span>
-              <span v-if="otherPagination.count" class="section-count">{{ otherPagination.count }}</span>
-            </h3>
-            <el-button-group class="view-toggle">
-              <el-tooltip :content="t('order.viewList')" placement="top">
-                <el-button
-                  :type="listViewMode === 'table' ? 'primary' : 'default'"
-                  @click="setListViewMode('table')"
-                >
-                  <el-icon><List /></el-icon>
-                </el-button>
-              </el-tooltip>
-              <el-tooltip :content="t('order.viewCover')" placement="top">
-                <el-button
-                  :type="listViewMode === 'cover' ? 'primary' : 'default'"
-                  @click="setListViewMode('cover')"
-                >
-                  <el-icon><Grid /></el-icon>
-                </el-button>
-              </el-tooltip>
-            </el-button-group>
+        <section class="card">
+          <div class="card-head">
+            <h2 class="card-title">{{ t('dashboard.orderFlow') }}</h2>
+            <router-link class="head-link" :to="{ name: 'orders' }">{{ t('dashboard.orderFlowLink') }}</router-link>
           </div>
-          <el-table
-            v-if="listViewMode === 'table'"
-            :data="otherItems"
-            v-loading="otherLoading"
-            :empty-text="t('common.emptyDash')"
-            highlight-current-row
-            style="cursor: pointer"
-            @row-click="openOrder"
-          >
-            <el-table-column prop="order_no" :label="t('order.orderNo')" min-width="120" />
-            <el-table-column prop="name" :label="t('order.name')" min-width="160" show-overflow-tooltip />
-            <el-table-column prop="customer_name" :label="t('order.customer')" min-width="140" show-overflow-tooltip />
-            <el-table-column :label="t('order.stage')" min-width="100">
-              <template #default="{ row }">
-                {{ stageLabel(row.current_stage) }}
-              </template>
-            </el-table-column>
-            <el-table-column prop="delivery_date" :label="t('order.deliveryDate')" min-width="120" />
-            <el-table-column :label="t('dashboard.urgency')" min-width="120">
-              <template #default="{ row }">
-                <span class="level-tag soon">{{ formatAttentionOffset(t, row.offset_days) }}</span>
-              </template>
-            </el-table-column>
-          </el-table>
-          <div v-else class="cover-grid">
-            <article
-              v-for="row in otherItems"
-              :key="row.order_id"
-              class="cover-card"
-              @click="openOrder(row)"
+          <div class="flow-grid" v-loading="loading">
+            <button
+              v-for="s in flowStages"
+              :key="s.stage"
+              type="button"
+              class="flow-tile"
+              @click="openStage(s.stage)"
             >
-              <div class="cover-media">
-                <el-image
-                  v-if="row.cover_image_url"
-                  :src="row.cover_image_url"
-                  fit="cover"
-                  class="cover-img"
-                  lazy
-                />
-                <div v-else class="cover-placeholder">{{ t('order.noCover') }}</div>
-              </div>
-              <div class="cover-body">
-                <p class="cover-title" :title="`${row.order_no} ${row.name || ''}`">
-                  <strong>{{ row.order_no }}</strong>
-                  <span v-if="row.name"> · {{ row.name }}</span>
-                </p>
-                <p class="cover-meta muted">
-                  <span>{{ row.customer_name || '—' }}</span>
-                  <span>·</span>
-                  <span>{{ stageLabel(row.current_stage) || '—' }}</span>
-                  <span>·</span>
-                  <span>{{ row.delivery_date || '—' }}</span>
-                </p>
-                <span class="level-tag soon">{{ formatAttentionOffset(t, row.offset_days) }}</span>
-              </div>
-            </article>
+              <span class="muted flow-label">{{ s.label }}</span>
+              <span class="flow-num">{{ s.count }}</span>
+              <span class="pg"><i :style="{ width: `${s.pct}%` }"></i></span>
+            </button>
           </div>
-          <EmptyState
-            v-if="!otherLoading && !otherItems.length"
-            class="empty-hint"
-            :text="t('dashboard.otherDeliveryEmpty')"
-          />
-          <div ref="otherSentinel" class="list-sentinel">
-            <span v-if="otherLoadingMore" class="muted">{{ t('common.loading') }}</span>
-          </div>
-        </div>
-      </main>
+        </section>
+      </div>
 
-      <aside class="ops-side ops-side-right panel">
-        <section class="staff-wall" v-loading="staffLoading">
-          <div class="section-head">
-            <h3 class="section-title">{{ t('dashboard.staffWall') }}</h3>
+      <div class="dash-col dash-right">
+        <DeliveryPerformance v-if="workspaceSummary.delivery_performance" :data="workspaceSummary.delivery_performance" />
+
+        <WeekSchedule
+          v-loading="scheduleLoading"
+          :days="weekDays"
+          :selected="selectedDay"
+          :others="otherDeliveries"
+          @select="selectedDay = $event"
+          @open="openOrder"
+        />
+
+        <section v-if="!auth.isCustomer" class="card staff-wall" v-loading="staffLoading">
+          <div class="card-head">
+            <h2 class="card-title">{{ t('dashboard.staffWall') }}</h2>
           </div>
           <EmptyState
             v-if="!staffLoading && !staffItems.length"
@@ -442,20 +294,11 @@
                 <div class="staff-wall-name-row">
                   <strong>{{ row.display_name }}</strong>
                   <el-tag v-if="row.on_leave" size="small" type="warning" effect="dark">
-                    {{
-                      row.leave?.form_type === 'sick_leave'
-                        ? t('dashboard.onSickLeave')
-                        : t('dashboard.onLeave')
-                    }}
+                    {{ row.leave?.form_type === 'sick_leave' ? t('dashboard.onSickLeave') : t('dashboard.onLeave') }}
                   </el-tag>
                 </div>
                 <span class="staff-wall-balance">
-                  {{
-                    t('dashboard.leaveBalanceShort', {
-                      remaining: row.leave_remaining ?? '0',
-                      total: row.leave_total ?? '0',
-                    })
-                  }}
+                  {{ t('dashboard.leaveBalanceShort', { remaining: row.leave_remaining ?? '0', total: row.leave_total ?? '0' }) }}
                 </span>
                 <span class="staff-wall-status">{{ staffStatusText(row) }}</span>
               </div>
@@ -467,59 +310,24 @@
                 :disabled="staffSavingId === row.user_id"
                 @change="(val) => updateStaffStatus(row, val)"
               >
-                <el-option
-                  v-for="opt in workStatusOptions"
-                  :key="opt.value"
-                  :label="opt.label"
-                  :value="opt.value"
-                />
+                <el-option v-for="opt in workStatusOptions" :key="opt.value" :label="opt.label" :value="opt.value" />
               </el-select>
             </li>
           </ul>
         </section>
-
-        <div class="section-head">
-          <h3 class="section-title">{{ t('dashboard.scheduleSection') }}</h3>
-        </div>
-        <p class="muted schedule-hint">{{ t('dashboard.scheduleHint') }}</p>
-        <EmptyState
-          v-if="!scheduleLoading && !scheduleDays.length"
-          class="empty-hint"
-          :text="t('dashboard.scheduleEmpty')"
-        />
-        <div v-loading="scheduleLoading" class="schedule-days">
-          <section v-for="day in scheduleDays" :key="day.date" class="schedule-day">
-            <h4 class="schedule-day-title">
-              <span>{{ day.date }}</span>
-              <span v-if="day.isToday" class="today-pill">{{ t('dashboard.todayDue') }}</span>
-            </h4>
-            <ul class="schedule-items">
-              <li v-for="item in day.items" :key="item.key">
-                <button type="button" class="schedule-item" @click="openOrder(item)">
-                  <span class="type-tag" :class="item.source">{{ scheduleItemTypeLabel(item) }}</span>
-                  <span
-                    class="schedule-item-text"
-                    :title="scheduleItemTitle(item)"
-                  >{{ scheduleItemTitle(item) }}</span>
-                </button>
-              </li>
-            </ul>
-          </section>
-        </div>
-        <el-button class="schedule-open-btn" @click="router.push({ name: 'schedule' })">
-          {{ t('dashboard.openCalendar') }}
-        </el-button>
-      </aside>
+      </div>
     </div>
+
+    <AmountAnalysis v-if="workspaceSummary.amount_analysis" :data="workspaceSummary.amount_analysis" />
   </div>
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Grid, List } from '@element-plus/icons-vue'
+import { ArrowRight, Picture } from '@element-plus/icons-vue'
 import {
   approvalListApi,
   arrivalOrdersApi,
@@ -527,19 +335,28 @@ import {
   notificationReadApi,
   notificationUnreadApi,
   orderAttentionApi,
-  orderOtherDeliveryApi,
   orderScheduleApi,
   orderWorkspaceSummaryApi,
+  workspaceExchangeRateApi,
   workspaceStaffStatusListApi,
   workspaceStaffStatusUpdateApi,
   workspaceWeatherApi,
 } from '@/api'
 import EmptyState from '@/components/EmptyState.vue'
+import AmountAnalysis from '@/components/dashboard/AmountAnalysis.vue'
+import DashboardHeader from '@/components/dashboard/DashboardHeader.vue'
+import DeliveryPerformance from '@/components/dashboard/DeliveryPerformance.vue'
+import WeekSchedule from '@/components/dashboard/WeekSchedule.vue'
 import { refreshApprovalTodo, useApprovalTodo } from '@/composables/useApprovalTodo'
 import { refreshArrivalUnread, useArrivalUnread } from '@/composables/useArrivalUnread'
 import { isAuthHandledError } from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
-import { ATTENTION_AHEAD_DAYS, formatAttentionOffset } from '@/utils/attention'
+import {
+  ATTENTION_AHEAD_DAYS,
+  attentionLevelFromOffset,
+  attentionOffsetDays,
+  formatAttentionOffset,
+} from '@/utils/attention'
 
 const MILESTONE_KIND_KEYS = {
   confirm_sample: 'confirmSample',
@@ -549,7 +366,6 @@ const MILESTONE_KIND_KEYS = {
   other: 'other',
 }
 
-const VIEW_MODE_KEY = 'erp.dashboardAttentionViewMode'
 const MUST_SEE_MODE_KEY = 'dashboard.mustSeeMode'
 const SPECIAL_FILTERS = new Set([
   'approvals_todo',
@@ -558,7 +374,14 @@ const SPECIAL_FILTERS = new Set([
   'notifications_unread',
   'notifications_mention',
 ])
-const SCHEDULE_DAYS = 7
+const FLOW_STAGES = ['order', 'purchase', 'warehouse', 'production', 'shipping']
+const STAGE_TONES = {
+  purchase: 'blu',
+  warehouse: 'org',
+  production: 'pur',
+  shipping: 'grn',
+}
+const WEEKDAY_KEYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
 
 const { t } = useI18n()
 const router = useRouter()
@@ -577,16 +400,6 @@ const APPROVAL_DEFAULT_TITLES = {
   expense: '费用支出审批单',
 }
 
-function loadViewMode() {
-  try {
-    const raw = localStorage.getItem(VIEW_MODE_KEY)
-    if (raw === 'cover' || raw === 'table') return raw
-  } catch {
-    /* ignore */
-  }
-  return 'table'
-}
-
 function loadMustSeeMode() {
   try {
     const raw = localStorage.getItem(MUST_SEE_MODE_KEY)
@@ -597,19 +410,8 @@ function loadMustSeeMode() {
   return 'window'
 }
 
-const listViewMode = ref(loadViewMode())
 const mustSeeMode = ref(loadMustSeeMode())
 const aheadDays = ref(ATTENTION_AHEAD_DAYS)
-
-function setListViewMode(mode) {
-  if (mode !== 'table' && mode !== 'cover') return
-  listViewMode.value = mode
-  try {
-    localStorage.setItem(VIEW_MODE_KEY, mode)
-  } catch {
-    /* ignore */
-  }
-}
 
 function persistMustSeeMode() {
   try {
@@ -711,8 +513,7 @@ const workspaceLoading = ref(false)
 const weatherLoading = ref(false)
 const staffLoading = ref(false)
 const staffSavingId = ref(null)
-const otherLoading = ref(false)
-const otherLoadingMore = ref(false)
+const exchangeLoading = ref(false)
 const scheduleLoading = ref(false)
 const workspaceSummary = reactive({
   as_of: '',
@@ -723,6 +524,8 @@ const workspaceSummary = reactive({
   materials: {},
   production_qc: {},
   approvals: null,
+  delivery_performance: null,
+  amount_analysis: null,
 })
 const weather = reactive({
   as_of: '',
@@ -732,7 +535,12 @@ const weather = reactive({
   temperature_c: null,
   weather_code: null,
   weather_label: null,
+  humidity_pct: null,
+  temp_min_c: null,
+  temp_max_c: null,
+  forecast: [],
 })
+const exchange = reactive({ available: false })
 const staffItems = ref([])
 
 const workStatusOptions = computed(() => [
@@ -742,20 +550,11 @@ const workStatusOptions = computed(() => [
   { value: 'other', label: t('dashboard.workStatus.other') },
 ])
 
-const weatherDateLabel = computed(() => {
-  const date = weather.as_of || payload.as_of || ''
-  const weekday = weather.weekday
-    ? t(`dashboard.weekday.${weather.weekday}`)
-    : ''
-  if (date && weekday) return `${date} ${weekday}`
-  return date || weekday || ''
-})
 const approvalLoading = ref(false)
 const arrivalLoading = ref(false)
 const notificationLoading = ref(false)
-const otherSentinel = ref(null)
-const otherItems = ref([])
-const scheduleDays = ref([])
+const scheduleOrders = ref([])
+const selectedDay = ref('')
 const approvalRows = ref([])
 const arrivalRows = ref([])
 const notificationRows = ref([])
@@ -764,14 +563,6 @@ const unreadCount = ref(0)
 const mentionUnreadCount = ref(0)
 const replyUnreadCount = ref(0)
 const activeFilter = ref('all')
-const activeStage = ref('')
-const otherPagination = reactive({
-  page: 1,
-  page_size: 20,
-  count: 0,
-})
-let otherRequestId = 0
-let otherObserver = null
 const isApprovalsFilter = computed(() => activeFilter.value === 'approvals_todo')
 const isArrivalsOpenFilter = computed(() => activeFilter.value === 'arrivals_open')
 const isArrivalsChangedFilter = computed(() => activeFilter.value === 'arrivals_changed')
@@ -782,7 +573,6 @@ const mentionReplyCount = computed(
   () => (mentionUnreadCount.value || 0) + (replyUnreadCount.value || 0),
 )
 
-const hasMoreOther = computed(() => otherItems.value.length < otherPagination.count)
 const payload = reactive({
   as_of: '',
   summary: {},
@@ -797,7 +587,7 @@ const todoSectionTitle = computed(() => {
   if (isArrivalsChangedFilter.value) return t('dashboard.arrivalsChangedSection')
   if (isMentionsFilter.value) return t('dashboard.mentionsSection')
   if (isNotificationsFilter.value) return t('dashboard.unreadSection')
-  return t('dashboard.todoSection')
+  return t('dashboard.priorityOrders')
 })
 
 const todoSectionCount = computed(() => {
@@ -854,9 +644,6 @@ const filteredTodos = computed(() => {
     rows = rows.filter((row) => row.source === 'milestone' && row.level === 'overdue')
   } else if (filter === 'milestone_soon') {
     rows = rows.filter((row) => row.source === 'milestone' && row.level === 'soon')
-  }
-  if (activeStage.value) {
-    rows = rows.filter((row) => row.source === 'delivery' && row.current_stage === activeStage.value)
   }
   return rows
 })
@@ -915,6 +702,7 @@ const workspaceMetricGroups = computed(() => {
           key: 'ship_overdue',
           label: t('dashboard.metricDeliveryOverdue'),
           value: ship.overdue ?? 0,
+          tone: ship.overdue ? 'danger' : '',
         },
         {
           key: 'ship_today',
@@ -925,6 +713,7 @@ const workspaceMetricGroups = computed(() => {
           key: 'ship_soon',
           label: t('dashboard.metricDeliverySoon', { days: ship.ahead_days || 7 }),
           value: ship.soon ?? 0,
+          tone: ship.soon ? 'warn' : '',
         },
         {
           key: 'ship_total',
@@ -1093,9 +882,6 @@ function setFilter(key) {
   if (auth.isCustomer && (key === 'arrivals_open' || key === 'arrivals_changed')) return
   const next = activeFilter.value === key ? 'all' : key
   activeFilter.value = next
-  if (SPECIAL_FILTERS.has(next)) {
-    activeStage.value = ''
-  }
   if (next === 'approvals_todo') loadApprovalsTodo()
   if (next === 'arrivals_open') loadArrivalsOpen({ withList: true })
   if (next === 'arrivals_changed') loadArrivalsChanged({ withList: true })
@@ -1103,16 +889,13 @@ function setFilter(key) {
   if (next === 'notifications_mention') loadNotificationsMention({ withList: true })
 }
 
-function toggleStage(stage) {
-  if (SPECIAL_FILTERS.has(activeFilter.value)) {
-    activeFilter.value = 'all'
-  }
-  activeStage.value = activeStage.value === stage ? '' : stage
+// 订单流程：跳到订单管理，按该阶段列出全部订单（数量和卡片上的数字一致）
+function openStage(stage) {
+  router.push({ name: 'orders', query: { phase: stage } })
 }
 
 function clearFilters() {
   activeFilter.value = 'all'
-  activeStage.value = ''
 }
 
 function approvalDisplayTitle(row) {
@@ -1320,6 +1103,8 @@ async function loadWorkspaceSummary() {
     workspaceSummary.materials = data.materials || {}
     workspaceSummary.production_qc = data.production_qc || {}
     workspaceSummary.approvals = data.approvals || null
+    workspaceSummary.delivery_performance = data.delivery_performance || null
+    workspaceSummary.amount_analysis = data.amount_analysis || null
   } catch (e) {
     toastLoadError(e)
   } finally {
@@ -1340,6 +1125,10 @@ async function loadWeather() {
     weather.temperature_c = data.temperature_c ?? null
     weather.weather_code = data.weather_code ?? null
     weather.weather_label = data.weather_label || null
+    weather.humidity_pct = data.humidity_pct ?? null
+    weather.temp_min_c = data.temp_min_c ?? null
+    weather.temp_max_c = data.temp_max_c ?? null
+    weather.forecast = Array.isArray(data.forecast) ? data.forecast : []
   } catch (e) {
     weather.available = false
     toastLoadError(e)
@@ -1380,125 +1169,46 @@ async function updateStaffStatus(row, status) {
   }
 }
 
+async function loadExchange() {
+  if (auth.isCustomer) return
+  exchangeLoading.value = true
+  try {
+    const res = await workspaceExchangeRateApi()
+    Object.assign(exchange, { available: false }, res.data || {})
+  } catch {
+    // 汇率只是参考信息，取不到不打扰用户
+    exchange.available = false
+  } finally {
+    exchangeLoading.value = false
+  }
+}
+
+function weekBounds() {
+  const today = new Date()
+  const monday = addDays(today, -((today.getDay() + 6) % 7))
+  return { today: formatDate(today), monday, sunday: addDays(monday, 6) }
+}
+
 async function loadSchedule() {
   scheduleLoading.value = true
   try {
-    const today = new Date()
-    const from = formatDate(today)
-    const to = formatDate(addDays(today, SCHEDULE_DAYS - 1))
-    const res = await orderScheduleApi({ from, to })
-    const orders = Array.isArray(res.data) ? res.data : []
-    const byDate = new Map()
-    for (let i = 0; i < SCHEDULE_DAYS; i += 1) {
-      const date = formatDate(addDays(today, i))
-      byDate.set(date, [])
-    }
-    for (const order of orders) {
-      const delivery = order.delivery_date
-      if (delivery && byDate.has(delivery)) {
-        byDate.get(delivery).push({
-          key: `d-${order.id}-${delivery}`,
-          order_id: order.id,
-          order_no: order.order_no,
-          name: order.name || '',
-          source: 'delivery',
-        })
-      }
-      for (const m of order.milestones || []) {
-        if (m.date && byDate.has(m.date)) {
-          byDate.get(m.date).push({
-            key: `m-${m.id || `${order.id}-${m.date}`}`,
-            order_id: order.id,
-            order_no: order.order_no,
-            name: order.name || '',
-            source: 'milestone',
-            kind: m.kind,
-            title: m.title,
-          })
-        }
-      }
-    }
-    const todayStr = formatDate(today)
-    scheduleDays.value = [...byDate.entries()]
-      .filter(([, items]) => items.length > 0)
-      .map(([date, items]) => ({
-        date,
-        isToday: date === todayStr,
-        items,
-      }))
+    const { today, monday, sunday } = weekBounds()
+    const res = await orderScheduleApi({ from: formatDate(monday), to: formatDate(sunday) })
+    scheduleOrders.value = Array.isArray(res.data) ? res.data : []
+    if (!selectedDay.value) selectedDay.value = today
   } catch {
-    scheduleDays.value = []
+    scheduleOrders.value = []
   } finally {
     scheduleLoading.value = false
   }
 }
 
-async function loadOtherDelivery({ append = false } = {}) {
-  if (append && (otherLoading.value || otherLoadingMore.value || !hasMoreOther.value)) return
-  const requestId = ++otherRequestId
-  const page = append ? otherPagination.page + 1 : 1
-  if (append) otherLoadingMore.value = true
-  else otherLoading.value = true
-  try {
-    const res = await orderOtherDeliveryApi({
-      ahead: aheadDays.value,
-      page,
-      page_size: otherPagination.page_size,
-    })
-    if (requestId !== otherRequestId) return
-    const data = res.data || {}
-    const items = Array.isArray(data.items) ? data.items : []
-    const pg = data.pagination || {}
-    if (append) {
-      const seen = new Set(otherItems.value.map((row) => row.order_id))
-      const fresh = items.filter((row) => !seen.has(row.order_id))
-      otherItems.value = otherItems.value.concat(fresh)
-      otherPagination.page = page
-      otherPagination.count = fresh.length ? (pg.count || 0) : otherItems.value.length
-    } else {
-      otherItems.value = items
-      otherPagination.page = 1
-      otherPagination.count = pg.count || 0
-    }
-    otherPagination.page_size = pg.page_size || otherPagination.page_size
-  } catch (e) {
-    if (requestId !== otherRequestId) return
-    toastLoadError(e)
-  } finally {
-    if (requestId === otherRequestId) {
-      otherLoading.value = false
-      otherLoadingMore.value = false
-      nextTick(() => maybeLoadMoreOther())
-    }
-  }
-}
-
-function maybeLoadMoreOther() {
-  const el = otherSentinel.value
-  if (!el || otherLoading.value || otherLoadingMore.value || !hasMoreOther.value) return
-  const rect = el.getBoundingClientRect()
-  if (rect.top <= window.innerHeight + 120) loadOtherDelivery({ append: true })
-}
-
-function setupOtherObserver() {
-  if (otherObserver) otherObserver.disconnect()
-  if (!otherSentinel.value) return
-  otherObserver = new IntersectionObserver(
-    (entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) {
-        loadOtherDelivery({ append: true })
-      }
-    },
-    { root: null, rootMargin: '120px' },
-  )
-  otherObserver.observe(otherSentinel.value)
-}
-
 function refreshAll() {
   const tasks = [
-    load().then(() => loadOtherDelivery()),
+    load(),
     loadWorkspaceSummary(),
     loadWeather(),
+    loadExchange(),
     loadStaffWall(),
     loadSchedule(),
     loadUnreadCount(),
@@ -1528,65 +1238,495 @@ function openOrder(row) {
   router.push({ name: 'orders', query: { order: String(row.order_id) } })
 }
 
-onMounted(async () => {
-  await refreshAll()
-  await nextTick()
-  setupOtherObserver()
+onMounted(refreshAll)
+
+const orderCovers = computed(() => {
+  const map = new Map()
+  for (const row of payload.delivery || []) {
+    if (row.cover_image_url) map.set(row.order_id, row.cover_image_url)
+  }
+  return map
 })
 
-onBeforeUnmount(() => {
-  if (otherObserver) otherObserver.disconnect()
+function levelTone(level) {
+  return level === 'soon' ? 'org' : 'red'
+}
+
+function shortDate(iso) {
+  return iso ? String(iso).slice(5).replace('-', '/') : ''
+}
+
+function offsetTag(offset) {
+  const level = attentionLevelFromOffset(offset, aheadDays.value)
+  return level ? { text: formatAttentionOffset(t, offset), level } : null
+}
+
+// 优先处理订单：默认只看交期订单（按交货日期升序）；选了节点类筛选才混入节点
+const priorityRows = computed(() => {
+  if (activeFilter.value === 'all') return filteredTodos.value.filter((row) => row.source === 'delivery')
+  return filteredTodos.value
 })
+
+const priorityChips = computed(() => {
+  const s = payload.summary || {}
+  return {
+    overdue: s.delivery_overdue || 0,
+    today: s.delivery_today || 0,
+    soon: s.delivery_soon || 0,
+  }
+})
+
+const flowStages = computed(() => {
+  const counts = new Map((payload.stage_backlog || []).map((row) => [row.stage, row.count]))
+  const total = FLOW_STAGES.reduce((sum, stage) => sum + (counts.get(stage) || 0), 0)
+  return FLOW_STAGES.map((stage) => {
+    const count = counts.get(stage) || 0
+    return { stage, label: stageLabel(stage), count, pct: total ? Math.round((count / total) * 100) : 0 }
+  })
+})
+
+const weekDays = computed(() => {
+  const { today, monday } = weekBounds()
+  const days = []
+  for (let i = 0; i < 7; i += 1) {
+    const date = formatDate(addDays(monday, i))
+    days.push({ date, day: Number(date.slice(8)), weekday: WEEKDAY_KEYS[i], isToday: date === today, items: [] })
+  }
+  const byDate = new Map(days.map((d) => [d.date, d]))
+  for (const order of scheduleOrders.value) {
+    const base = {
+      order_id: order.id,
+      cover: orderCovers.value.get(order.id) || '',
+      sub: `${order.order_no} · ${order.customer_name || '—'}`,
+    }
+    const dueDay = byDate.get(order.delivery_date)
+    if (dueDay) {
+      dueDay.items.push({
+        ...base,
+        key: `d-${order.id}`,
+        title: order.name || order.order_no,
+        tag: offsetTag(attentionOffsetDays(order.delivery_date, today)),
+      })
+    }
+    for (const m of order.milestones || []) {
+      const day = byDate.get(m.date)
+      if (!day) continue
+      day.items.push({
+        ...base,
+        key: `m-${m.id || `${order.id}-${m.date}`}`,
+        title: milestoneLabel(m),
+        tag: offsetTag(attentionOffsetDays(m.date, today)),
+      })
+    }
+  }
+  return days
+})
+
+// 其他交期：未处理的节点（确认样、产前样等），按日期升序
+const otherDeliveries = computed(() =>
+  (payload.milestone || [])
+    .slice()
+    .sort((a, b) => a.offset_days - b.offset_days)
+    .slice(0, 6)
+    .map((row) => ({
+      key: `om-${row.milestone_id}`,
+      order_id: row.order_id,
+      title: `${milestoneLabel(row)} · ${row.order_no}`,
+      tag: offsetTag(row.offset_days) || { text: formatAttentionOffset(t, row.offset_days), level: 'soon' },
+    })),
+)
+
+function createOrder() {
+  router.push({ name: 'orders', query: { create: '1' } })
+}
 </script>
 
 <style scoped>
-.header-row {
+.dashboard-page {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-bottom: 8px;
+  flex-direction: column;
+  gap: 18px;
 }
-.header-tools {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.as-of-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
+.block-title {
   margin: 0 0 12px;
+  font-size: 17px;
+  font-weight: 800;
 }
-.as-of-weather {
+.card {
+  background: #fff;
+  border: 1px solid #e2e8e9;
+  border-radius: 12px;
+  box-shadow: 0 5px 20px rgba(19, 43, 49, 0.05);
   min-width: 0;
 }
-.as-of {
+.card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 15px 19px;
+  border-bottom: 1px solid #e2e8e9;
+}
+.card-title {
   margin: 0;
-  font-size: 13px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.3px;
 }
-.weather-line {
-  margin: 4px 0 0;
-  font-size: 13px;
-  color: #334155;
-  min-height: 20px;
+.card-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
 }
-.staff-wall {
-  margin-bottom: 14px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--erp-border, #e5e7eb);
+.head-link {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--erp-accent, #007e73);
+  text-decoration: none;
+}
+.section-count {
+  padding: 1px 9px;
+  border-radius: 999px;
+  background: #eceef3;
+  font-size: 12px;
+  font-weight: 600;
+  color: #4a5468;
+}
+.workspace-summary {
+  margin: 0;
+}
+.metric-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+  align-items: stretch;
+}
+.metric-group {
+  border: 1px solid #e2e8e9;
+  border-radius: 12px;
+  padding: 15px 17px;
+  background: #fff;
+  box-shadow: 0 5px 20px rgba(19, 43, 49, 0.05);
+  min-width: 0;
+}
+.metric-group-title {
+  margin: 0 0 13px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 800;
+  color: #1b2b32;
+}
+.metric-group-title::before {
+  content: '';
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  background: var(--group-dot, var(--erp-accent));
+}
+.metric-group-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 13px 10px;
+}
+.metric-group-item {
+  min-width: 0;
+}
+.metric-group-label {
+  display: block;
+  font-size: 12px;
+  line-height: 1.3;
+  color: #5f7178;
+  white-space: nowrap;
+}
+.metric-group-value {
+  display: block;
+  margin-top: 5px;
+  font-size: 21px;
+  font-weight: 800;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  color: #1b2b32;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.metric-group-value.danger {
+  color: #a52e41;
+}
+.metric-group-value.warn {
+  color: #85500f;
+}
+.metric-group-sub {
+  margin-left: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #5f7178;
+}
+.metric-group.tone-overview {
+  --group-dot: #2f7f71;
+}
+.metric-group.tone-shipping {
+  --group-dot: #c9606c;
+}
+.metric-group.tone-materials {
+  --group-dot: #d98a3d;
+}
+.metric-group.tone-production {
+  --group-dot: #6f7fd0;
+}
+.metric-group.tone-approvals {
+  --group-dot: #7d9299;
+}
+/* 计数条：一行显示，窄屏可横向滚动 */
+.metric-grid {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(84px, 1fr);
+  overflow-x: auto;
+  background: #fff;
+  border: 1px solid #e2e8e9;
+  border-radius: 12px;
+  box-shadow: 0 5px 20px rgba(19, 43, 49, 0.05);
+}
+.metric-card {
+  border: 0;
+  background: transparent;
+  padding: 13px 6px;
+  min-width: 0;
+  text-align: center;
+  font: inherit;
+  cursor: pointer;
+  --metric-tone: #0f5e54;
+  box-shadow: inset 0 -2px 0 transparent;
+  transition: background 0.15s ease, box-shadow 0.15s ease;
+}
+.metric-card + .metric-card {
+  border-left: 1px solid #edf1f2;
+}
+.metric-card:hover {
+  background: var(--erp-accent-softer, #f1f8f6);
+}
+.metric-card.active {
+  background: var(--erp-accent-soft, #e0f1ed);
+  box-shadow: inset 0 -2px 0 var(--erp-accent);
+}
+.metric-value {
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  color: var(--metric-tone);
+}
+.metric-label {
+  margin-top: 4px;
+  font-size: 12px;
+  white-space: nowrap;
+  color: #5f7178;
+}
+.tone-must,
+.tone-danger {
+  --metric-tone: #a52e41;
+}
+.tone-warn {
+  --metric-tone: #b5561c;
+}
+.metric-card.is-zero {
+  --metric-tone: #9aa9ae;
+}
+.dash-columns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 17px;
+  align-items: flex-start;
+}
+.dash-col {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 17px;
+}
+.dash-left {
+  flex: 1.75 1 520px;
+}
+.dash-right {
+  flex: 1 1 300px;
+}
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+}
+.sort-hint {
+  margin-left: auto;
+  font-size: 12px;
+}
+.tag {
+  display: inline-block;
+  border-radius: 5px;
+  background: #e9eff1;
+  color: #4d6067;
+  padding: 4px 7px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.tag.red {
+  background: #fce8eb;
+  color: #a52e41;
+}
+.tag.org {
+  background: #fff1da;
+  color: #85500f;
+}
+.tag.grn {
+  background: #e0f3eb;
+  color: #136a52;
+}
+.tag.blu {
+  background: #e6effb;
+  color: #2a5f9f;
+}
+.tag.pur {
+  background: #eee8f8;
+  color: #6546a0;
+}
+.table-wrap {
+  max-height: 560px;
+  overflow: auto;
+}
+.prio-table {
+  width: 100%;
+  min-width: 520px;
+  border-collapse: collapse;
+  font-size: 14px;
+  white-space: nowrap;
+  text-align: left;
+}
+.prio-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #f8fafb;
+  color: #5f7178;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 12px 14px;
+  border-bottom: 1px solid #e2e8e9;
+}
+.prio-table td {
+  padding: 12px 14px;
+  border-bottom: 1px solid #edf1f2;
+}
+.prio-table tbody tr {
+  cursor: pointer;
+}
+.prio-table tbody tr:hover {
+  background: #f6faf9;
+}
+.prod {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.thumb {
+  width: 44px;
+  height: 44px;
+  border-radius: 9px;
+  background: #eef3f2;
+  border: 1px solid #e2e8e9;
+  display: grid;
+  place-items: center;
+  color: #7d9299;
+  flex: none;
+  overflow: hidden;
+}
+.thumb-img {
+  width: 100%;
+  height: 100%;
+}
+.prod-text {
+  min-width: 0;
+}
+.prod-text strong {
+  display: block;
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 700;
+}
+.prod-text small {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+}
+.chev {
+  color: #7d9299;
+  text-align: right;
+}
+.flow-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 10px;
+  padding: 16px 19px;
+}
+.flow-tile {
+  font: inherit;
+  text-align: left;
+  border: 1px solid #e2e8e9;
+  border-radius: 10px;
+  padding: 12px;
+  background: #fff;
+  cursor: pointer;
+}
+.flow-tile:hover,
+.flow-tile.active {
+  border-color: var(--erp-accent);
+  background: var(--erp-accent-softer, #f1f8f6);
+}
+.flow-label {
+  display: block;
+  font-size: 12px;
+}
+.flow-num {
+  display: block;
+  font-size: 22px;
+  font-weight: 800;
+  margin: 6px 0 10px;
+}
+.pg {
+  display: block;
+  height: 6px;
+  border-radius: 99px;
+  background: #e5ecec;
+  overflow: hidden;
+}
+.pg i {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: var(--erp-accent, #007e73);
+}
+.staff-wall .card-head {
+  margin-bottom: 12px;
 }
 .staff-wall-list {
   list-style: none;
   margin: 0;
-  padding: 0;
+  padding: 0 19px 16px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-height: 240px;
+  max-height: 320px;
   overflow: auto;
 }
 .staff-wall-item {
@@ -1618,10 +1758,6 @@ onBeforeUnmount(() => {
   font-size: 14px;
   color: #0f172a;
 }
-.staff-wall-item.is-on-leave .staff-wall-main strong {
-  font-size: 15px;
-  font-weight: 700;
-}
 .staff-wall-balance {
   font-size: 15px;
   font-weight: 700;
@@ -1639,423 +1775,14 @@ onBeforeUnmount(() => {
 .staff-status-select {
   width: 100%;
 }
-.must-see-toggle {
-  flex-shrink: 0;
-}
-.notif-hint {
-  margin-left: 6px;
-  font-size: 12px;
-  color: var(--erp-accent, #0f766e);
-}
-.ops-layout {
-  display: grid;
-  grid-template-columns: minmax(180px, 220px) minmax(0, 1fr) minmax(220px, 280px);
-  gap: 16px;
-  align-items: start;
-}
-.ops-side {
-  position: sticky;
-  top: 12px;
-  padding: 14px;
-}
-.ops-main {
-  min-width: 0;
-}
-.workspace-summary {
-  margin-bottom: 16px;
-}
-.metric-groups {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-  gap: 14px;
-}
-.metric-group {
-  border: 1px solid var(--erp-border, #e4e7ee);
-  border-radius: var(--erp-radius-lg, 12px);
-  padding: 14px 16px;
-  background: #fff;
-  box-shadow: var(--erp-shadow-panel);
-  min-width: 0;
-}
-.metric-group-title {
-  margin: 0 0 12px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--erp-ink, #1b2b32);
-}
-.metric-group-title::before {
-  content: '';
-  width: 8px;
-  height: 8px;
-  border-radius: 2px;
-  background: var(--group-dot, var(--erp-accent));
-}
-.metric-group-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px 10px;
-}
-.metric-group-item {
-  min-width: 0;
-}
-.metric-group-label {
-  display: block;
-  font-size: 12px;
-  line-height: 1.3;
-  color: var(--erp-muted, #5a6478);
-}
-.metric-group-value {
-  display: block;
-  font-size: 20px;
-  font-weight: 700;
-  line-height: 1.3;
-  font-variant-numeric: tabular-nums;
-  color: var(--erp-ink, #1b2b32);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.metric-group-sub {
-  margin-left: 6px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--erp-muted, #5a6478);
-}
-.metric-group.tone-overview {
-  --group-dot: var(--erp-accent);
-}
-.metric-group.tone-shipping {
-  --group-dot: var(--erp-stage-shipping, #db2777);
-}
-.metric-group.tone-materials {
-  --group-dot: #ea580c;
-}
-.metric-group.tone-production {
-  --group-dot: var(--erp-stage-production, #7c3aed);
-}
-.metric-group.tone-approvals {
-  --group-dot: #64748b;
-}
-/* 数字卡：一行显示，窄屏可横向滚动 */
-.metric-grid {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(68px, 1fr);
-  overflow-x: auto;
-  margin-bottom: 16px;
-  background: #fff;
-  border: 1px solid var(--erp-border, #e4e7ee);
-  border-radius: var(--erp-radius-lg, 12px);
-  box-shadow: var(--erp-shadow-panel);
-}
-.metric-card {
-  border: 0;
-  background: transparent;
-  padding: 14px 3px 12px;
-  min-width: 0;
-  text-align: center;
-  font: inherit;
-  cursor: pointer;
-  --metric-tone: var(--erp-accent);
-  box-shadow: inset 0 -2px 0 transparent;
-  transition: background 0.15s ease, box-shadow 0.15s ease;
-}
-.metric-card + .metric-card {
-  border-left: 1px solid #eceef3;
-}
-.metric-card:hover {
-  background: var(--erp-accent-softer, #f1f8f6);
-}
-.metric-card.active {
-  background: var(--erp-accent-soft, #e0f1ed);
-  box-shadow: inset 0 -2px 0 var(--erp-accent);
-}
-.metric-value {
-  font-size: 24px;
-  font-weight: 700;
-  line-height: 1.25;
-  font-variant-numeric: tabular-nums;
-  color: var(--metric-tone);
-}
-.metric-label {
-  margin-top: 2px;
-  font-size: 11px;
-  white-space: nowrap;
-  color: var(--erp-muted, #5a6478);
-}
-.tone-must,
-.tone-danger {
-  --metric-tone: #c81e1e;
-}
-.tone-warn {
-  --metric-tone: #c2410c;
-}
-.metric-card.is-zero {
-  --metric-tone: #848c9f;
-}
-.panel {
-  margin-bottom: 16px;
-}
-.todo-panel {
-  padding-top: 4px;
-}
-.section-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 12px;
-}
-.section-head .section-title {
-  margin: 0;
-}
-.view-toggle :deep(.el-button) {
-  padding: 8px 10px;
-}
-.section-title {
-  margin: 0 0 12px;
-  font-size: 16px;
-  font-weight: 650;
-}
-.section-title-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.section-count {
-  padding: 1px 9px;
-  border-radius: 999px;
-  background: #eceef3;
-  font-size: 12px;
-  font-weight: 600;
-  color: #4a5468;
-}
-.stage-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.stage-item {
-  width: 100%;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  background: #f6f7fa;
-  padding: 10px 12px;
-  font: inherit;
-  cursor: pointer;
-  text-align: left;
-}
-.stage-item:hover,
-.stage-item.active {
-  border-color: var(--erp-accent);
-  background: var(--erp-accent-softer, #f1f8f6);
-}
-.stage-name {
-  font-size: 13px;
-  color: #334155;
-}
-.stage-count {
-  font-weight: 700;
-  color: #0f172a;
-}
-.cover-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: 14px;
-  padding: 4px 2px 12px;
-}
-.cover-card {
-  display: flex;
-  flex-direction: column;
-  background: #fff;
-  border: 1px solid var(--erp-border, #e5e7eb);
-  border-radius: 12px;
-  overflow: hidden;
-  cursor: pointer;
-}
-.cover-card:hover {
-  border-color: var(--erp-accent, #0f766e);
-  box-shadow: var(--erp-shadow-md, 0 4px 14px rgba(15, 23, 42, 0.06));
-}
-.cover-media {
-  position: relative;
-  aspect-ratio: 4 / 3;
-  background: #f1f5f9;
-}
-.cover-img {
-  width: 100%;
-  height: 100%;
-  display: block;
-}
-.cover-img :deep(img) {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.cover-placeholder {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  height: 100%;
-  color: #94a3b8;
-  font-size: 13px;
-}
-.cover-body {
-  padding: 10px 12px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.cover-title {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.4;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.cover-meta {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.4;
-}
-.type-tag {
-  display: inline-flex;
-  padding: 2px 9px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 600;
-}
-.type-tag.delivery {
-  background: #eff6ff;
-  color: #1d4ed8;
-}
-.type-tag.milestone {
-  background: #f5f3ff;
-  color: #6d28d9;
-}
-.level-tag {
-  display: inline-block;
-  padding: 2px 9px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.level-tag.overdue {
-  background: #fdecec;
-  color: #a31515;
-}
-.level-tag.today {
-  background: #fff0e0;
-  color: #9a3c06;
-}
-.level-tag.soon {
-  background: #e9f1ff;
-  color: #1d4fb8;
-}
 .empty-hint {
-  margin-top: 8px;
+  margin: 8px 19px 14px;
   font-size: 13px;
 }
-.list-sentinel {
-  min-height: 24px;
-  margin-top: 8px;
-  text-align: center;
-  font-size: 13px;
-}
-.schedule-hint {
-  margin: -4px 0 12px;
-  font-size: 12px;
-}
-.schedule-days {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  max-height: calc(100vh - 220px);
-  overflow: auto;
-}
-.schedule-day-title {
-  margin: 0 0 6px;
-  font-size: 13px;
-  font-weight: 650;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.today-pill {
-  font-size: 11px;
-  font-weight: 600;
-  color: #ea580c;
-  background: #fff7ed;
-  border-radius: 999px;
-  padding: 1px 6px;
-}
-.schedule-items {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.schedule-item {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  border: 1px solid var(--erp-border, #e5e7eb);
-  border-radius: 8px;
-  background: #fff;
-  padding: 8px 10px;
-  cursor: pointer;
-  text-align: left;
-}
-.schedule-item:hover {
-  border-color: var(--erp-accent, #0f766e);
-}
-.schedule-item-text {
-  font-size: 13px;
-  color: #0f172a;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.schedule-open-btn {
-  width: 100%;
-  margin-top: 12px;
-}
-@media (max-width: 1200px) {
-  .ops-layout {
-    grid-template-columns: minmax(160px, 200px) minmax(0, 1fr);
-  }
-  .ops-side-right {
-    grid-column: 1 / -1;
-    position: static;
-  }
-  .schedule-days {
-    max-height: none;
-  }
+.prio-card :deep(.el-table) {
+  --el-table-header-bg-color: #f8fafb;
 }
 @media (max-width: 900px) {
-  .ops-layout {
-    grid-template-columns: 1fr;
-  }
-  .ops-side {
-    position: static;
-  }
   .metric-groups {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

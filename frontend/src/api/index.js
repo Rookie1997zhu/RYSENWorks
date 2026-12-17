@@ -90,6 +90,14 @@ export function orderWorkspaceSummaryApi() {
   return http.get('/orders/workspace-summary/')
 }
 
+export function workspaceExchangeRateApi() {
+  return http.get('/workspace/exchange-rate/')
+}
+
+export function workspaceWeatherHistoryApi(params) {
+  return http.get('/workspace/weather/history/', { params })
+}
+
 export function workspaceWeatherApi() {
   return http.get('/workspace/weather/')
 }
