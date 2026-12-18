@@ -85,7 +85,7 @@
 
 <script setup>
 // 付款记录：费用和工资共用。owner 是 { expense: id } 或 { wage_year, wage_month }。
-import { reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { payoutCreateApi, payoutDeleteApi, payoutUpdateApi, payoutsApi } from '@/api/accounting'
@@ -103,7 +103,6 @@ const ACCOUNTS = ['public', 'private']
 
 const items = ref([])
 const loading = ref(false)
-const busy = ref(false)
 const draft = reactive({ paid_on: '', amount: '', account: '', note: '' })
 
 async function load() {
@@ -124,21 +123,27 @@ const fillAmount = () => {
 }
 watch(() => props.limit, () => !touched.value && fillAmount(), { immediate: true })
 
-async function run(action) {
-  if (busy.value) return
-  busy.value = true
-  try {
-    await action()
-    await load()
-    emit('changed')
-    ElMessage.success(t('accounting.saved'))
-  } catch (e) {
-    // 超限等错误在 errors 里带具体原因，errorText 会优先显示
-    ElMessage.error(errorText(e, t('common.error')))
-    await load()
-  } finally {
-    busy.value = false
-  }
+// 保存排队依次执行：上一笔还在保存时再改的不会丢，每次各自提示
+const pending = ref(0)
+const busy = computed(() => pending.value > 0)
+let queue = Promise.resolve()
+function run(action) {
+  pending.value += 1
+  queue = queue.then(async () => {
+    try {
+      await action()
+      await load()
+      emit('changed')
+      ElMessage.success(t('accounting.saved'))
+    } catch (e) {
+      // 超限等错误带专用错误码，errorText 显示具体原因
+      ElMessage.error(errorText(e, t('common.error')))
+      await load()
+    } finally {
+      pending.value -= 1
+    }
+  })
+  return queue
 }
 
 const add = () =>

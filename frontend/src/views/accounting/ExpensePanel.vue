@@ -164,20 +164,25 @@ async function refresh() {
   emit('changed')
 }
 
-const busy = ref(false)
-async function run(action) {
-  if (busy.value) return
-  busy.value = true
-  try {
-    await action()
-    await refresh()
-    ElMessage.success(t('accounting.saved'))
-  } catch (e) {
-    // 超限时 errors.amount 带具体原因，errorText 优先显示
-    ElMessage.error(errorText(e, t('common.error')))
-  } finally {
-    busy.value = false
-  }
+// 单元格失焦即保存：保存排队依次执行，进行中再改的不会丢；每次各自提示成功或失败
+const pending = ref(0)
+const busy = computed(() => pending.value > 0)
+let queue = Promise.resolve()
+function run(action) {
+  pending.value += 1
+  queue = queue.then(async () => {
+    try {
+      await action()
+      await refresh()
+      ElMessage.success(t('accounting.saved'))
+    } catch (e) {
+      // 超限等错误带专用错误码，errorText 显示具体原因
+      ElMessage.error(errorText(e, t('common.error')))
+    } finally {
+      pending.value -= 1
+    }
+  })
+  return queue
 }
 
 const add = () =>
@@ -201,7 +206,10 @@ const add = () =>
 const patch = (item, data) => run(() => expenseUpdateApi(item.id, data))
 async function remove(item) {
   try {
-    await ElMessageBox.confirm(t('accounting.deleteConfirm'), t('common.delete'), { type: 'warning' })
+    const text = item.payout_count > 0
+      ? t('accounting.expense.deleteWithPayouts', { count: item.payout_count })
+      : t('accounting.deleteConfirm')
+    await ElMessageBox.confirm(text, t('common.delete'), { type: 'warning' })
   } catch {
     return
   }

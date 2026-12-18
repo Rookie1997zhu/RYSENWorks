@@ -25,7 +25,7 @@
     </el-form>
     <template #footer>
       <el-button @click="emit('close')">{{ t('common.cancel') }}</el-button>
-      <el-button type="primary" :loading="busy" :disabled="loading" @click="save">{{ t('common.save') }}</el-button>
+      <el-button type="primary" :loading="busy" :disabled="loading || !loaded" @click="save">{{ t('common.save') }}</el-button>
     </template>
   </el-dialog>
 </template>
@@ -43,6 +43,8 @@ const emit = defineEmits(['close', 'saved'])
 const { t } = useI18n()
 const ACCOUNTS = ['public', 'private']
 const loading = ref(false)
+// 没读到现有设置就不让保存，免得把表单里的 0 和空日期写回去
+const loaded = ref(false)
 const busy = ref(false)
 const form = reactive({ public_opening: '0', public_start: null, private_opening: '0', private_start: null, opening_loan: '0' })
 const clean = (text) => String(text ?? '').replace(/[,¥￥\s]/g, '') || '0'
@@ -51,9 +53,11 @@ watch(
   () => props.visible,
   async (open) => {
     if (!open) return
+    loaded.value = false
     loading.value = true
     try {
       Object.assign(form, (await accountSettingsApi()).data)
+      loaded.value = true
     } catch (e) {
       ElMessage.error(errorText(e, t('common.error')))
     } finally {
@@ -64,7 +68,7 @@ watch(
 )
 
 async function save() {
-  if (busy.value) return
+  if (busy.value || !loaded.value) return
   busy.value = true
   try {
     await accountSettingsSaveApi({

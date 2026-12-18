@@ -68,7 +68,7 @@
                 </template>
                 <template v-else>
                   <span class="tag un">{{ t('accounting.sales.pending') }}</span>
-                  <span class="muted small">{{ o.bom ? t('accounting.sales.bomIncomplete') : t('accounting.sales.noBom') }}</span>
+                  <span class="muted small">{{ o.has_bom ? t('accounting.sales.bomIncomplete') : t('accounting.sales.noBom') }}</span>
                 </template>
               </td>
               <td class="num" :class="{ muted: o.profit == null }">{{ formatMoney(o.profit) }}</td>
@@ -91,7 +91,8 @@
 
       <h4>{{ t('accounting.sales.noteTitle') }}</h4>
       <el-input v-model="note" type="textarea" :rows="2" maxlength="2000" :placeholder="t('accounting.sales.note')" />
-      <el-button class="save" type="primary" :loading="saving" :disabled="!loaded || note === savedNote" @click="saveNote">{{ t('common.save') }}</el-button>
+      <!-- 本月还没有记录时也能保存（备注可空），保存后才能上传凭证 -->
+      <el-button class="save" type="primary" :loading="saving" :disabled="!loaded || (recordId != null && note === savedNote)" @click="saveNote">{{ t('common.save') }}</el-button>
       <AttachmentBox owner-type="sales" :owner-id="recordId" />
     </div>
 
@@ -153,7 +154,10 @@ async function load() {
     totals.value = data.totals
     received.value = data.received
     recordId.value = data.record?.id ?? null
-    note.value = savedNote.value = data.record?.note ?? ''
+    // 只在没有未保存的修改时才用服务器上的备注覆盖输入框
+    const serverNote = data.record?.note ?? ''
+    if (note.value === savedNote.value) note.value = serverNote
+    savedNote.value = serverNote
     loaded.value = true
   } catch (e) {
     ElMessage.error(errorText(e, t('common.error')))
@@ -163,16 +167,20 @@ async function load() {
 }
 load()
 
-async function saveCost(order, value) {
-  if (loading.value) return
-  try {
-    await ledgerUpdateApi(order.order_id, { cost_override: value })
-    await load()
-    emit('changed')
-    ElMessage.success(t('accounting.saved'))
-  } catch (e) {
-    ElMessage.error(errorText(e, t('common.error')))
-  }
+// 成本失焦即保存：排队依次执行，上一笔还在保存时再改的不会丢
+let queue = Promise.resolve()
+function saveCost(order, value) {
+  queue = queue.then(async () => {
+    try {
+      await ledgerUpdateApi(order.order_id, { cost_override: value })
+      await load()
+      emit('changed')
+      ElMessage.success(t('accounting.saved'))
+    } catch (e) {
+      ElMessage.error(errorText(e, t('common.error')))
+    }
+  })
+  return queue
 }
 
 async function saveNote() {

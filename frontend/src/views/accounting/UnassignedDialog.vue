@@ -13,7 +13,7 @@
         <tbody>
           <tr v-for="item in items" :key="`${item.type}-${item.id}`">
             <td>{{ item.date }}</td>
-            <td>{{ t(`accounting.flow.unassignedItem.${item.type}`) }} · {{ item.title }}</td>
+            <td>{{ t(`accounting.flow.unassignedItem.${item.type}`) }} · {{ flowLabel(t, item) }}</td>
             <td class="num">{{ formatMoney2(item.amount) }}</td>
             <td>
               <el-select size="small" class="f-account" :model-value="''" :placeholder="t('accounting.flow.pickAccount')" @change="(v) => assign(item, v)">
@@ -33,7 +33,7 @@ import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { cashflowUnassignedApi, paymentUpdateApi, payoutUpdateApi } from '@/api/accounting'
-import { errorText, formatMoney2 } from './money'
+import { errorText, flowLabel, formatMoney2 } from './money'
 
 const props = defineProps({ visible: { type: Boolean, default: false } })
 const emit = defineEmits(['close', 'changed'])

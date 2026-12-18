@@ -19,7 +19,7 @@
           <div class="kv"><span>{{ t('accounting.flow.accounts.public') }}</span><b :class="{ auto: balances.public != null }">{{ formatMoney2(balances.public) }}</b></div>
           <div class="kv"><span>{{ t('accounting.flow.accounts.private') }}</span><b :class="{ auto: balances.private != null }">{{ formatMoney2(balances.private) }}</b></div>
           <div class="kv"><span>{{ t('accounting.summary.balances.total') }}</span><b>{{ formatMoney2(balances.total) }}</b></div>
-          <p class="hint">{{ balances.as_of ? t('accounting.summary.balances.asOf', { date: balances.as_of }) : t('accounting.summary.balances.unset') }}</p>
+          <p class="hint">{{ balances.total == null ? t('accounting.summary.balances.unset') : t('accounting.summary.balances.asOf', { date: balances.as_of }) }}</p>
         </div>
         <div class="panel">
           <h3>{{ t('accounting.summary.unpaid.title') }}</h3>

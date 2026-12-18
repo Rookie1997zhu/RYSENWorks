@@ -64,7 +64,7 @@
                   </template>
                   <template v-else>
                     <td></td><td></td><td></td>
-                    <td class="num">{{ formatMoney2(row.amount) }}</td><td>{{ row.date }}</td><td>{{ row.title }}</td><td>{{ row.payee }}</td>
+                    <td class="num">{{ formatMoney2(row.amount) }}</td><td>{{ row.date }}</td><td>{{ flowLabel(t, row) }}</td><td>{{ row.payee }}</td>
                   </template>
                   <td class="num bal">{{ formatMoney2(row.balance) }}</td>
                   <td class="src">
@@ -104,7 +104,7 @@ import { cashEntryDeleteApi, cashflowApi } from '@/api/accounting'
 import AccountSettingsDialog from './AccountSettingsDialog.vue'
 import CashEntryDialog from './CashEntryDialog.vue'
 import UnassignedDialog from './UnassignedDialog.vue'
-import { errorText, formatMoney2 } from './money'
+import { errorText, flowLabel, formatMoney2 } from './money'
 
 const props = defineProps({ year: { type: Number, required: true } })
 const emit = defineEmits(['changed'])
@@ -148,7 +148,16 @@ async function load() {
     if (mine === seq) loading.value = false
   }
 }
-watch([account, () => props.year, month], () => route.name === 'accounting-flow' && load(), { immediate: true })
+// 换账户 / 年 / 月时先清空，加载失败也不会留着别的账户的流水
+watch(
+  [account, () => props.year, month],
+  () => {
+    if (route.name !== 'accounting-flow') return
+    flow.value = null
+    load()
+  },
+  { immediate: true },
+)
 
 function setQuery(patch) {
   router.replace({ query: { ...route.query, year: props.year, ...patch, ...(patch.month === 0 ? { month: undefined } : {}) } })
@@ -182,7 +191,7 @@ async function removeEntry(row) {
 
 function sourceText(row) {
   const link = row.link || {}
-  if (link.order_id) return t('accounting.flow.receipt')
+  if (link.order_id) return t('accounting.flow.receipt', { no: link.order_no })
   if (!link.tab || !link.month) return ''
   const tab = t(`accounting.flow.tabs.${link.tab}`)
   return t('accounting.flow.sources.payout', { month: link.month, tab })
@@ -190,7 +199,8 @@ function sourceText(row) {
 function openLink(row) {
   const link = row.link
   if (!link) return
-  if (link.order_id) router.push({ name: 'accounting-ledger', query: { year: props.year } })
+  // 台账按下单日期归年：去订单所在的那一年
+  if (link.order_id) router.push({ name: 'accounting-ledger', query: { year: link.year || props.year } })
   else router.push({ name: 'accounting-month', params: { month: link.month }, query: { tab: link.tab, year: link.year } })
 }
 </script>
