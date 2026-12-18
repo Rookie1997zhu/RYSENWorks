@@ -1,6 +1,11 @@
 <template>
   <div v-loading="!summary">
     <template v-if="summary">
+      <div class="report-bar">
+        <el-button :loading="exporting" :disabled="exporting" @click="exportReport">
+          {{ t('accounting.summary.exportReport') }}
+        </el-button>
+      </div>
       <div class="blocks">
         <div class="panel">
           <h3>{{ t('accounting.summary.customer.title') }}</h3>
@@ -109,13 +114,29 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { ElMessage } from 'element-plus'
+import { reportExportApi } from '@/api/accounting'
+import { saveBlob } from '@/utils/fileDownload'
 import BarCompareChart from './BarCompareChart.vue'
-import { formatMoney, formatMoney2 } from './money'
+import { errorText, formatMoney, formatMoney2 } from './money'
 
 const props = defineProps({ year: { type: Number, required: true }, summary: { type: Object, default: null } })
 const { t } = useI18n()
+
+const exporting = ref(false)
+async function exportReport() {
+  exporting.value = true
+  try {
+    const blob = await reportExportApi(props.year)
+    saveBlob(blob, t('accounting.summary.exportReportName', { year: props.year }))
+  } catch (e) {
+    ElMessage.error(errorText(e, t('common.error')))
+  } finally {
+    exporting.value = false
+  }
+}
 
 const ROWS = ['sales', 'sales_cost', 'management', 'production', 'social', 'labor', 'rent', 'meal', 'sample', 'defect', 'other', 'total_cost', 'profit']
 const STRONG = ['sales', 'labor', 'total_cost', 'profit']
@@ -128,6 +149,7 @@ const charts = computed(() => [
 </script>
 
 <style scoped>
+.report-bar { display: flex; justify-content: flex-end; margin-bottom: 14px; }
 .blocks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 14px; margin-bottom: 14px; }
 .blocks .panel { min-width: 0; }
 .payables { margin-bottom: 14px; }

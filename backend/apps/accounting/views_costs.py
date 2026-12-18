@@ -2,7 +2,7 @@ import os
 from decimal import Decimal
 
 from django.db import transaction
-from django.http import FileResponse
+from django.http import FileResponse, HttpResponse
 from rest_framework.parsers import FormParser, MultiPartParser
 
 from apps.audit.models import AuditLog
@@ -24,6 +24,7 @@ from .serializers import (
     invalid,
 )
 from .payouts import expenseRows, overLimit
+from .report_export import buildReportWorkbook
 from .order_costs import monthSales
 from .summary import yearSummary
 from .views_base import AccountingView, RecordDetailView, notFound, removeAttachments
@@ -190,3 +191,16 @@ class SummaryView(AccountingView):
         if not query.is_valid():
             return invalid(query, request)
         return ok(yearSummary(query.validated_data["year"]), request=request)
+
+
+class ReportExportView(AccountingView):
+    """按财务报表格式导出一年的会计数据（13 张表）。"""
+
+    def post(self, request):
+        serializer = SummaryQuerySerializer(data=request.data)
+        if not serializer.is_valid():
+            return invalid(serializer, request)
+        content = buildReportWorkbook(serializer.validated_data["year"])
+        response = HttpResponse(content, content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        response["Content-Disposition"] = 'attachment; filename="report.xlsx"'
+        return response

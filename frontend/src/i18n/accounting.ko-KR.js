@@ -192,6 +192,8 @@ export default {
     payoutsHint: '급여는 월 단위로 함께 지급하며, 여기에 건별로 기록합니다. 합계는 이번 달 지급예정액을 넘을 수 없습니다.',
   },
   summary: {
+    exportReport: '재무보고서 내보내기',
+    exportReportName: '재무보고서-{year}.xlsx',
     salesChart: '월별 매출 비교',
     profitChart: '월별 이익 비교',
     table: '월별 손익 요약',

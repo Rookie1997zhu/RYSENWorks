@@ -6,6 +6,8 @@ export const ledgerApi = (params) => http.get(`${base}/ledger/`, { params })
 export const ledgerUpdateApi = (orderId, payload) => http.patch(`${base}/ledger/${orderId}/`, payload)
 export const ledgerExportApi = (payload) =>
   http.post(`${base}/ledger/export/`, payload, { responseType: 'blob', timeout: UPLOAD_TIMEOUT })
+export const reportExportApi = (year) =>
+  http.post(`${base}/report/export/`, { year }, { responseType: 'blob', timeout: UPLOAD_TIMEOUT })
 export const ledgerSettleApi = (order_ids, settled) => http.post(`${base}/ledger/settle/`, { order_ids, settled })
 export const paymentsApi = (orderId) => http.get(`${base}/ledger/${orderId}/payments/`)
 export const paymentCreateApi = (orderId, payload) => http.post(`${base}/ledger/${orderId}/payments/`, payload)

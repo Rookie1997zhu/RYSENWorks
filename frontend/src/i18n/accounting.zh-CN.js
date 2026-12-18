@@ -192,6 +192,8 @@ export default {
     payoutsHint: '工资按月一起发放，这里一笔一笔记；合计不能超过本月应发。',
   },
   summary: {
+    exportReport: '导出财务报表',
+    exportReportName: '财务报表-{year}.xlsx',
     salesChart: '月度销售对比',
     profitChart: '月度利润对比',
     table: '月度损益汇总',

@@ -21,6 +21,7 @@ urlpatterns = [
     path("cashflow/settings/", views_cashflow.SettingsView.as_view()),
     path("attachments/", views_costs.AttachmentListView.as_view()),
     path("summary/", views_costs.SummaryView.as_view()),
+    path("report/export/", views_costs.ReportExportView.as_view()),
     path("payroll/<int:year>/<int:month>/", views_payroll.PayrollMonthView.as_view()),
     path("payroll/<int:year>/<int:month>/<int:employee_id>/", views_payroll.PayView.as_view()),
     path("employees/", views_payroll.EmployeeListView.as_view()),
