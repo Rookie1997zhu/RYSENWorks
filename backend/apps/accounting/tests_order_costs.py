@@ -41,6 +41,30 @@ class OrderCostTests(AccountingTestCase):
         self._bom(order, plan=None, missing=True)
         self.assertEqual(orderCost(order)[:2], (None, ""))
 
+    def test_unusable_confirmed_bom_falls_back_to_draft(self):
+        order = self.makeOrder("C-4", quantity=10)
+        self._bom(order, status="draft", plan=None, amounts=("2",))
+        Bom.objects.create(order=order, status="confirmed", plan_quantity=10)          # 已确认但没有明细，不可用
+        order = ledgerOrders().get(pk=order.pk)
+        cost, source, bom = orderCost(order)
+        self.assertEqual((cost, source, bom["draft"]), (Decimal("20.00"), "bom_draft", True))
+
+    def test_bom_cost_rounds_half_up(self):
+        order = self.makeOrder("C-5", quantity=1)
+        self._bom(order, plan=1, amounts=("0.125",))
+        self.assertEqual(orderCost(order)[0], Decimal("0.13"))                       # 银行家舍入会得 0.12
+
+    def test_month_sales_flags_bom_without_quantity(self):
+        order = self.makeOrder("C-6", quantity=None, start_date=date(2026, 7, 3))
+        OrderLedger.objects.create(order=order, amount_override=Decimal("80"))
+        self._bom(order, plan=None)
+        self.makeOrder("C-7", start_date=date(2026, 7, 4))                          # 没有 BOM
+        data = self.client.get(f"{BASE}sales/2026/7/").data["data"]
+        self.assertEqual(data["totals"]["missing_count"], 2)
+        rows = {o["order_no"]: o for o in data["orders"]}
+        self.assertEqual((rows["C-6"]["cost"], rows["C-6"]["bom"], rows["C-6"]["has_bom"]), (None, None, True))
+        self.assertFalse(rows["C-7"]["has_bom"])
+
     def test_manual_zero_is_a_real_value(self):
         order = self.makeOrder("C-3")
         OrderLedger.objects.create(order=order, cost_override=Decimal("0"))

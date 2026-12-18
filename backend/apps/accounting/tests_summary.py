@@ -153,6 +153,25 @@ class SummaryTests(AccountingTestCase):
         self.assertEqual(self._get()["customer"],
                          {"order_amount": "300.00", "received": "100.00", "outstanding": "200.00"})
 
+    def test_monthly_sales_add_up_to_ledger_order_amount(self):
+        from apps.proformas.models import ProformaInvoice, ProformaInvoiceItem
+
+        self._sales(2026, 2, "300.10")
+        self._sales(2026, 5, "700")
+        draft = self.makeOrder("K-PI", start_date=date(2026, 5, 9))                 # 只有草稿 PI
+        pi = ProformaInvoice.objects.create(order=draft, customer=self.customer, status="draft")
+        ProformaInvoiceItem.objects.create(proforma=pi, quantity=Decimal("3"), unit_price=Decimal("12.5"))
+        self._sales(2025, 12, "999")                                                # 别的年份不算
+        data = self._get()
+        sales = sum((Decimal(m["sales"]) for m in data["months"]), Decimal("0"))
+        self.assertEqual(sales, Decimal(data["customer"]["order_amount"]))
+        self.assertEqual(sales, Decimal("1037.60"))
+
+    def test_payable_keys_cover_every_category(self):
+        from .summary import PAYABLE_KEYS
+
+        self.assertEqual(set(Expense.Category.values) | {"payroll"}, set(PAYABLE_KEYS))
+
     def test_payables_query_count_fixed(self):
         def count():
             with CaptureQueriesContext(connection) as ctx:

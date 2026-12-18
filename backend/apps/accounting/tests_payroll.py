@@ -1,7 +1,7 @@
 from datetime import time
 from decimal import Decimal
 
-from .models import Attendance, Employee, MonthlyPay
+from .models import Attendance, Employee, MonthlyPay, Payout
 from .tests_base import AccountingTestCase
 from .views_payroll import attendanceHours
 
@@ -93,7 +93,8 @@ class PayrollTests(AccountingTestCase):
         self.assertEqual(post("150", "private").status_code, 201)
         totals = self.client.get(f"{BASE}payroll/2026/3/").data["data"]["totals"]
         self.assertEqual((totals["labor"], totals["paid"], totals["unpaid"]), ("500.00", "450.00", "50.00"))
-        self.assertEqual(post("50.01", "public").status_code, 400)  # 已付不能大于应发
+        over = post("50.01", "public")
+        self.assertEqual((over.status_code, over.data["code"]), (400, "ACCOUNTING_PAID_OVER_AMOUNT"))  # 已付不能大于应发
         self.assertEqual(post("50.00", "public").status_code, 201)
         # PATCH 不把自己算进“其他已付”：已付满 500，把 300 改成 300 仍可，改成 300.01 不行
         url = f"{BASE}payouts/{first.data['data']['id']}/"
@@ -102,5 +103,12 @@ class PayrollTests(AccountingTestCase):
         self.assertEqual(self.client.patch(url, {"amount": "250"}, format="json").status_code, 200)
         e = Employee.objects.get(name="乙")
         # 应发不能降到已发以下
-        self.assertEqual(self.client.put(f"{BASE}payroll/2026/3/{e.id}/", {"amount": "100"}, format="json").status_code, 400)
+        lowered = self.client.put(f"{BASE}payroll/2026/3/{e.id}/", {"amount": "100"}, format="json")
+        self.assertEqual((lowered.status_code, lowered.data["code"]), (400, "ACCOUNTING_WAGE_BELOW_PAID"))
         self.assertEqual(self.client.put(f"{BASE}payroll/2026/3/{e.id}/", {"amount": "150"}, format="json").status_code, 200)
+
+    def test_wage_payout_on_month_without_pay_rows(self):
+        res = self.client.post(f"{BASE}payouts/", {"wage_year": 2026, "wage_month": 7, "paid_on": "2026-08-10",
+                                                   "amount": "1", "account": "public"}, format="json")
+        self.assertEqual((res.status_code, res.data["code"]), (400, "ACCOUNTING_PAID_OVER_AMOUNT"))
+        self.assertFalse(Payout.objects.exists())

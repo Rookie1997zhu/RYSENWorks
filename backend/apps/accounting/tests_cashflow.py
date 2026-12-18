@@ -1,8 +1,9 @@
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
+from django.utils import timezone
 
 from apps.audit.models import AuditLog
 
@@ -75,13 +76,38 @@ class CashflowTests(AccountingTestCase):
         self.assertEqual(loanOutstanding(date(2026, 4, 30)), Decimal("1150"))
         self.assertEqual(asOf(2025), date(2025, 12, 31))
 
+    def test_loan_outstanding_ignores_entries_before_start(self):
+        self._entry(account="private", kind="loan_in", entry_on="2026-03-28", amount="200", title="股东借款")
+        s = AccountingSettings.load(); s.private_start = date(2026, 4, 1); s.save()
+        self.assertEqual(loanOutstanding(date(2026, 4, 30)), Decimal("1000"))
+        s.private_start = None; s.save()
+        self.assertEqual(loanOutstanding(date(2026, 4, 30)), Decimal("1000"))
+        s.private_start = date(2026, 3, 28); s.save()
+        self.assertEqual(loanOutstanding(date(2026, 4, 30)), Decimal("1200"))
+
+    def test_same_day_rows_keep_creation_order(self):
+        day = date(2026, 3, 25)
+        Payment.objects.create(order=self.order, paid_on=day, amount=Decimal("40"), account="public", remitter="同日收款")
+        Payout.objects.create(expense=self.rent, paid_on=day, amount=Decimal("300"), account="public")
+        self._entry(entry_on="2026-03-25", amount="7", title="同日手动")
+        rows = [r for r in self._flow()["rows"] if r["date"] == "2026-03-25"]
+        self.assertEqual([(r["source"], r["balance"]) for r in rows],
+                         [("receipt", "1340.00"), ("payout", "1040.00"), ("manual", "1047.00")])
+
+    def test_current_balance_null_when_start_in_future(self):
+        s = AccountingSettings.load(); s.public_start = timezone.localdate() + timedelta(days=1); s.save()
+        self.assertIsNone(self._flow(month=None, year=s.public_start.year)["current_balance"])
+
     def test_unconfigured_account_and_early_entry(self):
         s = AccountingSettings.load(); s.private_start = None; s.save()
         flow = self._flow("private")
         self.assertEqual((flow["configured"], flow["rows"]), (False, []))
         self.assertIsNone(balances(date(2026, 12, 31))["private"])
-        self.assertEqual(self._entry(account="private").status_code, 400)
-        self.assertEqual(self._entry(entry_on="2026-02-28").status_code, 400)        # 早于起算日期
+        unset = self._entry(account="private")
+        self.assertEqual((unset.status_code, unset.data["code"]), (400, "ACCOUNTING_ACCOUNT_NOT_SET"))
+        early = self._entry(entry_on="2026-02-28")                                   # 早于起算日期
+        self.assertEqual((early.status_code, early.data["code"]), (400, "ACCOUNTING_BEFORE_START"))
+        self.assertIn("entry_on", early.data["errors"])
 
     def test_new_receipt_requires_account_and_staff_forbidden(self):
         order = self.makeOrder("F-2")
@@ -113,8 +139,12 @@ class CashflowTests(AccountingTestCase):
                          ("1000.00", [], "1000.00"))
 
     def test_balances_before_start_and_total(self):
-        self.assertEqual(balances(date(2026, 2, 1)), {"public": Decimal("1000"), "private": Decimal("0"),
-                                                      "total": Decimal("1000")})
+        # 起算日期晚于 on 的账户那时还不存在：为 None，不拿期初余额充数
+        self.assertEqual(balances(date(2026, 2, 1)), {"public": None, "private": None, "total": None})
+        self.assertEqual(balances(date(2026, 3, 1))["public"], Decimal("1000"))
+        s = AccountingSettings.load(); s.private_start = date(2026, 4, 1); s.save()
+        self.assertEqual(balances(date(2026, 3, 31))["private"], None)
+        s.private_start = date(2026, 3, 1); s.save()
         self.assertEqual(balances(date(2026, 3, 31))["public"], Decimal("1300"))
         s = AccountingSettings.load(); s.public_start = s.private_start = None; s.save()
         self.assertEqual(balances(date(2026, 3, 31)), {"public": None, "private": None, "total": None})
@@ -127,6 +157,8 @@ class CashflowTests(AccountingTestCase):
         hint = unassigned()
         self.assertEqual((hint["count"], hint["amount"]), (2, "78.00"))
         self.assertEqual({(i["type"], i["title"]) for i in hint["items"]}, {("payout", "房租水电 · 厂房租金"), ("payment", "ACME")})
+        fields = {i["type"]: (i["category"], i["detail"], i["wage_month"]) for i in hint["items"]}
+        self.assertEqual(fields, {"payout": ("rent", "厂房租金", None), "payment": ("receipt", "F-1", None)})
         s = AccountingSettings.load(); s.public_start = s.private_start = None; s.save()
         self.assertEqual(unassigned(), {"count": 0, "amount": "0.00", "items": []})
         res = self.client.get(f"{BASE}cashflow/unassigned/")
@@ -138,14 +170,23 @@ class CashflowTests(AccountingTestCase):
         Payout.objects.create(expense=goods, paid_on=date(2026, 3, 6), amount=Decimal("10"), account="public")
         self._entry()
         rows = self._flow()["rows"]
+        old = self.makeOrder("F-0", start_date=date(2025, 12, 20))        # 上一年的订单，今年收款
+        Payment.objects.create(order=old, paid_on=date(2026, 3, 7), amount=Decimal("5"), account="public", remitter="老客户")
+        rows = self._flow()["rows"]
         by = {r["title"]: r for r in rows}
-        self.assertEqual(by["代付方"]["link"], {"order_id": self.order.id})
+        self.assertEqual(by["代付方"]["link"], {"order_id": self.order.id, "order_no": "F-1", "year": 2026})
+        self.assertEqual(by["老客户"]["link"], {"order_id": old.id, "order_no": "F-0", "year": 2025})
         self.assertEqual(by["房租水电 · 厂房租金"]["link"], {"year": 2026, "month": 3, "tab": "rent"})
         self.assertEqual((by["货款 · 纸箱"]["payee"], by["房租水电 · 厂房租金"]["payee"]), ("某供应商", ""))
+        fields = lambda r: (r["category"], r["detail"], r["wage_month"])  # noqa: E731
+        self.assertEqual(fields(by["代付方"]), ("receipt", "F-1", None))
+        self.assertEqual(fields(by["房租水电 · 厂房租金"]), ("rent", "厂房租金", None))
+        self.assertEqual(fields(by["货款 · 纸箱"]), ("goods", "纸箱", None))
         self.assertIsNone(by["退税款"]["link"])
         self.assertEqual(by["退税款"]["entry_id"], CashEntry.objects.get().id)
         april = self._flow(month=4)["rows"][0]
         self.assertEqual((april["title"], april["link"]), ("工资 · 3月", {"year": 2026, "month": 3, "tab": "payroll"}))
+        self.assertEqual(fields(april), ("payroll", "", 3))
 
     def test_receipt_title_falls_back_to_customer(self):
         Payment.objects.create(order=self.order, paid_on=date(2026, 3, 4), amount=Decimal("1"), account="public")
@@ -157,9 +198,9 @@ class CashflowTests(AccountingTestCase):
         self.assertEqual(self._entry(**{**transfer, "to_account": None}).status_code, 400)
         self.assertEqual(self._entry(**{**transfer, "entry_on": "2026-02-01"}).status_code, 400)
         s = AccountingSettings.load(); s.private_start = date(2026, 3, 25); s.save()
-        self.assertEqual(self._entry(**transfer).status_code, 400)                                 # 早于转入账户起算日
+        self.assertEqual(self._entry(**transfer).data["code"], "ACCOUNTING_BEFORE_START")          # 早于转入账户起算日
         s.private_start = None; s.save()
-        self.assertEqual(self._entry(**transfer).status_code, 400)                                 # 转入账户未设置
+        self.assertEqual(self._entry(**transfer).data["code"], "ACCOUNTING_ACCOUNT_NOT_SET")       # 转入账户未设置
         self.assertEqual(CashEntry.objects.count(), 0)
 
     def test_transfer_creates_linked_pair_and_ignores_direction(self):
@@ -176,12 +217,14 @@ class CashflowTests(AccountingTestCase):
         pk = self._entry(kind="transfer", amount="300", title="转", to_account="private").data["data"]["id"]
         other = CashEntry.objects.exclude(pk=pk).get()
         for row in (pk, other.id):
-            self.assertEqual(self.client.patch(f"{BASE}cashflow/entries/{row}/", {"amount": "1"}, format="json").status_code, 400)
+            res = self.client.patch(f"{BASE}cashflow/entries/{row}/", {"amount": "1"}, format="json")
+            self.assertEqual((res.status_code, res.data["code"]), (400, "ACCOUNTING_TRANSFER_LOCKED"))
         normal = self._entry().data["data"]["id"]
         res = self.client.patch(f"{BASE}cashflow/entries/{normal}/", {"amount": "60", "title": "新"}, format="json")
         self.assertEqual((res.status_code, CashEntry.objects.get(pk=normal).amount), (200, Decimal("60")))
         self.assertEqual(self.client.patch(f"{BASE}cashflow/entries/{normal}/", {"entry_on": "2026-01-01"}, format="json").status_code, 400)
-        self.assertEqual(self.client.patch(f"{BASE}cashflow/entries/{normal}/", {"kind": "transfer"}, format="json").status_code, 400)
+        res = self.client.patch(f"{BASE}cashflow/entries/{normal}/", {"kind": "transfer"}, format="json")
+        self.assertEqual((res.status_code, res.data["code"]), (400, "ACCOUNTING_TRANSFER_LOCKED"))
         self.assertEqual(self.client.patch(f"{BASE}cashflow/entries/{normal}/", {"kind": "loan_out"}, format="json").status_code, 200)
         self.assertEqual(CashEntry.objects.get(pk=normal).direction, "out")
 

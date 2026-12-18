@@ -1,7 +1,8 @@
 from decimal import ROUND_HALF_UP, Decimal
 
-from django.db.models import Sum
+from django.db.models import Prefetch, Sum
 
+from apps.boms.models import BomItem
 from apps.boms.serializers import computeSummary
 
 from .amounts import money, orderAmount
@@ -70,7 +71,9 @@ def _bomPublic(bom):
 
 
 def _salesOrders():
-    return ledgerOrders().select_related("customer", "ledger").prefetch_related("proforma_invoices__items", "boms__items")
+    # BOM 明细只取 bomCost / computeSummary 用到的字段，不带大文本列
+    items = Prefetch("boms__items", queryset=BomItem.objects.only("id", "bom", "amount", "price_missing"))
+    return ledgerOrders().select_related("customer", "ledger").prefetch_related("proforma_invoices__items", items)
 
 
 def _orderRow(order):
@@ -88,6 +91,7 @@ def _orderRow(order):
         "cost": money(cost),
         "cost_source": costSource,
         "bom": _bomPublic(bom),
+        "has_bom": bool(order.boms.all()),       # 有 BOM 但算不出（缺数量等）时区别于“没有 BOM”
         "profit": money(profit),
         "margin": _ratioText(_ratio(profit, amount)),
         "_amount": amount,

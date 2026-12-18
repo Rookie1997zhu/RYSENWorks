@@ -1,7 +1,9 @@
 from datetime import date
 from decimal import Decimal
 from io import BytesIO
+from unittest.mock import patch
 
+from django.utils import timezone
 from openpyxl import load_workbook
 
 from .models import (
@@ -278,3 +280,34 @@ class ReportExportTests(AccountingTestCase):
                     if isinstance(cell.value, str) and cell.value.startswith("="):
                         seen += 1
         self.assertGreaterEqual(seen, 3)           # 以 = 开头的文字原样保留，只是不当公式
+
+    def test_account_sheet_ends_at_summary_balance_and_skips_future_rows(self):
+        real = timezone.localdate
+
+        def fixed(value=None, timezone=None):
+            return date(2026, 6, 15) if value is None else real(value, timezone)
+
+        s = AccountingSettings.load()
+        s.public_opening, s.public_start = Decimal("1000"), date(2026, 1, 1)
+        s.save()
+        order = self._order("A-1", "900")
+        Payment.objects.create(order=order, paid_on=date(2026, 3, 3), amount=Decimal("500"), account="public")
+        CashEntry.objects.create(account="public", direction="out", entry_on=date(2026, 6, 15), amount=Decimal("20"),
+                                 title="当天", kind="other")
+        CashEntry.objects.create(account="public", direction="in", entry_on=date(2026, 9, 1), amount=Decimal("77"),
+                                 title="未来的流水", kind="other")
+        with patch("django.utils.timezone.localdate", side_effect=fixed):
+            book = self._book()
+        rows = self._values(book["公账"])
+        self.assertFalse(any("未来的流水" in [str(c) for c in r] for r in rows))
+        self.assertEqual(rows[-1][7], 1480)
+        self.assertEqual(self._labels(book["汇总"])["公账明细(余额)-(은행세부정보)："], rows[-1][7])
+
+    def test_orders_grand_total_uses_outstanding_with_overpaid_order(self):
+        a = self._order("V-1", "900")
+        self._order("V-2", "100", start=date(2026, 4, 1))
+        Payment.objects.create(order=a, paid_on=date(2026, 3, 3), amount=Decimal("1000"))   # 多付 100
+        rows = self._values(self._book()["订单"])
+        grand = next(r for r in rows if r[0] == "总计")
+        self.assertEqual(grand[4:7], [1000, 1000, 100])
+        self.assertEqual(grand[6], float(yearSummary(2026)["customer"]["outstanding"]))

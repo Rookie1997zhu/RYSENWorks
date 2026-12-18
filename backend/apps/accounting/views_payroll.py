@@ -12,7 +12,7 @@ from .audit import recordAccountingAudit
 from .ledger import ZERO
 from .models import Attendance, Employee, MonthlyPay
 from .payouts import wageDue, wagePaid
-from .serializers import AttendanceSerializer, EmployeeSerializer, PaySerializer, invalid
+from .serializers import WAGE_BELOW_PAID, AttendanceSerializer, EmployeeSerializer, PaySerializer, invalid
 from .views_base import AccountingView, RecordDetailView, createRecord, notFound
 from .views_costs import validPeriod
 
@@ -98,7 +98,7 @@ class PayView(AccountingView):
             oldAmount = Decimal("0") if created else pay.amount
             newDue = wageDue(year, month) - oldAmount + serializer.validated_data["amount"]
             if newDue < wagePaid(year, month):
-                return fail("VALIDATION_ERROR", "本月应发不能小于已发放金额", request=request)
+                return fail(WAGE_BELOW_PAID, "本月应发不能小于已发放金额", request=request)
             if created:
                 pay = MonthlyPay(employee=employee, year=year, month=month, group=employee.group)
             pay.amount = serializer.validated_data["amount"]

@@ -12,7 +12,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, Side
 from openpyxl.utils import get_column_letter
 
-from .cashflow import accountRows
+from .cashflow import accountRows, asOf
 from .export import ACCENT, BORDER, HEAD_FILL, MONEY_FORMAT, SUB_FILL, TOTAL_FILL, _day, _number, _text
 from .ledger import buildLedger
 from .models import Expense, MonthlyPay, Payment, Payout
@@ -215,7 +215,7 @@ def _ordersSheet(ws, year, ledger):
                              _number(sub["balance"]), None, None, None], moneyCols=(5, 6, 7))
     totals = ledger["totals"]
     _totalRow(ws, line + 1, [GRAND_LABEL, None, None, None, _number(totals["order_amount"]),
-                             _number(totals["received"]), _number(totals["balance"]), None, None, None],
+                             _number(totals["received"]), _number(totals["outstanding"]), None, None, None],
               moneyCols=(5, 6, 7))
     ws.freeze_panes = "A3"
     _widths(ws, [20, 22, 30, 10, 16, 16, 16, 14, 14, 26])
@@ -225,7 +225,7 @@ def _accountSheet(ws, year, name, account, what):
     _title(ws, ACCOUNT_TITLE.format(year=year, name=name), len(ACCOUNT_HEADERS), rows=3)
     _head(ws, 4, [h.format(what=what) for h in ACCOUNT_HEADERS])
     _widths(ws, [16, 14, 24, 16, 14, 30, 22, 16, 28])
-    data = accountRows(account, year)
+    data = accountRows(account, year, until=asOf(year))     # 和汇总的余额截到同一天
     if not data["configured"]:
         return
     line = 5

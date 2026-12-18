@@ -36,7 +36,11 @@ class ExpensePayoutTests(AccountingTestCase):
         self.assertEqual(Payout.objects.filter(expense_id=eid, account="private").count(), 1)
         over = self.client.post(f"{BASE}payouts/", {"expense": eid, "paid_on": "2026-03-31", "amount": "0.01", "account": "public"}, format="json")
         self.assertEqual(over.status_code, 400)                      # 已付不能大于金额
-        self.assertEqual(self.client.patch(f"{BASE}expenses/{eid}/", {"amount": "99"}, format="json").status_code, 400)  # 金额不能小于已付
+        self.assertEqual(over.data["code"], "ACCOUNTING_PAID_OVER_AMOUNT")
+        self.assertIn("amount", over.data["errors"])
+        lowered = self.client.patch(f"{BASE}expenses/{eid}/", {"amount": "99"}, format="json")
+        self.assertEqual((lowered.status_code, lowered.data["code"]), (400, "ACCOUNTING_AMOUNT_BELOW_PAID"))  # 金额不能小于已付
+        self.assertIn("amount", lowered.data["errors"])
         no_account = self.client.post(f"{BASE}payouts/", {"expense": eid, "paid_on": "2026-03-31", "amount": "1"}, format="json")
         self.assertEqual(no_account.status_code, 400)                # 新付款必须选账户
 
@@ -69,6 +73,10 @@ class ExpensePayoutTests(AccountingTestCase):
             {"paid_on": "2026-03-30", "amount": "100.01", "account": "public"},  # 超过金额
         ):
             self.assertEqual(self._expense(first_payout=bad).status_code, 400, bad)
+        over = self._expense(first_payout={"paid_on": "2026-03-30", "amount": "100.01", "account": "public"})
+        self.assertEqual(over.data["code"], "ACCOUNTING_PAID_OVER_AMOUNT")
+        self.assertEqual(self._expense(first_payout={"paid_on": "2026-03-30", "amount": "1"}).data["code"],
+                         "VALIDATION_ERROR")                         # 普通校验错误仍是通用码
         self.assertEqual(Expense.objects.count(), 0)
         self.assertEqual(Payout.objects.count(), 0)
 
@@ -81,7 +89,8 @@ class ExpensePayoutTests(AccountingTestCase):
         eid = self._expense().data["data"]["id"]
         a = self.client.post(f"{BASE}payouts/", {"expense": eid, "paid_on": "2026-03-12", "amount": "60", "account": "public"}, format="json").data["data"]["id"]
         self.client.post(f"{BASE}payouts/", {"expense": eid, "paid_on": "2026-03-13", "amount": "30", "account": "public"}, format="json")
-        self.assertEqual(self.client.patch(f"{BASE}payouts/{a}/", {"amount": "71"}, format="json").status_code, 400)
+        res = self.client.patch(f"{BASE}payouts/{a}/", {"amount": "71"}, format="json")
+        self.assertEqual((res.status_code, res.data["code"]), (400, "ACCOUNTING_PAID_OVER_AMOUNT"))
         self.assertEqual(self.client.patch(f"{BASE}payouts/{a}/", {"amount": "70"}, format="json").status_code, 200)
         self.assertEqual(self._rows()["totals"]["unpaid"], "0.00")
 

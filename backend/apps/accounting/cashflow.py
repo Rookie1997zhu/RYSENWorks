@@ -7,6 +7,7 @@ from django.db.models import Sum
 from django.utils import timezone
 
 from .amounts import money
+from .ledger import orderDate
 from .models import Account, AccountingSettings, CashEntry, Payment, Payout
 
 ZERO = Decimal("0")
@@ -28,12 +29,12 @@ def _sum(queryset) -> Decimal:
 
 
 def balances(on: date) -> dict:
-    """截至 on（含）每个账户的余额；没设起算日期的账户为 None，合计只加已设置的。"""
+    """截至 on（含）每个账户的余额；没设起算日期、或起算日期晚于 on 的账户为 None，合计只加有值的。"""
     settings = AccountingSettings.load()
     result = {}
     for account in ACCOUNTS:
         start, opening = accountSetup(settings, account)
-        if start is None:
+        if start is None or start > on:
             result[account] = None
             continue
         dated = {"paid_on__gte": start, "paid_on__lte": on}
@@ -47,12 +48,16 @@ def balances(on: date) -> dict:
 
 
 def loanOutstanding(on: date) -> Decimal:
-    entries = CashEntry.objects.filter(entry_on__lte=on)
-    return (
-        AccountingSettings.load().opening_loan
-        + _sum(entries.filter(kind=CashEntry.Kind.LOAN_IN))
-        - _sum(entries.filter(kind=CashEntry.Kind.LOAN_OUT))
-    )
+    """期初未还借款加减截至 on 的借入、还款；和流水一样只看各账户起算日期以后的。"""
+    settings = AccountingSettings.load()
+    total = settings.opening_loan
+    for account in ACCOUNTS:
+        start = accountSetup(settings, account)[0]
+        if start is None:
+            continue
+        entries = CashEntry.objects.filter(account=account, entry_on__gte=start, entry_on__lte=on)
+        total += _sum(entries.filter(kind=CashEntry.Kind.LOAN_IN)) - _sum(entries.filter(kind=CashEntry.Kind.LOAN_OUT))
+    return total
 
 
 def receiptTitle(payment) -> str:
@@ -68,10 +73,20 @@ def payoutTitle(payout) -> tuple[str, str]:
     return f"{expense.get_category_display()} · {expense.description}", payee
 
 
+def labelParts(payout=None, payment=None) -> dict:
+    """前端拼用途文字用的原料：类别（费用类别 / payroll / receipt）、明细（内容 / 订单号）、工资月份。"""
+    if payment is not None:
+        return {"category": "receipt", "detail": payment.order.order_no, "wage_month": None}
+    if payout.expense_id is None:
+        return {"category": "payroll", "detail": "", "wage_month": payout.wage_month}
+    return {"category": payout.expense.category, "detail": payout.expense.description, "wage_month": None}
+
+
 def _row(source, direction, day, amount, title, created, pk, **extra) -> dict:
     return {
         "source": source, "direction": direction, "date": day, "amount": amount, "title": title,
         "payee": "", "note": "", "kind": "", "entry_id": None, "link": None,
+        "category": "", "detail": "", "wage_month": None,
         "_order": (day, created, pk), **extra,
     }
 
@@ -81,8 +96,9 @@ def _receiptRows(account, start, end):
         "order__customer"
     )
     for p in payments:
+        link = {"order_id": p.order_id, "order_no": p.order.order_no, "year": orderDate(p.order).year}
         yield _row("receipt", "in", p.paid_on, p.amount, receiptTitle(p), p.created_at, p.pk,
-                   note=p.note, link={"order_id": p.order_id})
+                   note=p.note, link=link, **labelParts(payment=p))
 
 
 def _payoutRows(account, start, end):
@@ -94,7 +110,8 @@ def _payoutRows(account, start, end):
         else:
             source = "payout"
             link = {"year": p.expense.year, "month": p.expense.month, "tab": p.expense.category}
-        yield _row(source, "out", p.paid_on, p.amount, title, p.created_at, p.pk, payee=payee, note=p.note, link=link)
+        yield _row(source, "out", p.paid_on, p.amount, title, p.created_at, p.pk, payee=payee, note=p.note, link=link,
+                   **labelParts(payout=p))
 
 
 def _manualRows(account, start, end):
@@ -118,10 +135,13 @@ def _public(row) -> dict:
     return out
 
 
-def accountRows(account: str, year: int, month: int | None = None) -> dict:
+def accountRows(account: str, year: int, month: int | None = None, until: date | None = None) -> dict:
+    """until：只列到这一天（含），导出时用 asOf(year) 截断，让最后的剩余金额等于合计页余额。"""
     label = "month" if month else "year"
     first = date(year, month or 1, 1)
     end = (date(year + 1, 1, 1) if not month or month == 12 else date(year, month + 1, 1)) - timedelta(days=1)
+    if until is not None:
+        end = min(end, until)
     settings = AccountingSettings.load()
     start, opening = accountSetup(settings, account)
     if start is None:
@@ -158,10 +178,12 @@ def unassigned() -> dict:
     since = min(starts)
     items = []
     for p in Payout.objects.filter(account="", paid_on__gte=since).select_related("expense"):
-        items.append({"type": "payout", "id": p.pk, "date": p.paid_on, "amount": p.amount, "title": payoutTitle(p)[0]})
+        items.append({"type": "payout", "id": p.pk, "date": p.paid_on, "amount": p.amount, "title": payoutTitle(p)[0],
+                      **labelParts(payout=p)})
     receipts = Payment.objects.filter(account="", paid_on__gte=since).select_related("order__customer")
     for p in receipts:
-        items.append({"type": "payment", "id": p.pk, "date": p.paid_on, "amount": p.amount, "title": receiptTitle(p)})
+        items.append({"type": "payment", "id": p.pk, "date": p.paid_on, "amount": p.amount, "title": receiptTitle(p),
+                      **labelParts(payment=p)})
     items.sort(key=lambda item: (item["date"], item["type"], item["id"]))
     return {
         "count": len(items),

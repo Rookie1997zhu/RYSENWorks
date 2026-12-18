@@ -8,6 +8,7 @@ from .audit import recordAccountingAudit
 from .cashflow import accountRows, unassigned
 from .models import AccountingSettings, CashEntry
 from .serializers import (
+    TRANSFER_LOCKED,
     AccountingSettingsSerializer,
     CashEntrySerializer,
     CashEntryCreateSerializer,
@@ -70,7 +71,7 @@ class EntryDetailView(RecordDetailView):
     def patch(self, request, pk):
         entry = self._find(pk)
         if entry is not None and entry.kind == CashEntry.Kind.TRANSFER:
-            return fail("VALIDATION_ERROR", "账户互转不能修改，请删除后重新录入", request=request)
+            return fail(TRANSFER_LOCKED, "账户互转不能修改，请删除后重新录入", request=request)
         return super().patch(request, pk)
 
     def delete(self, request, pk):

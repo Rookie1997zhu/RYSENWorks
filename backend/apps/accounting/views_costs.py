@@ -14,6 +14,7 @@ from .audit import recordAccountingAudit
 from .ledger import ledgerOrders
 from .models import AccountingAttachment, CashEntry, Expense, MonthlyPay, MonthlySales, Payment, Payout
 from .serializers import (
+    PAID_OVER_AMOUNT,
     AttachmentOwnerSerializer,
     AttachmentSerializer,
     ExpenseQuerySerializer,
@@ -96,7 +97,7 @@ class ExpenseListView(AccountingView):
             if not first.is_valid():
                 return invalid(first, request)
             if overLimit(serializer.validated_data["amount"], Decimal("0"), first.validated_data["amount"]):
-                return fail("VALIDATION_ERROR", "已付金额不能大于应付金额", request=request)
+                return fail(PAID_OVER_AMOUNT, "已付金额不能大于应付金额", request=request)
         with transaction.atomic():
             expense = serializer.save()
             recordAccountingAudit(

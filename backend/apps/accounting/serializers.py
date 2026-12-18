@@ -19,6 +19,14 @@ from .models import (
 )
 from .payouts import expensePaid, overLimit, wageDue, wagePaid
 
+# 会计金额校验的专用错误码：前端按码取中韩文案（accounting.errors.*），说清为什么不能保存
+PAID_OVER_AMOUNT = "ACCOUNTING_PAID_OVER_AMOUNT"
+AMOUNT_BELOW_PAID = "ACCOUNTING_AMOUNT_BELOW_PAID"
+WAGE_BELOW_PAID = "ACCOUNTING_WAGE_BELOW_PAID"
+ACCOUNT_NOT_SET = "ACCOUNTING_ACCOUNT_NOT_SET"
+BEFORE_START = "ACCOUNTING_BEFORE_START"
+TRANSFER_LOCKED = "ACCOUNTING_TRANSFER_LOCKED"
+
 
 class LedgerQuerySerializer(serializers.Serializer):
     year_from = serializers.IntegerField(min_value=2000, max_value=2100)
@@ -85,7 +93,7 @@ class ExpenseSerializer(serializers.ModelSerializer):
         elif pick("settlement"):
             raise serializers.ValidationError({"settlement": "只有货款可以选择结算方式"})
         if current is not None and "amount" in attrs and attrs["amount"] < expensePaid(current.pk):
-            raise serializers.ValidationError({"amount": "金额不能小于已付金额"})
+            raise serializers.ValidationError({"amount": "金额不能小于已付金额"}, code=AMOUNT_BELOW_PAID)
         return attrs
 
 
@@ -119,11 +127,11 @@ class PayoutSerializer(serializers.ModelSerializer):
         if expense is not None and overLimit(
             expense.amount, expensePaid(expense.pk, current.pk if current else None), pick("amount")
         ):
-            raise serializers.ValidationError({"amount": "已付金额不能大于应付金额"})
+            raise serializers.ValidationError({"amount": "已付金额不能大于应付金额"}, code=PAID_OVER_AMOUNT)
         if hasWage and overLimit(
             wageDue(year, month), wagePaid(year, month, current.pk if current else None), pick("amount")
         ):
-            raise serializers.ValidationError({"amount": "已付金额不能大于应付金额"})
+            raise serializers.ValidationError({"amount": "已付金额不能大于应付金额"}, code=PAID_OVER_AMOUNT)
         return attrs
 
 
@@ -156,16 +164,16 @@ class CashEntrySerializer(serializers.ModelSerializer):
     def _checkStart(self, account, day, field):
         start = getattr(AccountingSettings.load(), f"{account}_start")
         if start is None:
-            raise serializers.ValidationError({field: "该账户还没有设置起算日期"})
+            raise serializers.ValidationError({field: "该账户还没有设置起算日期"}, code=ACCOUNT_NOT_SET)
         if day < start:
-            raise serializers.ValidationError({"entry_on": "日期不能早于该账户的起算日期"})
+            raise serializers.ValidationError({"entry_on": "日期不能早于该账户的起算日期"}, code=BEFORE_START)
 
     def validate(self, attrs):
         current = self.instance
         pick = lambda name: attrs[name] if name in attrs else getattr(current, name, None)  # noqa: E731
         kind = pick("kind") or CashEntry.Kind.OTHER
         if current is not None and kind == CashEntry.Kind.TRANSFER:
-            raise serializers.ValidationError({"kind": "账户互转不能修改，请删除后重新录入"})
+            raise serializers.ValidationError({"kind": "账户互转不能修改，请删除后重新录入"}, code=TRANSFER_LOCKED)
         forced = {CashEntry.Kind.LOAN_IN: "in", CashEntry.Kind.LOAN_OUT: "out"}.get(kind)
         direction = forced or pick("direction")
         if kind != CashEntry.Kind.TRANSFER and not direction:
@@ -236,5 +244,23 @@ class SummaryQuerySerializer(serializers.Serializer):
     year = serializers.IntegerField(min_value=2000, max_value=2100)
 
 
+def _accountingError(errors):
+    """errors 里第一条带会计专用错误码的 ErrorDetail；没有则为 None。"""
+    values = errors.values() if isinstance(errors, dict) else errors if isinstance(errors, list) else [errors]
+    for value in values:
+        if isinstance(value, (dict, list)):
+            found = _accountingError(value)
+        else:
+            code = getattr(value, "code", None)
+            found = value if isinstance(code, str) and code.startswith("ACCOUNTING_") else None
+        if found is not None:
+            return found
+    return None
+
+
 def invalid(serializer, request):
-    return fail("VALIDATION_ERROR", "校验失败", errors=serializer.errors, request=request)
+    errors = serializer.errors
+    found = _accountingError(errors)
+    if found is not None:
+        return fail(found.code, str(found), errors=errors, request=request)
+    return fail("VALIDATION_ERROR", "校验失败", errors=errors, request=request)
