@@ -5,6 +5,7 @@ class Migration(migrations.Migration):
 
     dependencies = [("accounting", "0009_payables_data")]
 
+    # 注意：反向迁移在有数据的表上会失败（0009 的反向是 noop，spent_on 加回来后不能为空）。
     operations = [
         migrations.AlterField(model_name="expense", name="year", field=models.PositiveSmallIntegerField()),
         migrations.AlterField(model_name="expense", name="month", field=models.PositiveSmallIntegerField()),

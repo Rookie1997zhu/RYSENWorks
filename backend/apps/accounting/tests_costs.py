@@ -63,6 +63,13 @@ class ExpenseTests(AccountingTestCase):
             self.assertEqual(res.status_code, 201, res.data)
         res = self.client.get(f"{BASE}expenses/", {"year": 2026, "month": 3, "category": "rent"})
         self.assertEqual([(r["year"], r["month"]) for r in res.data["data"]["items"]], [(2026, 3)])
+        for month in (0, 13):
+            res = self.client.post(
+                f"{BASE}expenses/",
+                {"category": "rent", "year": 2026, "month": month, "description": "x", "amount": "10"},
+                format="json",
+            )
+            self.assertEqual(res.status_code, 400, month)
         pk = Expense.objects.first().id
         self.assertEqual(self.client.patch(f"{BASE}expenses/{pk}/", {"amount": "12"}, format="json").status_code, 200)
         self.assertEqual(self.client.delete(f"{BASE}expenses/{pk}/").status_code, 200)

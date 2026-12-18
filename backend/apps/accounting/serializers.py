@@ -58,6 +58,8 @@ class SalesSerializer(serializers.ModelSerializer):
 
 
 class ExpenseSerializer(serializers.ModelSerializer):
+    year = serializers.IntegerField(min_value=2000, max_value=2100)
+    month = serializers.IntegerField(min_value=1, max_value=12)
     amount = serializers.DecimalField(min_value=Decimal("0.01"), **MONEY)
 
     class Meta:
