@@ -181,6 +181,10 @@ export default {
     deactivateConfirm: '删除员工 {name}？有工资或考勤记录的员工只会停用，历史保留。',
     inactive: '已停用',
     empty: '还没有员工',
+    totalPaid: '已付',
+    totalUnpaid: '未付',
+    payoutsTitle: '发放记录',
+    payoutsHint: '工资按月一起发放，这里一笔一笔记；合计不能超过本月应发。',
   },
   summary: {
     salesChart: '月度销售对比',

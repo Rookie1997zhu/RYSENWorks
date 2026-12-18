@@ -181,6 +181,10 @@ export default {
     deactivateConfirm: '{name} 직원을 삭제할까요? 급여·근태 기록이 있으면 비활성 처리되고 기록은 남습니다.',
     inactive: '비활성',
     empty: '직원이 없습니다',
+    totalPaid: '지급액',
+    totalUnpaid: '미지급',
+    payoutsTitle: '지급 기록',
+    payoutsHint: '급여는 월 단위로 함께 지급하며, 여기에 건별로 기록합니다. 합계는 이번 달 지급예정액을 넘을 수 없습니다.',
   },
   summary: {
     salesChart: '월별 매출 비교',

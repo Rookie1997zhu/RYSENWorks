@@ -7,6 +7,8 @@
       <span>{{ t('accounting.payroll.groups.management') }} <b>{{ formatMoney(totals?.management) }}</b></span>
       <span>{{ t('accounting.payroll.groups.production') }} <b>{{ formatMoney(totals?.production) }}</b></span>
       <span>{{ t('accounting.cards.labor') }} <b>{{ formatMoney(totals?.labor) }}</b></span>
+      <span>{{ t('accounting.payroll.totalPaid') }} <b class="auto">{{ formatMoney(totals?.paid) }}</b></span>
+      <span>{{ t('accounting.payroll.totalUnpaid') }} <b :class="{ neg: Number(totals?.unpaid) > 0 }">{{ formatMoney(totals?.unpaid) }}</b></span>
     </div>
 
     <p v-if="!loading && !employees.length" class="muted">{{ t('accounting.payroll.empty') }}</p>
@@ -78,6 +80,10 @@
         {{ t('accounting.payroll.addEmployee') }}
       </el-button>
     </div>
+
+    <h3 class="payouts-title">{{ t('accounting.payroll.payoutsTitle') }}</h3>
+    <p class="muted small">{{ t('accounting.payroll.payoutsHint') }}</p>
+    <PayoutList :owner="{ wage_year: year, wage_month: month }" :limit="totals?.unpaid || ''" @changed="onPayoutChanged" />
   </div>
 </template>
 
@@ -95,8 +101,9 @@ import {
   payrollApi,
 } from '@/api/accounting'
 import AttachmentBox from './AttachmentBox.vue'
+import PayoutList from './PayoutList.vue'
 import { defaultDate } from './dates'
-import { errorText, formatMoney } from './money'
+import { errorText, formatMoney2 as formatMoney } from './money'
 
 const props = defineProps({ year: { type: Number, required: true }, month: { type: Number, required: true } })
 const emit = defineEmits(['changed'])
@@ -125,6 +132,12 @@ async function load() {
 }
 load()
 
+// 发放记录变化后：刷新本月合计，并通知上方的应付小结和未付角标
+async function onPayoutChanged() {
+  await load()
+  emit('changed')
+}
+
 const busy = ref(false)
 async function run(action) {
   if (busy.value) return
@@ -135,7 +148,9 @@ async function run(action) {
     emit('changed')
     ElMessage.success(t('accounting.saved'))
   } catch (e) {
+    // 被拒绝时（如本月应发小于已发）显示后端提示，并恢复输入框里的旧值
     ElMessage.error(errorText(e, t('common.error')))
+    await load()
   } finally {
     busy.value = false
   }
@@ -193,6 +208,9 @@ h3 { margin: 0 0 6px; font-size: 16px; }
 .small { font-size: 12px; }
 .sums { display: flex; flex-wrap: wrap; gap: 20px; margin: 10px 0 14px; font-size: 13px; }
 .sums b { font-size: 18px; margin-left: 4px; }
+.auto { color: #2a5f9f; }
+.neg { color: #a52e41; }
+.payouts-title { margin-top: 18px; }
 .emp { padding: 10px 0; border-top: 1px solid var(--erp-border); }
 .line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
 .line.add { padding: 10px; margin: 10px 0 0; border: 1px dashed var(--erp-border); border-radius: 8px; }
