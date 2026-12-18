@@ -5,12 +5,13 @@ from django.db.models import Q
 
 from apps.audit.models import AuditLog
 from apps.audit.services import snapshot
-from apps.common.response import ok
+from apps.common.response import fail, ok
 
 from .amounts import money
 from .audit import recordAccountingAudit
 from .ledger import ZERO
 from .models import Attendance, Employee, MonthlyPay
+from .payouts import wageDue, wagePaid
 from .serializers import AttendanceSerializer, EmployeeSerializer, PaySerializer, invalid
 from .views_base import AccountingView, RecordDetailView, createRecord, notFound
 from .views_costs import validPeriod
@@ -66,6 +67,7 @@ class PayrollMonthView(AccountingView):
                 }
             )
         labor = totals["management"] + totals["production"]
+        paid = wagePaid(year, month)
         return ok(
             {
                 "employees": employees,
@@ -73,6 +75,8 @@ class PayrollMonthView(AccountingView):
                     "management": money(totals["management"]),
                     "production": money(totals["production"]),
                     "labor": money(labor),
+                    "paid": money(paid),
+                    "unpaid": money(labor - paid),
                 },
             },
             request=request,
@@ -91,6 +95,10 @@ class PayView(AccountingView):
             pay = MonthlyPay.objects.filter(employee=employee, year=year, month=month).first()
             created = pay is None
             before = {} if created else snapshot(pay, PAY_FIELDS)
+            oldAmount = Decimal("0") if created else pay.amount
+            newDue = wageDue(year, month) - oldAmount + serializer.validated_data["amount"]
+            if newDue < wagePaid(year, month):
+                return fail("VALIDATION_ERROR", "本月应发不能小于已发放金额", request=request)
             if created:
                 pay = MonthlyPay(employee=employee, year=year, month=month, group=employee.group)
             pay.amount = serializer.validated_data["amount"]

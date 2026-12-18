@@ -64,8 +64,11 @@ def wageDue(year: int, month: int) -> Decimal:
     return sum((p.amount for p in MonthlyPay.objects.filter(year=year, month=month)), ZERO)
 
 
-def wagePaid(year: int, month: int) -> Decimal:
-    return sum((p.amount for p in Payout.objects.filter(wage_year=year, wage_month=month)), ZERO)
+def wagePaid(year: int, month: int, excludePayoutId=None) -> Decimal:
+    qs = Payout.objects.filter(wage_year=year, wage_month=month)
+    if excludePayoutId is not None:
+        qs = qs.exclude(pk=excludePayoutId)
+    return sum((p.amount for p in qs), ZERO)
 
 
 def overLimit(limit: Decimal, others_paid: Decimal, amount: Decimal) -> bool:

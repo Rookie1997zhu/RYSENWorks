@@ -15,7 +15,7 @@ from .models import (
     Payment,
     Payout,
 )
-from .payouts import expensePaid, overLimit
+from .payouts import expensePaid, overLimit, wageDue, wagePaid
 
 
 class LedgerQuerySerializer(serializers.Serializer):
@@ -109,6 +109,10 @@ class PayoutSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("付款记录必须对应一条费用，或一个工资月份（年和月）")
         if expense is not None and overLimit(
             expense.amount, expensePaid(expense.pk, current.pk if current else None), pick("amount")
+        ):
+            raise serializers.ValidationError({"amount": "已付金额不能大于应付金额"})
+        if hasWage and overLimit(
+            wageDue(year, month), wagePaid(year, month, current.pk if current else None), pick("amount")
         ):
             raise serializers.ValidationError({"amount": "已付金额不能大于应付金额"})
         return attrs

@@ -49,7 +49,7 @@ class PayrollTests(AccountingTestCase):
         data = self._month()
         row = data["employees"][0]
         self.assertEqual((row["pay"]["amount"], row["days"], row["hours"]), ("13000.00", 1, "8.0"))
-        self.assertEqual(data["totals"], {"management": "13000.00", "production": "0.00", "labor": "13000.00"})
+        self.assertEqual(data["totals"], {"management": "13000.00", "production": "0.00", "labor": "13000.00", "paid": "0.00", "unpaid": "13000.00"})
 
     def test_duplicate_day_rejected(self):
         self.assertEqual(self._attend().status_code, 201)
@@ -81,3 +81,26 @@ class PayrollTests(AccountingTestCase):
         self.assertEqual(self._pay().status_code, 403)
         self.assertEqual(self._attend().status_code, 403)
         self.assertEqual(self.client.post(f"{BASE}employees/", {}, format="json").status_code, 403)
+
+    def test_wage_payouts(self):
+        for name, amount in (("甲", "300"), ("乙", "200")):
+            e = Employee.objects.create(name=name, group="production")
+            self.client.put(f"{BASE}payroll/2026/3/{e.id}/", {"amount": amount}, format="json")
+        post = lambda amount, account: self.client.post(f"{BASE}payouts/", {
+            "wage_year": 2026, "wage_month": 3, "paid_on": "2026-04-10", "amount": amount, "account": account}, format="json")
+        first = post("300", "public")
+        self.assertEqual(first.status_code, 201)
+        self.assertEqual(post("150", "private").status_code, 201)
+        totals = self.client.get(f"{BASE}payroll/2026/3/").data["data"]["totals"]
+        self.assertEqual((totals["labor"], totals["paid"], totals["unpaid"]), ("500.00", "450.00", "50.00"))
+        self.assertEqual(post("50.01", "public").status_code, 400)  # 已付不能大于应发
+        self.assertEqual(post("50.00", "public").status_code, 201)
+        # PATCH 不把自己算进“其他已付”：已付满 500，把 300 改成 300 仍可，改成 300.01 不行
+        url = f"{BASE}payouts/{first.data['data']['id']}/"
+        self.assertEqual(self.client.patch(url, {"amount": "300"}, format="json").status_code, 200)
+        self.assertEqual(self.client.patch(url, {"amount": "300.01"}, format="json").status_code, 400)
+        self.assertEqual(self.client.patch(url, {"amount": "250"}, format="json").status_code, 200)
+        e = Employee.objects.get(name="乙")
+        # 应发不能降到已发以下
+        self.assertEqual(self.client.put(f"{BASE}payroll/2026/3/{e.id}/", {"amount": "100"}, format="json").status_code, 400)
+        self.assertEqual(self.client.put(f"{BASE}payroll/2026/3/{e.id}/", {"amount": "150"}, format="json").status_code, 200)
