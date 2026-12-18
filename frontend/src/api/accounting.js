@@ -18,6 +18,11 @@ export const expenseCreateApi = (payload) => http.post(`${base}/expenses/`, payl
 export const expenseUpdateApi = (id, payload) => http.patch(`${base}/expenses/${id}/`, payload)
 export const expenseDeleteApi = (id) => http.delete(`${base}/expenses/${id}/`)
 
+export const payoutsApi = (params) => http.get(`${base}/payouts/`, { params })
+export const payoutCreateApi = (payload) => http.post(`${base}/payouts/`, payload)
+export const payoutUpdateApi = (id, payload) => http.patch(`${base}/payouts/${id}/`, payload)
+export const payoutDeleteApi = (id) => http.delete(`${base}/payouts/${id}/`)
+
 export const payrollApi = (year, month) => http.get(`${base}/payroll/${year}/${month}/`)
 export const paySaveApi = (year, month, employeeId, amount) =>
   http.put(`${base}/payroll/${year}/${month}/${employeeId}/`, { amount })
