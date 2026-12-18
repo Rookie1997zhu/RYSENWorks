@@ -23,7 +23,7 @@ from .serializers import (
 )
 from .views_base import AccountingView, RecordDetailView, notFound
 
-LEDGER_FIELDS = ("amount_override", "shipped_on", "note", "settled")
+LEDGER_FIELDS = ("amount_override", "cost_override", "shipped_on", "note", "settled")
 
 
 def _coverThumb(order):

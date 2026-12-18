@@ -2,34 +2,13 @@ from decimal import Decimal
 
 from django.db.models import Sum
 
-from .amounts import money, orderAmount
-from .ledger import ZERO, ledgerOrders
-from .models import Expense, MonthlyPay, MonthlySales, Payment
+from .amounts import money
+from .ledger import ZERO
+from .models import Expense, MonthlyPay, MonthlySales
 
 
 def ratio(value: Decimal) -> str:
     return f"{value.quantize(Decimal('0.0001'))}"
-
-
-def monthReference(year: int, month: int) -> dict:
-    """销售录入页旁的只读参考数字。"""
-    orders = (
-        ledgerOrders()
-        .filter(ordered_on__year=year, ordered_on__month=month)
-        .select_related("ledger")
-        .prefetch_related("proforma_invoices__items")
-    )
-    amounts = [orderAmount(order)[0] for order in orders]
-    received = Payment.objects.filter(paid_on__year=year, paid_on__month=month).aggregate(v=Sum("amount"))["v"]
-    record = MonthlySales.objects.filter(year=year, month=month).first()
-    margin = None
-    if record and record.sales_amount:
-        margin = ratio((record.sales_amount - record.sales_cost) / record.sales_amount)
-    return {
-        "order_amount": money(sum((a for a in amounts if a is not None), ZERO)),
-        "received": money(received or ZERO),
-        "gross_margin": margin,
-    }
 
 
 AMOUNT_KEYS = ("sales", "sales_cost", "management", "production", "labor", "rent", "sample", "defect", "other",

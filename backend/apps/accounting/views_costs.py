@@ -24,11 +24,12 @@ from .serializers import (
     invalid,
 )
 from .payouts import expenseRows, overLimit
-from .summary import monthReference, yearSummary
+from .order_costs import monthSales
+from .summary import yearSummary
 from .views_base import AccountingView, RecordDetailView, notFound, removeAttachments
 from .views_payouts import PAYOUT_FIELDS
 
-SALES_FIELDS = ("sales_amount", "sales_cost", "note")
+SALES_FIELDS = ("note",)
 EXPENSE_FIELDS = [f for f in ExpenseSerializer.Meta.fields if f != "id"]
 ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".pdf", ".xlsx", ".xls", ".csv", ".docx", ".doc"}
 MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
@@ -52,10 +53,7 @@ class SalesView(AccountingView):
             return notFound(request)
         record = MonthlySales.objects.filter(year=year, month=month).first()
         return ok(
-            {
-                "record": SalesSerializer(record).data if record else None,
-                "reference": monthReference(year, month),
-            },
+            {**monthSales(year, month), "record": SalesSerializer(record).data if record else None},
             request=request,
         )
 

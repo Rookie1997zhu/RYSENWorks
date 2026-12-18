@@ -26,6 +26,7 @@ class LedgerQuerySerializer(serializers.Serializer):
 
 class LedgerUpdateSerializer(serializers.Serializer):
     amount_override = serializers.DecimalField(required=False, allow_null=True, min_value=0, **MONEY)
+    cost_override = serializers.DecimalField(required=False, allow_null=True, min_value=0, **MONEY)
     shipped_on = serializers.DateField(required=False, allow_null=True)
     note = serializers.CharField(required=False, allow_blank=True, max_length=2000)
 
@@ -52,12 +53,9 @@ class SettleSerializer(serializers.Serializer):
 
 
 class SalesSerializer(serializers.ModelSerializer):
-    sales_amount = serializers.DecimalField(min_value=0, **MONEY)
-    sales_cost = serializers.DecimalField(min_value=0, **MONEY)
-
     class Meta:
         model = MonthlySales
-        fields = ("id", "sales_amount", "sales_cost", "note")
+        fields = ("id", "note")
 
 
 class ExpenseSerializer(serializers.ModelSerializer):

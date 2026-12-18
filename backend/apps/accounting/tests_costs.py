@@ -10,40 +10,33 @@ BASE = "/api/accounting/"
 
 
 class SalesTests(AccountingTestCase):
-    def _put(self, amount="1000", cost="590", month=3):
-        return self.client.put(
-            f"{BASE}sales/2026/{month}/", {"sales_amount": amount, "sales_cost": cost, "note": ""}, format="json"
-        )
+    def _put(self, note="n", month=3):
+        return self.client.put(f"{BASE}sales/2026/{month}/", {"note": note}, format="json")
 
     def _get(self, month=3):
         return self.client.get(f"{BASE}sales/2026/{month}/").data["data"]
 
-    def test_put_sales_creates_then_updates(self):
+    def test_put_note_creates_then_updates(self):
         self.assertIsNone(self._get()["record"])
-        self.assertEqual(self._put().status_code, 200)
-        self.assertEqual(self._put("2000").status_code, 200)
+        self.assertEqual(self._put("a").status_code, 200)
+        self.assertEqual(self._put("b").status_code, 200)
         self.assertEqual(MonthlySales.objects.count(), 1)
-        self.assertEqual(self._get()["record"]["sales_amount"], "2000.00")
+        self.assertEqual(self._get()["record"]["note"], "b")
         actions = list(AuditLog.objects.filter(target_type="accounting_sales").order_by("id").values_list("action", flat=True))
         self.assertEqual(actions, ["create", "update"])
 
-    def test_reference_figures(self):
+    def test_empty_month_has_no_orders_and_null_margin(self):
+        data = self._get(5)
+        self.assertEqual(data["orders"], [])
+        self.assertEqual(data["totals"]["sales"], "0.00")
+        self.assertIsNone(data["totals"]["margin"])
+        self.assertEqual(data["received"], "0.00")
+
+    def test_received_counts_payments_by_paid_month(self):
         order = self.makeOrder("REF-1", start_date=date(2026, 3, 2))
-        OrderLedger.objects.create(
-            order=order, amount_override=Decimal("300"))
         Payment.objects.create(order=order, amount=Decimal("60"), paid_on=date(2026, 3, 31))
         Payment.objects.create(order=order, amount=Decimal("100"), paid_on=date(2026, 4, 1))
-        march, april = (self._get(m)["reference"] for m in (3, 4))
-        self.assertEqual((march["order_amount"], march["received"]), ("300.00", "60.00"))  # 分批付款各算各的月份
-        self.assertEqual(april["received"], "100.00")
-        self.assertNotIn("shipped_qty", april)
-        self._put()
-        self.assertEqual(self._get()["reference"]["gross_margin"], "0.4100")
-
-    def test_gross_margin_zero_sales_is_null(self):
-        self.assertIsNone(self._get()["reference"]["gross_margin"])
-        self._put("0", "10")
-        self.assertIsNone(self._get()["reference"]["gross_margin"])
+        self.assertEqual((self._get(3)["received"], self._get(4)["received"]), ("60.00", "100.00"))
 
     def test_bad_month_and_permission(self):
         self.assertEqual(self.client.get(f"{BASE}sales/2026/13/").status_code, 404)
