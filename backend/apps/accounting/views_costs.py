@@ -1,4 +1,5 @@
 import os
+from decimal import Decimal
 
 from django.db import transaction
 from django.http import FileResponse
@@ -17,14 +18,18 @@ from .serializers import (
     AttachmentSerializer,
     ExpenseQuerySerializer,
     ExpenseSerializer,
+    FirstPayoutSerializer,
     SalesSerializer,
     SummaryQuerySerializer,
     invalid,
 )
+from .payouts import expenseRows, overLimit
 from .summary import monthReference, yearSummary
-from .views_base import AccountingView, RecordDetailView, createRecord, notFound
+from .views_base import AccountingView, RecordDetailView, notFound, removeAttachments
+from .views_payouts import PAYOUT_FIELDS
 
 SALES_FIELDS = ("sales_amount", "sales_cost", "note")
+EXPENSE_FIELDS = [f for f in ExpenseSerializer.Meta.fields if f != "id"]
 ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".pdf", ".xlsx", ".xls", ".csv", ".docx", ".doc"}
 MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
 OWNER_QUERYSETS = {
@@ -77,20 +82,45 @@ class ExpenseListView(AccountingView):
         if not query.is_valid():
             return invalid(query, request)
         data = query.validated_data
-        qs = Expense.objects.filter(year=data["year"])
-        if data.get("month"):
-            qs = qs.filter(month=data["month"])
-        if data.get("category"):
-            qs = qs.filter(category=data["category"])
-        return ok({"items": ExpenseSerializer(qs, many=True).data}, request=request)
+        return ok(expenseRows(data["year"], data.get("month"), data.get("category")), request=request)
 
     def post(self, request):
-        return createRecord(request, ExpenseSerializer, "expense")
+        body = request.data.copy() if hasattr(request.data, "copy") else dict(request.data)
+        rawFirst = body.pop("first_payout", None)
+        serializer = ExpenseSerializer(data=body)
+        if not serializer.is_valid():
+            return invalid(serializer, request)
+        first = None
+        if rawFirst is not None:
+            first = FirstPayoutSerializer(data=rawFirst)
+            if not first.is_valid():
+                return invalid(first, request)
+            if overLimit(serializer.validated_data["amount"], Decimal("0"), first.validated_data["amount"]):
+                return fail("VALIDATION_ERROR", "已付金额不能大于应付金额", request=request)
+        with transaction.atomic():
+            expense = serializer.save()
+            recordAccountingAudit(
+                request, "expense", expense, {}, snapshot(expense, EXPENSE_FIELDS), action=AuditLog.Action.CREATE
+            )
+            if first is not None:
+                payout = Payout.objects.create(expense=expense, created_by=request.user, **first.validated_data)
+                recordAccountingAudit(
+                    request, "payout", payout, {}, snapshot(payout, PAYOUT_FIELDS), action=AuditLog.Action.CREATE
+                )
+        return ok(ExpenseSerializer(expense).data, message="已添加", request=request, status=201)
 
 
 class ExpenseDetailView(RecordDetailView):
     serializerClass = ExpenseSerializer
     kind = "expense"
+
+    def beforeDelete(self, instance):
+        for payout in instance.payouts.all():
+            recordAccountingAudit(
+                self.request, "payout", payout, snapshot(payout, PAYOUT_FIELDS), {}, action=AuditLog.Action.DELETE
+            )
+            removeAttachments("payout", payout.pk)
+        super().beforeDelete(instance)
 
 
 class AttachmentListView(AccountingView):

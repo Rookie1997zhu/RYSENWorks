@@ -6,13 +6,16 @@ from apps.common.response import fail
 
 from .models import (
     MONEY,
+    Account,
     AccountingAttachment,
     Attendance,
     Employee,
     Expense,
     MonthlySales,
     Payment,
+    Payout,
 )
+from .payouts import expensePaid, overLimit
 
 
 class LedgerQuerySerializer(serializers.Serializer):
@@ -64,7 +67,53 @@ class ExpenseSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Expense
-        fields = ("id", "category", "year", "month", "description", "amount")
+        fields = ("id", "category", "year", "month", "description", "supplier", "settlement", "amount", "note")
+
+    def validate(self, attrs):
+        current = self.instance
+        pick = lambda name: attrs[name] if name in attrs else getattr(current, name, "")  # noqa: E731
+        if pick("category") == Expense.Category.GOODS:
+            if not pick("settlement"):
+                raise serializers.ValidationError({"settlement": "货款必须选择现结或月结"})
+        elif pick("settlement"):
+            raise serializers.ValidationError({"settlement": "只有货款可以选择结算方式"})
+        if current is not None and "amount" in attrs and attrs["amount"] < expensePaid(current.pk):
+            raise serializers.ValidationError({"amount": "金额不能小于已付金额"})
+        return attrs
+
+
+class FirstPayoutSerializer(serializers.Serializer):
+    paid_on = serializers.DateField()
+    amount = serializers.DecimalField(min_value=Decimal("0.01"), **MONEY)
+    account = serializers.ChoiceField(choices=Account.choices)
+    note = serializers.CharField(required=False, allow_blank=True, max_length=200)
+
+
+class PayoutSerializer(serializers.ModelSerializer):
+    amount = serializers.DecimalField(min_value=Decimal("0.01"), **MONEY)
+    account = serializers.ChoiceField(choices=Account.choices)
+
+    class Meta:
+        model = Payout
+        fields = ("id", "expense", "wage_year", "wage_month", "paid_on", "amount", "account", "note")
+        extra_kwargs = {
+            "wage_year": {"min_value": 2000, "max_value": 2100},
+            "wage_month": {"min_value": 1, "max_value": 12},
+        }
+
+    def validate(self, attrs):
+        current = self.instance
+        pick = lambda name: attrs[name] if name in attrs else getattr(current, name, None)  # noqa: E731
+        expense, year, month = pick("expense"), pick("wage_year"), pick("wage_month")
+        hasWage = year is not None and month is not None
+        halfWage = (year is None) != (month is None)
+        if halfWage or (expense is not None) == hasWage:
+            raise serializers.ValidationError("付款记录必须对应一条费用，或一个工资月份（年和月）")
+        if expense is not None and overLimit(
+            expense.amount, expensePaid(expense.pk, current.pk if current else None), pick("amount")
+        ):
+            raise serializers.ValidationError({"amount": "已付金额不能大于应付金额"})
+        return attrs
 
 
 class ExpenseQuerySerializer(serializers.Serializer):
