@@ -3,7 +3,7 @@ from decimal import Decimal
 from django.db.models import Sum
 
 from .amounts import money
-from .ledger import ZERO
+from .ledger import ZERO, buildLedger
 from .models import Expense, MonthlyPay, Payout
 from .order_costs import yearSalesByMonth
 
@@ -46,6 +46,61 @@ def _payables(year: int) -> list[dict]:
             "unpaid_by": {key: money(value) for key, value in unpaid.items()},
         })
     return result
+
+
+PAYABLE_ROWS = ("goods_cash", "goods_monthly", "payroll", "social", "rent", "meal", "sample", "defect", "other")
+
+
+def _total(queryset, field="amount") -> Decimal:
+    return queryset.aggregate(v=Sum(field))["v"] or ZERO
+
+
+def _payablesBlock(year: int) -> dict:
+    """合计页“应付与未付”：本年各类应付、已付（按付款记录所属年）、未付，加此前各年的未付结转。"""
+    amount = {key: ZERO for key in PAYABLE_ROWS}
+    paid = {key: ZERO for key in PAYABLE_ROWS}
+
+    def rowKey(category, settlement):
+        if category != "goods":
+            return category
+        return "goods_monthly" if settlement == "monthly" else "goods_cash"
+
+    expenses = Expense.objects.filter(year=year).values("category", "settlement").annotate(v=Sum("amount")).order_by()
+    for item in expenses:
+        amount[rowKey(item["category"], item["settlement"])] += item["v"]
+    payouts = (
+        Payout.objects.filter(expense__year=year)
+        .values("expense__category", "expense__settlement")
+        .annotate(v=Sum("amount"))
+        .order_by()
+    )
+    for item in payouts:
+        paid[rowKey(item["expense__category"], item["expense__settlement"])] += item["v"]
+    amount["payroll"] = _total(MonthlyPay.objects.filter(year=year))
+    paid["payroll"] = _total(Payout.objects.filter(wage_year=year))
+
+    carried = (
+        _total(Expense.objects.filter(year__lt=year))
+        - _total(Payout.objects.filter(expense__year__lt=year))
+        + _total(MonthlyPay.objects.filter(year__lt=year))
+        - _total(Payout.objects.filter(wage_year__lt=year))
+    )
+    unpaid = {key: amount[key] - paid[key] for key in PAYABLE_ROWS}
+    loan = ZERO  # 任务 10 接上未还借款
+    return {
+        "rows": [
+            {"key": key, "amount": money(amount[key]), "paid": money(paid[key]), "unpaid": money(unpaid[key])}
+            for key in PAYABLE_ROWS
+        ],
+        "carried_unpaid": money(carried),
+        "loan_outstanding": money(loan),
+        "unpaid_total": money(sum(unpaid.values(), ZERO) + carried + loan),
+    }
+
+
+def _customerBlock(year: int) -> dict:
+    totals = buildLedger(year, year)["totals"]
+    return {key: totals[key] for key in ("order_amount", "received", "outstanding")}
 
 
 def _yearData(year: int) -> list[dict]:
@@ -97,4 +152,6 @@ def yearSummary(year: int) -> dict:
         "totals": _public(_totals(current)),
         "previous": {"months": [_public(row) for row in previous], "totals": _public(_totals(previous))},
         "yoy": yoy,
+        "customer": _customerBlock(year),
+        "payables": _payablesBlock(year),
     }

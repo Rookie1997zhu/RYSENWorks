@@ -4,7 +4,7 @@ from decimal import Decimal
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
-from .models import Employee, Expense, MonthlyPay, MonthlySales, OrderLedger, Payout
+from .models import Employee, Expense, MonthlyPay, MonthlySales, OrderLedger, Payment, Payout
 from .tests_base import AccountingTestCase
 
 URL = "/api/accounting/summary/"
@@ -94,6 +94,64 @@ class SummaryTests(AccountingTestCase):
                 e = Expense.objects.create(category=category, year=2026, month=month, description="x",
                                            amount=Decimal("10"), settlement="cash" if category == "goods" else "")
                 Payout.objects.create(expense=e, paid_on=date(2026, month, 5), amount=Decimal("5"), account="public")
+        self.assertEqual(count(), before)
+
+    def test_payables_block(self):
+        cash = Expense.objects.create(category="goods", settlement="cash", year=2026, month=3, description="a",
+                                      amount=Decimal("100"))
+        Expense.objects.create(category="goods", settlement="monthly", year=2026, month=3, description="b",
+                               amount=Decimal("50"))
+        Expense.objects.create(category="rent", year=2025, month=12, description="c", amount=Decimal("70"))
+        Payout.objects.create(expense=cash, paid_on=date(2026, 3, 9), amount=Decimal("40"), account="public")
+        block = self._get()["payables"]
+        self.assertEqual([r["key"] for r in block["rows"]], [
+            "goods_cash", "goods_monthly", "payroll", "social", "rent", "meal", "sample", "defect", "other"])
+        rows = {r["key"]: r for r in block["rows"]}
+        self.assertEqual((rows["goods_cash"]["unpaid"], rows["goods_monthly"]["unpaid"], rows["rent"]["amount"]),
+                         ("60.00", "50.00", "0.00"))
+        self.assertEqual((rows["goods_cash"]["amount"], rows["goods_cash"]["paid"]), ("100.00", "40.00"))
+        self.assertEqual((block["carried_unpaid"], block["unpaid_total"]), ("70.00", "180.00"))
+        self.assertEqual(block["loan_outstanding"], "0.00")
+
+    def test_carried_unpaid_includes_prior_wages_and_ignores_paid_on(self):
+        employee = Employee.objects.create(name="w", group="production")
+        MonthlyPay.objects.create(employee=employee, year=2025, month=11, amount=Decimal("500"), group="production")
+        MonthlyPay.objects.create(employee=employee, year=2026, month=1, amount=Decimal("300"), group="production")
+        old = Expense.objects.create(category="goods", settlement="cash", year=2024, month=5, description="o",
+                                     amount=Decimal("90"))
+        Payout.objects.create(expense=old, paid_on=date(2026, 2, 1), amount=Decimal("20"), account="public")
+        Payout.objects.create(wage_year=2025, wage_month=11, paid_on=date(2026, 1, 5), amount=Decimal("200"),
+                              account="public")
+        Payout.objects.create(wage_year=2026, wage_month=1, paid_on=date(2026, 2, 5), amount=Decimal("100"),
+                              account="public")
+        block = self._get()["payables"]
+        rows = {r["key"]: r for r in block["rows"]}
+        self.assertEqual((rows["payroll"]["amount"], rows["payroll"]["paid"], rows["payroll"]["unpaid"]),
+                         ("300.00", "100.00", "200.00"))
+        self.assertEqual(block["carried_unpaid"], "370.00")  # 90-20 + 500-200
+        self.assertEqual(block["unpaid_total"], "570.00")
+
+    def test_customer_block_matches_ledger(self):
+        order = self.makeOrder("K-1", start_date=date(2026, 5, 1))
+        OrderLedger.objects.create(order=order, amount_override=Decimal("300"))
+        Payment.objects.create(order=order, amount=Decimal("100"), paid_on=date(2026, 5, 2))
+        self.assertEqual(self._get()["customer"],
+                         {"order_amount": "300.00", "received": "100.00", "outstanding": "200.00"})
+
+    def test_payables_query_count_fixed(self):
+        def count():
+            with CaptureQueriesContext(connection) as ctx:
+                self._get()
+            return len(ctx)
+
+        before = count()
+        for year in (2024, 2025, 2026):
+            for month in range(1, 13):
+                e = Expense.objects.create(category="goods", settlement="monthly", year=year, month=month,
+                                           description="x", amount=Decimal("10"))
+                Payout.objects.create(expense=e, paid_on=date(year, month, 5), amount=Decimal("5"), account="public")
+                Payout.objects.create(wage_year=year, wage_month=month, paid_on=date(year, month, 6),
+                                      amount=Decimal("1"), account="public")
         self.assertEqual(count(), before)
 
     def test_admin_only_and_bad_year(self):

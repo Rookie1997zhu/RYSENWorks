@@ -1,6 +1,66 @@
 <template>
   <div v-loading="!summary">
     <template v-if="summary">
+      <div class="blocks">
+        <div class="panel">
+          <h3>{{ t('accounting.summary.customer.title') }}</h3>
+          <div class="kv"><span>{{ t('accounting.summary.customer.orderAmount') }}</span><b class="auto">{{ formatMoney2(summary.customer.order_amount) }}</b></div>
+          <div class="kv"><span>{{ t('accounting.summary.customer.received') }}</span><b class="auto">{{ formatMoney2(summary.customer.received) }}</b></div>
+          <div class="kv"><span>{{ t('accounting.summary.customer.outstanding') }}</span><b :class="Number(summary.customer.outstanding) > 0 ? 'neg' : 'auto'">{{ formatMoney2(summary.customer.outstanding) }}</b></div>
+          <p class="hint">{{ t('accounting.summary.customer.hint') }}</p>
+        </div>
+        <div class="panel">
+          <h3>{{ t('accounting.summary.unpaid.title') }}</h3>
+          <div class="kv"><span>{{ t('accounting.summary.unpaid.carried') }}</span><b :class="{ neg: Number(summary.payables.carried_unpaid) > 0 }">{{ formatMoney2(summary.payables.carried_unpaid) }}</b></div>
+          <div class="kv"><span>{{ t('accounting.summary.unpaid.loan') }}</span><b :class="{ neg: Number(summary.payables.loan_outstanding) > 0 }">{{ formatMoney2(summary.payables.loan_outstanding) }}</b></div>
+          <div class="kv"><span>{{ t('accounting.summary.unpaid.total') }}</span><b :class="{ neg: Number(summary.payables.unpaid_total) > 0 }">{{ formatMoney2(summary.payables.unpaid_total) }}</b></div>
+          <p class="hint">{{ t('accounting.summary.unpaid.hint') }}</p>
+        </div>
+      </div>
+
+      <div class="panel payables">
+        <h3>{{ t('accounting.summary.payables.title', { year: summary.year }) }}</h3>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>{{ t('accounting.summary.item') }}</th>
+                <th class="num">{{ t('accounting.summary.payables.amount') }}</th>
+                <th class="num">{{ t('accounting.summary.payables.paid') }}</th>
+                <th class="num">{{ t('accounting.summary.payables.unpaid') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in summary.payables.rows" :key="row.key">
+                <th>{{ t(`accounting.summary.payables.rows.${row.key}`) }}</th>
+                <td class="num auto">{{ formatMoney2(row.amount) }}</td>
+                <td class="num auto">{{ formatMoney2(row.paid) }}</td>
+                <td class="num auto" :class="{ neg: Number(row.unpaid) > 0 }">{{ formatMoney2(row.unpaid) }}</td>
+              </tr>
+              <tr>
+                <th>{{ t('accounting.summary.payables.carried') }}</th>
+                <td class="num muted">—</td>
+                <td class="num muted">—</td>
+                <td class="num auto" :class="{ neg: Number(summary.payables.carried_unpaid) > 0 }">{{ formatMoney2(summary.payables.carried_unpaid) }}</td>
+              </tr>
+              <tr>
+                <th>{{ t('accounting.summary.payables.loan') }}</th>
+                <td class="num muted">—</td>
+                <td class="num muted">—</td>
+                <td class="num auto" :class="{ neg: Number(summary.payables.loan_outstanding) > 0 }">{{ formatMoney2(summary.payables.loan_outstanding) }}</td>
+              </tr>
+              <tr class="strong">
+                <th>{{ t('accounting.summary.payables.total') }}</th>
+                <td class="num muted">—</td>
+                <td class="num muted">—</td>
+                <td class="num total" :class="{ neg: Number(summary.payables.unpaid_total) > 0 }">{{ formatMoney2(summary.payables.unpaid_total) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="hint">{{ t('accounting.summary.payables.note') }}</p>
+      </div>
+
       <div class="charts">
         <div v-for="chart in charts" :key="chart.key" class="panel">
           <BarCompareChart
@@ -45,12 +105,12 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BarCompareChart from './BarCompareChart.vue'
-import { formatMoney } from './money'
+import { formatMoney, formatMoney2 } from './money'
 
 const props = defineProps({ year: { type: Number, required: true }, summary: { type: Object, default: null } })
 const { t } = useI18n()
 
-const ROWS = ['sales', 'sales_cost', 'management', 'production', 'labor', 'rent', 'sample', 'defect', 'other', 'total_cost', 'profit']
+const ROWS = ['sales', 'sales_cost', 'management', 'production', 'social', 'labor', 'rent', 'meal', 'sample', 'defect', 'other', 'total_cost', 'profit']
 const STRONG = ['sales', 'labor', 'total_cost', 'profit']
 const labels = computed(() => Array.from({ length: 12 }, (_, i) => t('accounting.month', { month: i + 1 })))
 const charts = computed(() => [
@@ -60,6 +120,14 @@ const charts = computed(() => [
 </script>
 
 <style scoped>
+.blocks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 14px; margin-bottom: 14px; }
+.blocks .panel { min-width: 0; }
+.payables { margin-bottom: 14px; }
+.kv { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--erp-border); font-size: 14px; }
+.kv b { font-variant-numeric: tabular-nums; }
+.hint, .muted { color: var(--erp-muted); }
+.hint { margin: 10px 0 0; font-size: 12px; }
+.auto { color: #2a5f9f; }
 .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 14px; margin-bottom: 14px; }
 .charts .panel { min-width: 0; }
 h3 { margin: 0 0 12px; font-size: 16px; }
