@@ -8,7 +8,9 @@ from .models import (
     MONEY,
     Account,
     AccountingAttachment,
+    AccountingSettings,
     Attendance,
+    CashEntry,
     Employee,
     Expense,
     MonthlySales,
@@ -34,10 +36,17 @@ class LedgerUpdateSerializer(serializers.Serializer):
 class PaymentSerializer(serializers.ModelSerializer):
     amount = serializers.DecimalField(min_value=Decimal("0.01"), **MONEY)
     paid_on = serializers.DateField()
+    # 新建必填；改的时候不能清空。早先没有账户的收款可以照改其他字段，也可以补选账户
+    account = serializers.ChoiceField(choices=Account.choices, required=False)
 
     class Meta:
         model = Payment
-        fields = ("id", "paid_on", "amount", "note")
+        fields = ("id", "paid_on", "amount", "remitter", "voucher_no", "account", "note")
+
+    def validate(self, attrs):
+        if self.instance is None and not attrs.get("account"):
+            raise serializers.ValidationError({"account": "请选择收款账户"})
+        return attrs
 
 
 class LedgerExportSerializer(serializers.Serializer):
@@ -115,6 +124,75 @@ class PayoutSerializer(serializers.ModelSerializer):
             wageDue(year, month), wagePaid(year, month, current.pk if current else None), pick("amount")
         ):
             raise serializers.ValidationError({"amount": "已付金额不能大于应付金额"})
+        return attrs
+
+
+class CashflowQuerySerializer(serializers.Serializer):
+    account = serializers.ChoiceField(choices=Account.choices)
+    year = serializers.IntegerField(min_value=2000, max_value=2100)
+    month = serializers.IntegerField(required=False, min_value=1, max_value=12)
+
+
+class AccountingSettingsSerializer(serializers.ModelSerializer):
+    opening_loan = serializers.DecimalField(min_value=0, **MONEY)
+
+    class Meta:
+        model = AccountingSettings
+        fields = ("public_opening", "public_start", "private_opening", "private_start", "opening_loan")
+        extra_kwargs = {
+            "public_start": {"allow_null": True},
+            "private_start": {"allow_null": True},
+        }
+
+
+class CashEntrySerializer(serializers.ModelSerializer):
+    amount = serializers.DecimalField(min_value=Decimal("0.01"), **MONEY)
+    direction = serializers.ChoiceField(choices=CashEntry.Direction.choices, required=False)
+
+    class Meta:
+        model = CashEntry
+        fields = ("id", "account", "direction", "entry_on", "amount", "title", "payee", "kind", "note")
+
+    def _checkStart(self, account, day, field):
+        start = getattr(AccountingSettings.load(), f"{account}_start")
+        if start is None:
+            raise serializers.ValidationError({field: "该账户还没有设置起算日期"})
+        if day < start:
+            raise serializers.ValidationError({"entry_on": "日期不能早于该账户的起算日期"})
+
+    def validate(self, attrs):
+        current = self.instance
+        pick = lambda name: attrs[name] if name in attrs else getattr(current, name, None)  # noqa: E731
+        kind = pick("kind") or CashEntry.Kind.OTHER
+        if current is not None and kind == CashEntry.Kind.TRANSFER:
+            raise serializers.ValidationError({"kind": "账户互转不能修改，请删除后重新录入"})
+        forced = {CashEntry.Kind.LOAN_IN: "in", CashEntry.Kind.LOAN_OUT: "out"}.get(kind)
+        direction = forced or pick("direction")
+        if kind != CashEntry.Kind.TRANSFER and not direction:
+            raise serializers.ValidationError({"direction": "请选择收入或支出"})
+        if direction:
+            attrs["direction"] = direction
+        self._checkStart(pick("account"), pick("entry_on"), "account")
+        return attrs
+
+
+class CashEntryCreateSerializer(CashEntrySerializer):
+    """新建多一个 to_account：账户互转时的转入账户。"""
+
+    to_account = serializers.ChoiceField(choices=Account.choices, required=False)
+
+    class Meta(CashEntrySerializer.Meta):
+        fields = CashEntrySerializer.Meta.fields + ("to_account",)
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        if attrs.get("kind") == CashEntry.Kind.TRANSFER:
+            target = attrs.get("to_account")
+            if not target or target == attrs["account"]:
+                raise serializers.ValidationError({"to_account": "互转必须选择另一个账户"})
+            self._checkStart(target, attrs["entry_on"], "to_account")
+        else:
+            attrs.pop("to_account", None)
         return attrs
 
 

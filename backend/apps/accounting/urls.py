@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views_costs, views_ledger, views_payouts, views_payroll
+from . import views_cashflow, views_costs, views_ledger, views_payouts, views_payroll
 
 urlpatterns = [
     path("ledger/", views_ledger.LedgerView.as_view()),
@@ -14,6 +14,11 @@ urlpatterns = [
     path("expenses/<int:pk>/", views_costs.ExpenseDetailView.as_view()),
     path("payouts/", views_payouts.PayoutListView.as_view()),
     path("payouts/<int:pk>/", views_payouts.PayoutDetailView.as_view()),
+    path("cashflow/", views_cashflow.CashflowView.as_view()),
+    path("cashflow/unassigned/", views_cashflow.UnassignedView.as_view()),
+    path("cashflow/entries/", views_cashflow.EntryListView.as_view()),
+    path("cashflow/entries/<int:pk>/", views_cashflow.EntryDetailView.as_view()),
+    path("cashflow/settings/", views_cashflow.SettingsView.as_view()),
     path("attachments/", views_costs.AttachmentListView.as_view()),
     path("summary/", views_costs.SummaryView.as_view()),
     path("payroll/<int:year>/<int:month>/", views_payroll.PayrollMonthView.as_view()),

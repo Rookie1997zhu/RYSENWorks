@@ -3,6 +3,7 @@ from decimal import Decimal
 from django.db.models import Sum
 
 from .amounts import money
+from .cashflow import asOf, balances, loanOutstanding
 from .ledger import ZERO, buildLedger
 from .models import Expense, MonthlyPay, Payout
 from .order_costs import yearSalesByMonth
@@ -86,7 +87,7 @@ def _payablesBlock(year: int) -> dict:
         - _total(Payout.objects.filter(wage_year__lt=year))
     )
     unpaid = {key: amount[key] - paid[key] for key in PAYABLE_ROWS}
-    loan = ZERO  # 任务 10 接上未还借款
+    loan = loanOutstanding(asOf(year))
     return {
         "rows": [
             {"key": key, "amount": money(amount[key]), "paid": money(paid[key]), "unpaid": money(unpaid[key])}
@@ -96,6 +97,11 @@ def _payablesBlock(year: int) -> dict:
         "loan_outstanding": money(loan),
         "unpaid_total": money(sum(unpaid.values(), ZERO) + carried + loan),
     }
+
+
+def _balancesBlock(year: int) -> dict:
+    on = asOf(year)
+    return {**{key: money(value) for key, value in balances(on).items()}, "as_of": on.isoformat()}
 
 
 def _customerBlock(year: int) -> dict:
@@ -154,4 +160,5 @@ def yearSummary(year: int) -> dict:
         "yoy": yoy,
         "customer": _customerBlock(year),
         "payables": _payablesBlock(year),
+        "balances": _balancesBlock(year),
     }

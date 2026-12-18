@@ -23,7 +23,7 @@ class PaymentTests(AccountingTestCase):
         self.url = f"{LEDGER}{self.order.id}/payments/"
 
     def add(self, amount="30", paid_on="2026-04-01", **kw):
-        return self.client.post(self.url, {"amount": amount, "paid_on": paid_on, **kw}, format="json")
+        return self.client.post(self.url, {"amount": amount, "paid_on": paid_on, "account": "public", **kw}, format="json")
 
     def row(self):
         res = self.client.get(LEDGER, {"year_from": 2026, "year_to": 2026})

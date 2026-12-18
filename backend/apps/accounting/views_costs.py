@@ -12,7 +12,7 @@ from apps.common.response import fail, ok
 
 from .audit import recordAccountingAudit
 from .ledger import ledgerOrders
-from .models import AccountingAttachment, Expense, MonthlyPay, MonthlySales, Payment, Payout
+from .models import AccountingAttachment, CashEntry, Expense, MonthlyPay, MonthlySales, Payment, Payout
 from .serializers import (
     AttachmentOwnerSerializer,
     AttachmentSerializer,
@@ -40,6 +40,7 @@ OWNER_QUERYSETS = {
     "expense": Expense.objects.all,
     "pay": MonthlyPay.objects.all,
     "payout": Payout.objects.all,
+    "entry": CashEntry.objects.all,
 }
 
 

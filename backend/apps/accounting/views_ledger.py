@@ -127,7 +127,7 @@ class OrderPaymentsView(AccountingView):
         with transaction.atomic():
             payment = serializer.save(order=order, created_by=request.user)
             recordAccountingAudit(
-                request, "payment", payment, {}, snapshot(payment, ("paid_on", "amount", "note")),
+                request, "payment", payment, {}, snapshot(payment, ("paid_on", "amount", "remitter", "voucher_no", "account", "note")),
                 action=AuditLog.Action.CREATE, order=order,
             )
         return ok(PaymentSerializer(payment).data, message="已添加", request=request, status=201)

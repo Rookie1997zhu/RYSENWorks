@@ -4,7 +4,7 @@ from decimal import Decimal
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
-from .models import Employee, Expense, MonthlyPay, MonthlySales, OrderLedger, Payment, Payout
+from .models import AccountingSettings, Employee, Expense, MonthlyPay, MonthlySales, OrderLedger, Payment, Payout
 from .tests_base import AccountingTestCase
 
 URL = "/api/accounting/summary/"
@@ -86,6 +86,7 @@ class SummaryTests(AccountingTestCase):
                 self._get()
             return len(ctx)
 
+        AccountingSettings.load()  # 设置行第一次读取时才建，先建好免得多算几条查询
         first = Expense.objects.create(category="rent", year=2026, month=1, description="x", amount=Decimal("10"))
         Payout.objects.create(expense=first, paid_on=date(2026, 1, 5), amount=Decimal("5"), account="public")
         before = count()
@@ -112,6 +113,20 @@ class SummaryTests(AccountingTestCase):
         self.assertEqual((rows["goods_cash"]["amount"], rows["goods_cash"]["paid"]), ("100.00", "40.00"))
         self.assertEqual((block["carried_unpaid"], block["unpaid_total"]), ("70.00", "180.00"))
         self.assertEqual(block["loan_outstanding"], "0.00")
+
+    def test_loan_outstanding_counts_into_unpaid_total_and_balances_block(self):
+        settings = AccountingSettings.load()
+        settings.opening_loan, settings.public_opening = Decimal("1000"), Decimal("80")
+        settings.public_start = date(2025, 1, 1)
+        settings.save()
+        Expense.objects.create(category="rent", year=2026, month=3, description="c", amount=Decimal("70"))
+        data = self._get()
+        self.assertEqual(data["payables"]["loan_outstanding"], "1000.00")
+        self.assertEqual(data["payables"]["unpaid_total"], "1070.00")
+        self.assertEqual(data["balances"]["public"], "80.00")
+        self.assertEqual((data["balances"]["private"], data["balances"]["total"]), (None, "80.00"))
+        past = self._get(2025)["balances"]
+        self.assertEqual(past["as_of"], "2025-12-31")
 
     def test_carried_unpaid_includes_prior_wages_and_ignores_paid_on(self):
         employee = Employee.objects.create(name="w", group="production")
@@ -144,6 +159,7 @@ class SummaryTests(AccountingTestCase):
                 self._get()
             return len(ctx)
 
+        AccountingSettings.load()  # 设置行第一次读取时才建，先建好免得多算几条查询
         before = count()
         for year in (2024, 2025, 2026):
             for month in range(1, 13):

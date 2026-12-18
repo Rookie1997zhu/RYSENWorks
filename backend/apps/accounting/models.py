@@ -37,6 +37,10 @@ class Payment(models.Model):
     # 页面录入必填；早先只手填了累计金额、没填日期的记录转过来时为空
     paid_on = models.DateField(null=True, blank=True)
     amount = models.DecimalField(**MONEY)
+    remitter = models.CharField(max_length=200, blank=True, default="")
+    voucher_no = models.CharField(max_length=100, blank=True, default="")
+    # 新建时必填；早先的收款没有账户，由人补选
+    account = models.CharField(max_length=10, choices=Account.choices, blank=True, default="")
     note = models.CharField(max_length=200, blank=True, default="")
     created_by = _userFk()
     created_at = models.DateTimeField(auto_now_add=True)
@@ -174,6 +178,7 @@ class AccountingAttachment(models.Model):
         EXPENSE = "expense", "费用"
         PAY = "pay", "工资"
         PAYOUT = "payout", "付款记录"
+        ENTRY = "entry", "手动流水"
 
     owner_type = models.CharField(max_length=10, choices=Owner.choices)
     owner_id = models.PositiveBigIntegerField()
@@ -186,3 +191,48 @@ class AccountingAttachment(models.Model):
     class Meta:
         ordering = ["id"]
         indexes = [models.Index(fields=["owner_type", "owner_id"], name="acc_attach_owner")]
+
+
+class AccountingSettings(models.Model):
+    """公账、私账的期初余额和起算日期，以及期初未还借款；只有一行（pk=1）。"""
+
+    public_opening = models.DecimalField(default=0, **MONEY)
+    public_start = models.DateField(null=True, blank=True)
+    private_opening = models.DecimalField(default=0, **MONEY)
+    private_start = models.DateField(null=True, blank=True)
+    opening_loan = models.DecimalField(default=0, **MONEY)
+
+    @classmethod
+    def load(cls):
+        return cls.objects.get_or_create(pk=1)[0]
+
+
+class CashEntry(models.Model):
+    """手动录入的资金流水：借款、归还、账户互转、退税等。"""
+
+    class Direction(models.TextChoices):
+        IN = "in", "收入"
+        OUT = "out", "支出"
+
+    class Kind(models.TextChoices):
+        LOAN_IN = "loan_in", "借入借款"
+        LOAN_OUT = "loan_out", "归还借款"
+        TRANSFER = "transfer", "账户互转"
+        TAX_REFUND = "tax_refund", "退税"
+        OTHER = "other", "其他"
+
+    account = models.CharField(max_length=10, choices=Account.choices)
+    direction = models.CharField(max_length=3, choices=Direction.choices)
+    entry_on = models.DateField()
+    amount = models.DecimalField(**MONEY)
+    title = models.CharField(max_length=200)
+    payee = models.CharField(max_length=200, blank=True, default="")
+    kind = models.CharField(max_length=12, choices=Kind.choices, default=Kind.OTHER)
+    note = models.CharField(max_length=200, blank=True, default="")
+    pair = models.OneToOneField("self", null=True, blank=True, on_delete=models.SET_NULL, related_name="paired_with")
+    created_by = _userFk()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["entry_on", "id"]
+        indexes = [models.Index(fields=["account", "entry_on"], name="acc_entry_day")]
