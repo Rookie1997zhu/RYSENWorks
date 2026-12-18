@@ -1,6 +1,10 @@
+from datetime import date
 from decimal import Decimal
 
-from .models import Employee, Expense, MonthlyPay, MonthlySales
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
+
+from .models import Employee, Expense, MonthlyPay, MonthlySales, OrderLedger, Payout
 from .tests_base import AccountingTestCase
 
 URL = "/api/accounting/summary/"
@@ -8,7 +12,8 @@ URL = "/api/accounting/summary/"
 
 class SummaryTests(AccountingTestCase):
     def _sales(self, year, month, amount, cost="0"):
-        MonthlySales.objects.create(year=year, month=month, sales_amount=Decimal(amount), sales_cost=Decimal(cost))
+        order = self.makeOrder(f"S-{year}-{month}-{OrderLedger.objects.count()}", start_date=date(year, month, 5))
+        OrderLedger.objects.create(order=order, amount_override=Decimal(amount), cost_override=Decimal(cost))
 
     def _get(self, year=2026):
         res = self.client.get(URL, {"year": year})
@@ -17,20 +22,48 @@ class SummaryTests(AccountingTestCase):
 
     def test_month_formulas(self):
         self._sales(2026, 3, "1000", "400")
-        for group, amount in (("management", "100"), ("production", "50")):
-            employee = Employee.objects.create(name=group, group=group)
-            MonthlyPay.objects.create(employee=employee, year=2026, month=3, amount=Decimal(amount), group=group)
-        for category, amount in (("rent", "30"), ("sample", "20"), ("defect", "10"), ("other", "5")):
-            Expense.objects.create(category=category, year=2026, month=3, description="x", amount=Decimal(amount))
+        MonthlySales.objects.create(year=2026, month=3, sales_amount=Decimal("9999"), sales_cost=Decimal("9999"))
+        for group, amount in (("management", "100"), ("production", "200")):
+            e = Employee.objects.create(name=group, group=group)
+            MonthlyPay.objects.create(employee=e, year=2026, month=3, amount=Decimal(amount), group=group)
+        made = {}
+        for category, amount in (("social", "50"), ("rent", "30"), ("meal", "20"), ("goods", "999")):
+            made[category] = Expense.objects.create(
+                category=category, year=2026, month=3, description="x", amount=Decimal(amount),
+                settlement="cash" if category == "goods" else "",
+            )
+        Payout.objects.create(expense=made["rent"], paid_on=date(2026, 4, 2), amount=Decimal("30"), account="public")
+        Payout.objects.create(wage_year=2026, wage_month=3, paid_on=date(2026, 4, 10), amount=Decimal("250"),
+                              account="public")
         data = self._get()
-        march = data["months"][2]
+        march, april = data["months"][2], data["months"][3]
         self.assertEqual(
-            (march["labor"], march["total_cost"], march["profit"], march["has_sales"]),
-            ("150.00", "615.00", "385.00", True),
+            (march["sales"], march["sales_cost"], march["labor"], march["total_cost"], march["profit"]),
+            ("1000.00", "400.00", "350.00", "800.00", "200.00"),
         )
-        self.assertEqual(data["totals"]["total_cost"], "615.00")
+        self.assertEqual(
+            (march["payable"]["due"], march["payable"]["paid"], march["payable"]["unpaid"]),
+            ("1399.00", "280.00", "1119.00"),
+        )
+        self.assertEqual(march["payable"]["unpaid_by"]["payroll"], "50.00")
+        self.assertEqual(march["payable"]["unpaid_by"]["goods"], "999.00")
+        self.assertEqual(march["payable"]["unpaid_by"]["rent"], "0.00")
+        self.assertEqual(
+            set(march["payable"]["unpaid_by"]),
+            {"goods", "payroll", "social", "rent", "meal", "sample", "defect", "other"},
+        )
+        self.assertEqual((april["total_cost"], april["payable"]["due"]), ("0.00", "0.00"))  # 4 月付款不改变归属月
+        self.assertEqual(april["payable"]["paid"], "0.00")
+        self.assertEqual(data["totals"]["total_cost"], "800.00")
+        self.assertEqual(data["totals"]["labor"], "350.00")
         self.assertEqual(len(data["months"]), 12)
         self.assertFalse(data["months"][0]["has_sales"])
+        self.assertTrue(march["has_sales"])
+
+    def test_monthly_sales_table_ignored(self):
+        MonthlySales.objects.create(year=2026, month=1, sales_amount=Decimal("500"), sales_cost=Decimal("100"))
+        january = self._get()["months"][0]
+        self.assertEqual((january["sales"], january["sales_cost"], january["has_sales"]), ("0.00", "0.00", False))
 
     def test_yoy_same_months_only(self):
         self._sales(2026, 1, "200")
@@ -46,6 +79,22 @@ class SummaryTests(AccountingTestCase):
         self._sales(2025, 1, "0", "100")
         self._sales(2026, 1, "50")
         self.assertEqual(self._get()["yoy"]["profit"], "1.5000")
+
+    def test_query_count_does_not_grow(self):
+        def count():
+            with CaptureQueriesContext(connection) as ctx:
+                self._get()
+            return len(ctx)
+
+        first = Expense.objects.create(category="rent", year=2026, month=1, description="x", amount=Decimal("10"))
+        Payout.objects.create(expense=first, paid_on=date(2026, 1, 5), amount=Decimal("5"), account="public")
+        before = count()
+        for month in range(2, 13):
+            for category in ("rent", "goods", "meal"):
+                e = Expense.objects.create(category=category, year=2026, month=month, description="x",
+                                           amount=Decimal("10"), settlement="cash" if category == "goods" else "")
+                Payout.objects.create(expense=e, paid_on=date(2026, month, 5), amount=Decimal("5"), account="public")
+        self.assertEqual(count(), before)
 
     def test_admin_only_and_bad_year(self):
         self.assertEqual(self.client.get(URL, {"year": "x"}).status_code, 400)
