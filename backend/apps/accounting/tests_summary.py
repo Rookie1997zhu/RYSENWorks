@@ -1,4 +1,3 @@
-from datetime import date
 from decimal import Decimal
 
 from .models import Employee, Expense, MonthlyPay, MonthlySales
@@ -22,7 +21,7 @@ class SummaryTests(AccountingTestCase):
             employee = Employee.objects.create(name=group, group=group)
             MonthlyPay.objects.create(employee=employee, year=2026, month=3, amount=Decimal(amount), group=group)
         for category, amount in (("rent", "30"), ("sample", "20"), ("defect", "10"), ("other", "5")):
-            Expense.objects.create(category=category, spent_on=date(2026, 3, 5), description="x", amount=Decimal(amount))
+            Expense.objects.create(category=category, year=2026, month=3, description="x", amount=Decimal(amount))
         data = self._get()
         march = data["months"][2]
         self.assertEqual(

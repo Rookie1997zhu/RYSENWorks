@@ -10,11 +10,18 @@ def _userFk(related_name="+"):
     )
 
 
+class Account(models.TextChoices):
+    PUBLIC = "public", "公账"
+    PRIVATE = "private", "私账"
+
+
 class OrderLedger(models.Model):
     """订单上只属于财务的信息。"""
 
     order = models.OneToOneField("orders.Order", on_delete=models.CASCADE, related_name="ledger")
     amount_override = models.DecimalField(null=True, blank=True, **MONEY)
+    # 手填的订单成本；为空时按订单 BOM 算
+    cost_override = models.DecimalField(null=True, blank=True, **MONEY)
     # 手填的出货日期；为空时取订单点“完成”的时间
     shipped_on = models.DateField(null=True, blank=True)
     note = models.TextField(blank=True, default="")
@@ -63,20 +70,57 @@ class MonthlySales(models.Model):
 
 class Expense(models.Model):
     class Category(models.TextChoices):
-        RENT = "rent", "租金"
+        RENT = "rent", "房租水电"
         SAMPLE = "sample", "样品费用"
         DEFECT = "defect", "不良替换费用"
         OTHER = "other", "其他运营费用"
+        SOCIAL = "social", "社保"
+        MEAL = "meal", "伙食费"
+        GOODS = "goods", "货款"
+
+    class Settlement(models.TextChoices):
+        CASH = "cash", "现结"
+        MONTHLY = "monthly", "月结"
 
     category = models.CharField(max_length=10, choices=Category.choices)
-    spent_on = models.DateField()
+    year = models.PositiveSmallIntegerField()
+    month = models.PositiveSmallIntegerField()
     description = models.CharField(max_length=200)
+    supplier = models.CharField(max_length=200, blank=True, default="")
+    settlement = models.CharField(max_length=10, choices=Settlement.choices, blank=True, default="")
     amount = models.DecimalField(**MONEY)
+    note = models.CharField(max_length=200, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        ordering = ["spent_on", "id"]
-        indexes = [models.Index(fields=["spent_on"], name="acc_expense_date")]
+        ordering = ["year", "month", "id"]
+        indexes = [models.Index(fields=["year", "month"], name="acc_expense_month")]
+
+
+class Payout(models.Model):
+    """费用或工资的一次付款，已付金额就是这些记录之和。"""
+
+    expense = models.ForeignKey(Expense, null=True, blank=True, on_delete=models.CASCADE, related_name="payouts")
+    wage_year = models.PositiveSmallIntegerField(null=True, blank=True)
+    wage_month = models.PositiveSmallIntegerField(null=True, blank=True)
+    paid_on = models.DateField()
+    amount = models.DecimalField(**MONEY)
+    account = models.CharField(max_length=10, choices=Account.choices, blank=True, default="")
+    note = models.CharField(max_length=200, blank=True, default="")
+    created_by = _userFk()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["paid_on", "id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(expense__isnull=False, wage_year__isnull=True, wage_month__isnull=True)
+                    | models.Q(expense__isnull=True, wage_year__isnull=False, wage_month__isnull=False)
+                ),
+                name="acc_payout_owner",
+            )
+        ]
 
 
 class Employee(models.Model):
@@ -129,6 +173,7 @@ class AccountingAttachment(models.Model):
         SALES = "sales", "销售与成本"
         EXPENSE = "expense", "费用"
         PAY = "pay", "工资"
+        PAYOUT = "payout", "付款记录"
 
     owner_type = models.CharField(max_length=10, choices=Owner.choices)
     owner_id = models.PositiveBigIntegerField()

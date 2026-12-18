@@ -1,5 +1,4 @@
 import json
-from datetime import date
 from decimal import Decimal
 
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -19,7 +18,7 @@ class AttachmentTests(AccountingTestCase):
     def setUp(self):
         super().setUp()
         self.expense = Expense.objects.create(
-            category="rent", spent_on=date(2026, 3, 1), description="x", amount=Decimal("1")
+            category="rent", year=2026, month=3, description="x", amount=Decimal("1")
         )
 
     def _upload(self, name="r.pdf", content=b"%PDF-1", owner_type="expense", owner_id=None):

@@ -1,7 +1,6 @@
 from decimal import Decimal
 
 from django.db.models import Sum
-from django.db.models.functions import ExtractMonth
 
 from .amounts import money, orderAmount
 from .ledger import ZERO, ledgerOrders
@@ -45,14 +44,13 @@ def _yearData(year: int) -> list[dict]:
     for item in MonthlyPay.objects.filter(year=year).values("month", "group").annotate(v=Sum("amount")):
         months[item["month"] - 1][item["group"]] = item["v"]
     expenses = (
-        Expense.objects.filter(spent_on__year=year)
-        .annotate(m=ExtractMonth("spent_on"))
-        .values("m", "category")
+        Expense.objects.filter(year=year)
+        .values("month", "category")
         .annotate(v=Sum("amount"))
         .order_by()
     )
     for item in expenses:
-        months[item["m"] - 1][item["category"]] = item["v"]
+        months[item["month"] - 1][item["category"]] = item["v"]
     for row in months:
         row["labor"] = row["management"] + row["production"]
         row["total_cost"] = sum((row[k] for k in ("sales_cost", "labor", "rent", "sample", "defect", "other")), ZERO)

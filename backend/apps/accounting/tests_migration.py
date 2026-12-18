@@ -8,9 +8,7 @@ from django.test import TransactionTestCase
 BEFORE = [("accounting", "0001_initial")]
 
 
-class PaymentMigrationTests(TransactionTestCase):
-    """付款记录经过几次结构调整，金额、日期、备注、凭证都不能丢。"""
-
+class MigrationCase(TransactionTestCase):
     def _migrate(self, targets):
         executor = MigrationExecutor(connection)
         executor.migrate(targets)
@@ -20,6 +18,10 @@ class PaymentMigrationTests(TransactionTestCase):
     def tearDown(self):
         executor = MigrationExecutor(connection)
         executor.migrate(executor.loader.graph.leaf_nodes())
+
+
+class PaymentMigrationTests(MigrationCase):
+    """付款记录经过几次结构调整，金额、日期、备注、凭证都不能丢。"""
 
     def test_payments_fold_into_ledger(self):
         old = self._migrate(BEFORE)
@@ -69,3 +71,21 @@ class PaymentMigrationTests(TransactionTestCase):
             [(p.order_id, p.amount, p.paid_on) for p in rows],
             [(ids[0], Decimal("80.00"), date(2026, 6, 1)), (ids[1], Decimal("20.00"), None)],
         )
+
+
+class PayablesMigrationTests(MigrationCase):
+    def test_expense_becomes_month_plus_payout(self):
+        old = self._migrate([("accounting", "0007_drop_paid_totals")])
+        leaves = MigrationExecutor(connection).loader.graph.leaf_nodes()
+        old.get_model("accounting", "Expense").objects.create(
+            category="rent", spent_on=date(2026, 3, 30), description="厂房租金", amount=Decimal("100"))
+        old.get_model("accounting", "MonthlySales").objects.create(
+            year=2026, month=3, sales_amount=Decimal("1000"), sales_cost=Decimal("590"))
+        new = self._migrate(leaves)
+        expense = new.get_model("accounting", "Expense").objects.get()
+        self.assertEqual((expense.year, expense.month, expense.amount), (2026, 3, Decimal("100")))
+        payout = new.get_model("accounting", "Payout").objects.get()
+        self.assertEqual((payout.expense_id, payout.paid_on, payout.amount, payout.account),
+                         (expense.id, date(2026, 3, 30), Decimal("100"), ""))
+        sales = new.get_model("accounting", "MonthlySales").objects.get()
+        self.assertEqual((sales.sales_amount, sales.sales_cost), (Decimal("1000"), Decimal("590")))  # 停用但不删

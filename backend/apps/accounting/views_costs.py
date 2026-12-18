@@ -11,7 +11,7 @@ from apps.common.response import fail, ok
 
 from .audit import recordAccountingAudit
 from .ledger import ledgerOrders
-from .models import AccountingAttachment, Expense, MonthlyPay, MonthlySales, Payment
+from .models import AccountingAttachment, Expense, MonthlyPay, MonthlySales, Payment, Payout
 from .serializers import (
     AttachmentOwnerSerializer,
     AttachmentSerializer,
@@ -33,6 +33,7 @@ OWNER_QUERYSETS = {
     "sales": MonthlySales.objects.all,
     "expense": Expense.objects.all,
     "pay": MonthlyPay.objects.all,
+    "payout": Payout.objects.all,
 }
 
 
@@ -76,9 +77,9 @@ class ExpenseListView(AccountingView):
         if not query.is_valid():
             return invalid(query, request)
         data = query.validated_data
-        qs = Expense.objects.filter(spent_on__year=data["year"])
+        qs = Expense.objects.filter(year=data["year"])
         if data.get("month"):
-            qs = qs.filter(spent_on__month=data["month"])
+            qs = qs.filter(month=data["month"])
         if data.get("category"):
             qs = qs.filter(category=data["category"])
         return ok({"items": ExpenseSerializer(qs, many=True).data}, request=request)

@@ -54,15 +54,15 @@ class SalesTests(AccountingTestCase):
 
 class ExpenseTests(AccountingTestCase):
     def test_expense_filter_by_month_and_category(self):
-        for category, day in (("rent", date(2026, 3, 1)), ("sample", date(2026, 3, 9)), ("rent", date(2026, 4, 1))):
+        for category, month in (("rent", 3), ("sample", 3), ("rent", 4)):
             res = self.client.post(
                 f"{BASE}expenses/",
-                {"category": category, "spent_on": day.isoformat(), "description": "x", "amount": "10"},
+                {"category": category, "year": 2026, "month": month, "description": "x", "amount": "10"},
                 format="json",
             )
             self.assertEqual(res.status_code, 201, res.data)
         res = self.client.get(f"{BASE}expenses/", {"year": 2026, "month": 3, "category": "rent"})
-        self.assertEqual([r["spent_on"] for r in res.data["data"]["items"]], ["2026-03-01"])
+        self.assertEqual([(r["year"], r["month"]) for r in res.data["data"]["items"]], [(2026, 3)])
         pk = Expense.objects.first().id
         self.assertEqual(self.client.patch(f"{BASE}expenses/{pk}/", {"amount": "12"}, format="json").status_code, 200)
         self.assertEqual(self.client.delete(f"{BASE}expenses/{pk}/").status_code, 200)

@@ -62,7 +62,7 @@ class ExpenseSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Expense
-        fields = ("id", "category", "spent_on", "description", "amount")
+        fields = ("id", "category", "year", "month", "description", "amount")
 
 
 class ExpenseQuerySerializer(serializers.Serializer):
