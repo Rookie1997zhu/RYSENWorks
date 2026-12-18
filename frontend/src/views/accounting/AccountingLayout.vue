@@ -14,6 +14,9 @@
       <button type="button" :class="{ on: route.name === 'accounting-ledger' }" @click="go('accounting-ledger')">
         {{ t('accounting.tabs.ledger') }}
       </button>
+      <button type="button" :class="{ on: route.name === 'accounting-flow' }" @click="go('accounting-flow')">
+        {{ t('accounting.tabs.flow') }}
+      </button>
       <button type="button" :class="{ on: route.name === 'accounting-summary' }" @click="go('accounting-summary')">
         {{ t('accounting.tabs.summary') }}
       </button>

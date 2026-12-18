@@ -10,6 +10,13 @@
           <p class="hint">{{ t('accounting.summary.customer.hint') }}</p>
         </div>
         <div class="panel">
+          <h3>{{ t('accounting.summary.balances.title') }}</h3>
+          <div class="kv"><span>{{ t('accounting.flow.accounts.public') }}</span><b :class="{ auto: balances.public != null }">{{ formatMoney2(balances.public) }}</b></div>
+          <div class="kv"><span>{{ t('accounting.flow.accounts.private') }}</span><b :class="{ auto: balances.private != null }">{{ formatMoney2(balances.private) }}</b></div>
+          <div class="kv"><span>{{ t('accounting.summary.balances.total') }}</span><b>{{ formatMoney2(balances.total) }}</b></div>
+          <p class="hint">{{ balances.as_of ? t('accounting.summary.balances.asOf', { date: balances.as_of }) : t('accounting.summary.balances.unset') }}</p>
+        </div>
+        <div class="panel">
           <h3>{{ t('accounting.summary.unpaid.title') }}</h3>
           <div class="kv"><span>{{ t('accounting.summary.unpaid.carried') }}</span><b :class="{ neg: Number(summary.payables.carried_unpaid) > 0 }">{{ formatMoney2(summary.payables.carried_unpaid) }}</b></div>
           <div class="kv"><span>{{ t('accounting.summary.unpaid.loan') }}</span><b :class="{ neg: Number(summary.payables.loan_outstanding) > 0 }">{{ formatMoney2(summary.payables.loan_outstanding) }}</b></div>
@@ -112,6 +119,7 @@ const { t } = useI18n()
 
 const ROWS = ['sales', 'sales_cost', 'management', 'production', 'social', 'labor', 'rent', 'meal', 'sample', 'defect', 'other', 'total_cost', 'profit']
 const STRONG = ['sales', 'labor', 'total_cost', 'profit']
+const balances = computed(() => props.summary?.balances || {})
 const labels = computed(() => Array.from({ length: 12 }, (_, i) => t('accounting.month', { month: i + 1 })))
 const charts = computed(() => [
   { key: 'sales', title: t('accounting.summary.salesChart') },

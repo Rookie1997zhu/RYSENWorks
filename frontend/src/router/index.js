@@ -118,6 +118,7 @@ const router = createRouter({
           children: [
             { path: '', name: 'accounting', redirect: (to) => ({ name: 'accounting-ledger', query: to.query }) },
             { path: 'ledger', name: 'accounting-ledger', component: () => import('@/views/accounting/LedgerView.vue') },
+            { path: 'flow', name: 'accounting-flow', component: () => import('@/views/accounting/CashflowView.vue') },
             { path: 'summary', name: 'accounting-summary', component: () => import('@/views/accounting/SummaryView.vue') },
             { path: 'month/:month', name: 'accounting-month', component: () => import('@/views/accounting/MonthView.vue') },
           ],

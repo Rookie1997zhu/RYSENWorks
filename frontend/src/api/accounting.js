@@ -32,6 +32,14 @@ export const employeeDeleteApi = (id) => http.delete(`${base}/employees/${id}/`)
 export const attendanceCreateApi = (payload) => http.post(`${base}/attendance/`, payload)
 export const attendanceDeleteApi = (id) => http.delete(`${base}/attendance/${id}/`)
 
+export const cashflowApi = (params) => http.get(`${base}/cashflow/`, { params })
+export const cashflowUnassignedApi = () => http.get(`${base}/cashflow/unassigned/`)
+export const cashEntryCreateApi = (payload) => http.post(`${base}/cashflow/entries/`, payload)
+export const cashEntryUpdateApi = (id, payload) => http.patch(`${base}/cashflow/entries/${id}/`, payload)
+export const cashEntryDeleteApi = (id) => http.delete(`${base}/cashflow/entries/${id}/`)
+export const accountSettingsApi = () => http.get(`${base}/cashflow/settings/`)
+export const accountSettingsSaveApi = (payload) => http.put(`${base}/cashflow/settings/`, payload)
+
 export const summaryApi = (year) => http.get(`${base}/summary/`, { params: { year } })
 
 export const attachmentsApi = (owner_type, owner_id) =>
