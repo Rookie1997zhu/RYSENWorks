@@ -75,7 +75,7 @@
                       <el-button size="small" type="danger" text @click="removeEntry(row)">{{ t('common.delete') }}</el-button>
                     </template>
                     <template v-else>
-                      <button type="button" class="lnk" @click="openLink(row)">{{ sourceText(row) }}</button>
+                      <button v-if="sourceText(row)" type="button" class="lnk" @click="openLink(row)">{{ sourceText(row) }}</button>
                       <span v-if="row.note" class="muted"> {{ row.note }}</span>
                     </template>
                   </td>
@@ -183,6 +183,7 @@ async function removeEntry(row) {
 function sourceText(row) {
   const link = row.link || {}
   if (link.order_id) return t('accounting.flow.receipt')
+  if (!link.tab || !link.month) return ''
   const tab = t(`accounting.flow.tabs.${link.tab}`)
   return t('accounting.flow.sources.payout', { month: link.month, tab })
 }

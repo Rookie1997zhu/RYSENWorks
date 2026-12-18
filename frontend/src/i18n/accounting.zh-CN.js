@@ -248,6 +248,7 @@ export default {
     carryMonth: '上月结转',
     carryYear: '上年结转',
     cols: { in: '汇入金额', inOn: '汇入时间', remitter: '汇入名称', out: '支出金额', outOn: '支出时间', purpose: '供应商 / 用途', payee: '收款人', balance: '剩余金额', source: '备注 / 来源' },
+    sources: { payout: '{month}月 · {tab}' },
     receipt: '订单收款',
     tabs: { goods: '货款', social: '社保', rent: '房租水电', meal: '伙食费', sample: '样品费', defect: '不良替换', other: '其他', payroll: '工资' },
     kinds: { loan_in: '借入借款', loan_out: '归还借款', transfer: '账户互转', tax_refund: '退税', other: '其他' },

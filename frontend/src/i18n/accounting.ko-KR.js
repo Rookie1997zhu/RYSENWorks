@@ -248,6 +248,7 @@ export default {
     carryMonth: '전월 이월',
     carryYear: '전년 이월',
     cols: { in: '입금액', inOn: '입금일', remitter: '입금자명', out: '지출액', outOn: '지출일', purpose: '거래처 / 용도', payee: '수취인', balance: '잔액', source: '비고 / 출처' },
+    sources: { payout: '{month}월 · {tab}' },
     receipt: '주문 수금',
     tabs: { goods: '자재대금', social: '보험', rent: '렌탈+전기요금', meal: '식비', sample: '샘플비용', defect: '불량 교체', other: '기타', payroll: '급여' },
     kinds: { loan_in: '차입', loan_out: '차입금 상환', transfer: '계좌 이체', tax_refund: '세금 환급', other: '기타' },
