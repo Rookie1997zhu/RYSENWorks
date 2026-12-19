@@ -224,6 +224,32 @@ class ReportExportTests(AccountingTestCase):
         labels = self._labels(book["汇总"])
         self.assertIsNone(labels["私账明细(余额)-(은행세부정보)："])
         self.assertIsNone(labels["公账明细(余额)-(은행세부정보)："])
+        self.assertIn("余额(총계)：", labels)
+        self.assertIsNone(labels["余额(총계)："])
+
+    def test_summary_balance_total_adds_both_accounts_below_unpaid_total(self):
+        s = AccountingSettings.load()
+        s.public_opening, s.public_start = Decimal("1000"), date(2026, 1, 1)
+        s.private_opening, s.private_start = Decimal("200"), date(2026, 1, 1)
+        s.save()
+        order = self._order("B-1", "900")
+        Payment.objects.create(order=order, paid_on=date(2026, 3, 3), amount=Decimal("500"), account="public")
+        ws = self._book()["汇总"]
+        labels = self._labels(ws)
+        self.assertEqual(labels["公账明细(余额)-(은행세부정보)："], 1500)
+        self.assertEqual(labels["私账明细(余额)-(은행세부정보)："], 200)
+        self.assertEqual(labels["余额(총계)："], 1700)
+        self.assertEqual(labels["余额(총계)："], float(yearSummary(2026)["balances"]["total"]))
+        right = [row[2] for row in self._values(ws)]
+        self.assertEqual(right.index("余额(총계)："), right.index("未付金额：") + 1)     # 模板里紧跟在未付金额下面
+
+    def test_summary_balance_total_counts_only_the_configured_account(self):
+        s = AccountingSettings.load()
+        s.private_opening, s.private_start = Decimal("200"), date(2026, 1, 1)
+        s.save()
+        labels = self._labels(self._book()["汇总"])
+        self.assertIsNone(labels["公账明细(余额)-(은행세부정보)："])
+        self.assertEqual(labels["余额(총계)："], 200)
 
     def test_summary_matches_page_figures(self):
         s = AccountingSettings.load()
@@ -263,7 +289,6 @@ class ReportExportTests(AccountingTestCase):
             "未还借款(미지급차입금)：", "月结款(월말 결제)：", "物料需付(현금자재)：", "工资未付(월급)：", "公司社保未付：",
             "房租未付：", "伙食费未付：", "样品费未付：", "不良替换未付：", "其他未付：", "以前年度结转未付：")]
         self.assertAlmostEqual(sum(parts), labels["未付金额："])
-        self.assertNotIn("余额(총계)：", labels)
 
     def test_no_formula_cells(self):
         order = self._order("F-1", "100")

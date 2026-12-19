@@ -55,13 +55,15 @@ LEFT_LABELS = [
     "公司社保(보험)：", "房租+水电(렌탈+전기요금등)：", "伙食费(식비)：", "样品费(샘플비용)：",
     "银行进账明细(은행영수)：", "私账明细(余额)-(은행세부정보)：", "公账明细(余额)-(은행세부정보)：",
 ]
-# 右列：(标签, 取值的键)；后四行是在模板之外加的
+# 右列：(标签, 取值的键)；不良替换、其他、以前年度结转三行是在模板之外加的
 RIGHT_LABELS = [
     ("未还借款(미지급차입금)：", "loan"), ("月结款(월말 결제)：", "goods_monthly"), ("物料需付(현금자재)：", "goods_cash"),
     ("工资未付(월급)：", "payroll"), ("公司社保未付：", "social"), ("房租未付：", "rent"), ("伙食费未付：", "meal"),
     ("样品费未付：", "sample"), ("不良替换未付：", "defect"), ("其他未付：", "other"),
     ("以前年度结转未付：", "carried"), ("未付金额：", "total"),
+    ("余额(총계)：", "balance"),       # 公账加私账的余额，和合计页“账户余额”的合计是同一个数
 ]
+BOLD_KEYS = {"total", "balance"}
 
 
 def _put(ws, line, values, *, moneyCols=(), fill=None, bold=False, wrapCols=(), centerCols=()):
@@ -261,17 +263,18 @@ def _summarySheet(ws, summary, bankTotal):
     unpaid = {row["key"]: row["unpaid"] for row in payables["rows"]}
     right = {
         "loan": payables["loan_outstanding"], "carried": payables["carried_unpaid"],
-        "total": payables["unpaid_total"], **unpaid,
+        "total": payables["unpaid_total"], "balance": balances["total"], **unpaid,
     }
     for offset, (label, value) in enumerate(zip(LEFT_LABELS, left)):
         _put(ws, 4 + offset, [label, None if value is None else _number(value)], moneyCols=(2,))
     for offset, (label, key) in enumerate(RIGHT_LABELS):
         line = 4 + offset
-        for column, value in ((3, label), (4, _number(right[key]))):
+        amount = None if right[key] is None else _number(right[key])     # 两个账户都没设起算日期时余额留空
+        for column, value in ((3, label), (4, amount)):
             cell = ws.cell(line, column)
             _text(cell, value)
             cell.border = BORDER
-            cell.font = Font(bold=key == "total", size=10, color="1B2B32")
+            cell.font = Font(bold=key in BOLD_KEYS, size=10, color="1B2B32")
             if column == 4:
                 cell.number_format = MONEY_FORMAT
                 cell.alignment = Alignment(horizontal="right", vertical="center")
