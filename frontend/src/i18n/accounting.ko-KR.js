@@ -78,6 +78,7 @@ export default {
     profit: '매출총이익',
     sumsHint: '매월 직접 입력하지 않고, 이번 달 발주일 기준 주문별로 계산합니다',
     missingBanner: '원가가 없는 주문이 {count}건 있습니다 (매출액 {amount}). 0으로 계산되어 이번 달 이익이 높게 나옵니다.',
+    heldBanner: '금액이 없는 주문이 {count}건 있습니다. 원가 {amount}은(는) 아직 반영하지 않으며, 금액을 입력하면 이번 달에 자동으로 반영됩니다.',
     orderNo: '주문번호',
     customer: '고객',
     name: '품명',

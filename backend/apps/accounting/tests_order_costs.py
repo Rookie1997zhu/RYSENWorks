@@ -82,10 +82,42 @@ class OrderCostTests(AccountingTestCase):
         data = self.client.get(f"{BASE}sales/2026/3/").data["data"]
         self.assertEqual([o["order_no"] for o in data["orders"]], ["M-1", "M-2"])
         self.assertEqual(data["totals"], {"sales": "1300.00", "cost": "400.00", "profit": "900.00", "margin": "0.6923",
-                                          "missing_count": 1, "missing_sales": "300.00"})
+                                          "missing_count": 1, "missing_sales": "300.00",
+                                          "held_count": 0, "held_cost": "0.00"})
         self.assertEqual(data["received"], "60.00")
         self.assertEqual((data["orders"][0]["profit"], data["orders"][1]["profit"]), ("600.00", None))
         self.assertIsNone(data["orders"][1]["bom"])
+
+    def _heldOrders(self):
+        a = self.makeOrder("H-1", start_date=date(2026, 5, 2))
+        b = self.makeOrder("H-2", start_date=date(2026, 5, 3))
+        c = self.makeOrder("H-3", start_date=date(2026, 5, 4))
+        OrderLedger.objects.create(order=a, amount_override=Decimal("1000"), cost_override=Decimal("400"))
+        OrderLedger.objects.create(order=b, cost_override=Decimal("250"))                   # 有成本，还没有金额
+        OrderLedger.objects.create(order=c, amount_override=Decimal("0"), cost_override=Decimal("30"))  # 金额填 0 是有效值
+        return b
+
+    def test_cost_of_order_without_amount_is_held_out_of_month_totals(self):
+        self._heldOrders()
+        data = self.client.get(f"{BASE}sales/2026/5/").data["data"]
+        self.assertEqual(data["totals"], {"sales": "1000.00", "cost": "430.00", "profit": "570.00", "margin": "0.5700",
+                                          "missing_count": 0, "missing_sales": "0.00",
+                                          "held_count": 1, "held_cost": "250.00"})
+        held = next(o for o in data["orders"] if o["order_no"] == "H-2")
+        self.assertEqual((held["amount"], held["cost"], held["profit"]), (None, "250.00", None))   # 行里仍显示成本
+
+    def test_held_cost_counts_once_the_amount_is_filled(self):
+        held = self._heldOrders()
+        OrderLedger.objects.filter(order=held).update(amount_override=Decimal("600"))
+        totals = self.client.get(f"{BASE}sales/2026/5/").data["data"]["totals"]
+        self.assertEqual((totals["sales"], totals["cost"], totals["held_count"], totals["held_cost"]),
+                         ("1600.00", "680.00", 0, "0.00"))
+
+    def test_year_figures_hold_cost_of_order_without_amount(self):
+        self._heldOrders()
+        self.assertEqual(yearSalesByMonth(2026)[4], {"sales": Decimal("1000"), "cost": Decimal("430"), "has_sales": True})
+        may = self.client.get(f"{BASE}summary/?year=2026").data["data"]["months"][4]
+        self.assertEqual((may["sales"], may["sales_cost"], may["profit"]), ("1000.00", "430.00", "570.00"))
 
     def test_month_sales_bom_shape_and_query_count(self):
         def build(n):

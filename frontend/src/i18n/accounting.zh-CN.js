@@ -78,6 +78,7 @@ export default {
     profit: '毛利',
     sumsHint: '不再每月手填，按下单日期在本月的订单逐张算',
     missingBanner: '有 {count} 张订单还没有成本（销售额 {amount}），按 0 计，本月利润偏高。',
+    heldBanner: '有 {count} 张订单还没有金额，成本 {amount} 暂不计入，补上金额后自动算进本月。',
     orderNo: '订单编号',
     customer: '客户',
     name: '品名',

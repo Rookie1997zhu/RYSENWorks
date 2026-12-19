@@ -54,6 +54,11 @@ def orderCost(order) -> tuple[Decimal | None, str, dict | None]:
     return bom["cost"], "bom_draft" if bom["draft"] else "bom", bom
 
 
+def _costCounts(amount, cost) -> bool:
+    """订单还没有金额时，它的成本先不计入合计，金额补上后再算；金额填 0 是有效值，成本照算。"""
+    return cost is not None and amount is not None
+
+
 def _ratio(profit, sales) -> Decimal | None:
     if profit is None or not sales:
         return None
@@ -103,8 +108,9 @@ def monthSales(year: int, month: int) -> dict:
     orders = _salesOrders().filter(ordered_on__year=year, ordered_on__month=month).order_by("ordered_on", "id")
     rows = [_orderRow(order) for order in orders]
     sales = sum((r["_amount"] for r in rows if r["_amount"] is not None), ZERO)
-    cost = sum((r["_cost"] for r in rows if r["_cost"] is not None), ZERO)
+    cost = sum((r["_cost"] for r in rows if _costCounts(r["_amount"], r["_cost"])), ZERO)
     missing = [r for r in rows if r["_cost"] is None]
+    held = [r for r in rows if r["_cost"] is not None and r["_amount"] is None]
     profit = sales - cost
     received = Payment.objects.filter(paid_on__year=year, paid_on__month=month).aggregate(v=Sum("amount"))["v"]
     return {
@@ -116,6 +122,8 @@ def monthSales(year: int, month: int) -> dict:
             "margin": _ratioText(_ratio(profit, sales)),
             "missing_count": len(missing),
             "missing_sales": money(sum((r["_amount"] for r in missing if r["_amount"] is not None), ZERO)),
+            "held_count": len(held),
+            "held_cost": money(sum((r["_cost"] for r in held), ZERO)),
         },
         "received": money(received or ZERO),
     }
@@ -130,6 +138,6 @@ def yearSalesByMonth(year: int) -> list[dict]:
         if amount is not None:
             row["sales"] += amount
             row["has_sales"] = True
-        if cost is not None:
+        if _costCounts(amount, cost):
             row["cost"] += cost
     return months

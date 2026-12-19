@@ -11,6 +11,9 @@
       <p v-if="totals.missing_count > 0" class="banner" role="alert">
         {{ t('accounting.sales.missingBanner', { count: totals.missing_count, amount: formatMoney(totals.missing_sales) }) }}
       </p>
+      <p v-if="totals.held_count > 0" class="banner" role="status">
+        {{ t('accounting.sales.heldBanner', { count: totals.held_count, amount: formatMoney(totals.held_cost) }) }}
+      </p>
 
       <div class="table-scroll">
         <table>
