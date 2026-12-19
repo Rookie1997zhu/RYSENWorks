@@ -88,7 +88,7 @@
 </template>
 
 <script setup>
-import { reactive, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
@@ -122,7 +122,12 @@ async function load() {
   loading.value = true
   try {
     const data = (await payrollApi(props.year, props.month)).data
-    employees.value = data.employees.map((e) => ({ ...e, payInput: e.pay?.amount ?? '' }))
+    // 刷新时保留各行里改了还没保存的应发金额，不被服务器的旧值盖掉
+    const typed = new Map(employees.value.filter((e) => e.payInput !== e.payBase).map((e) => [e.id, e.payInput]))
+    employees.value = data.employees.map((e) => {
+      const payBase = e.pay?.amount ?? ''
+      return { ...e, payBase, payInput: typed.has(e.id) ? typed.get(e.id) : payBase }
+    })
     totals.value = data.totals
   } catch (e) {
     ElMessage.error(errorText(e, t('common.error')))
@@ -138,22 +143,28 @@ async function onPayoutChanged() {
   emit('changed')
 }
 
-const busy = ref(false)
-async function run(action) {
-  if (busy.value) return
-  busy.value = true
-  try {
-    await action()
-    await load()
-    emit('changed')
-    ElMessage.success(t('accounting.saved'))
-  } catch (e) {
-    // 被拒绝时（如本月应发小于已发）显示后端提示，并恢复输入框里的旧值
-    ElMessage.error(errorText(e, t('common.error')))
-    await load()
-  } finally {
-    busy.value = false
-  }
+// 保存排队依次执行：进行中再点的保存不会丢；每次各自提示成功或失败
+const pending = ref(0)
+const busy = computed(() => pending.value > 0)
+let queue = Promise.resolve()
+function run(action, onFail) {
+  pending.value += 1
+  queue = queue.then(async () => {
+    try {
+      await action()
+      await load()
+      emit('changed')
+      ElMessage.success(t('accounting.saved'))
+    } catch (e) {
+      // 被拒绝时（如本月应发小于已发）显示后端提示
+      ElMessage.error(errorText(e, t('common.error')))
+      onFail?.()
+      await load()
+    } finally {
+      pending.value -= 1
+    }
+  })
+  return queue
 }
 async function confirmed(message) {
   try {
@@ -174,13 +185,30 @@ function toggle(id) {
     status: 'normal',
   })
 }
-const savePay = (emp) => run(() => paySaveApi(props.year, props.month, emp.id, emp.payInput))
+// 金额在点击时取定；保存期间这一行又改了的话，新输入留在框里等下一次保存
+function savePay(emp) {
+  const amount = emp.payInput
+  const row = () => employees.value.find((e) => e.id === emp.id)
+  return run(
+    async () => {
+      await paySaveApi(props.year, props.month, emp.id, amount)
+      const current = row()
+      if (current) current.payBase = amount // 已存好：这一行没再改就跟随服务器的值
+    },
+    () => {
+      const current = row()
+      if (current && current.payInput === amount) current.payInput = current.payBase // 被拒绝：退回原来的金额
+    },
+  )
+}
 const changeGroup = (emp, group) => run(() => employeeUpdateApi(emp.id, { group }))
-const addEmployee = () =>
-  run(async () => {
-    await employeeCreateApi({ name: person.name.trim(), group: person.group })
-    person.name = ''
+const addEmployee = () => {
+  const body = { name: person.name.trim(), group: person.group }
+  return run(async () => {
+    await employeeCreateApi(body)
+    if (person.name.trim() === body.name) person.name = ''
   })
+}
 async function removeEmployee(emp) {
   if (await confirmed(t('accounting.payroll.deactivateConfirm', { name: emp.name }))) {
     await run(() => employeeDeleteApi(emp.id))
@@ -188,15 +216,14 @@ async function removeEmployee(emp) {
 }
 const addRecord = (emp) => {
   const off = record.status === 'leave' || record.status === 'absent'
-  return run(() =>
-    attendanceCreateApi({
-      ...record,
-      employee: emp.id,
-      clock_in: off ? null : record.clock_in || null,
-      clock_out: off ? null : record.clock_out || null,
-      break_minutes: record.break_minutes || 0,
-    }),
-  )
+  const body = {
+    ...record,
+    employee: emp.id,
+    clock_in: off ? null : record.clock_in || null,
+    clock_out: off ? null : record.clock_out || null,
+    break_minutes: record.break_minutes || 0,
+  }
+  return run(() => attendanceCreateApi(body))
 }
 async function removeRecord(rec) {
   if (await confirmed(t('accounting.deleteConfirm'))) await run(() => attendanceDeleteApi(rec.id))
