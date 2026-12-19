@@ -47,6 +47,8 @@ INSTALLED_APPS = [
     "apps.archive",
     "apps.pricing",
     "apps.workspace",
+    "apps.accounting",
+    "apps.announcements",
 ]
 
 MIDDLEWARE = [
@@ -177,6 +179,12 @@ WEATHER_LON = float(os.getenv("WEATHER_LON", "113.75"))
 WEATHER_CITY = os.getenv("WEATHER_CITY", "东莞")
 WEATHER_CACHE_SECONDS = int(os.getenv("WEATHER_CACHE_SECONDS", "1800"))
 WEATHER_TIMEOUT_SECONDS = float(os.getenv("WEATHER_TIMEOUT_SECONDS", "3"))
+# 历史天气一次可能取一整年，超时放宽
+WEATHER_HISTORY_TIMEOUT_SECONDS = float(os.getenv("WEATHER_HISTORY_TIMEOUT_SECONDS", "20"))
+# 汇率：exchangerate.host，密钥只放环境变量（.env），不要写进代码
+EXCHANGE_API_KEY = os.getenv("EXCHANGE_API_KEY", "")
+EXCHANGE_TIMEOUT_SECONDS = float(os.getenv("EXCHANGE_TIMEOUT_SECONDS", "5"))
+EXCHANGE_RETRY_SECONDS = int(os.getenv("EXCHANGE_RETRY_SECONDS", "1800"))
 
 
 AUTH_USER_MODEL = "accounts.User"
@@ -285,7 +293,13 @@ UNIPUSH_MASTER_SECRET = os.getenv("UNIPUSH_MASTER_SECRET", "")
 UNIPUSH_TIMEOUT = int(os.getenv("UNIPUSH_TIMEOUT", "8"))
 
 # Gemini 留言翻译（仅服务端；Key 勿写入前端或提交仓库）
+KIMI_API_KEY = os.getenv("KIMI_API_KEY") or os.getenv("MOONSHOT_API_KEY", "")
+KIMI_MODEL = os.getenv("KIMI_MODEL") or "kimi-k3"
+KIMI_VISION_MODEL = os.getenv("KIMI_VISION_MODEL") or "kimi-k3"
+KIMI_BASE_URL = os.getenv("KIMI_BASE_URL") or "https://api.moonshot.cn/v1"
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
+# 测试期间清空上面的 AI 密钥，见 apps/common/test_runner.py
+TEST_RUNNER = "apps.common.test_runner.NoAiKeyTestRunner"
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.6-flash")
 GEMINI_TRANSLATE_TIMEOUT = int(os.getenv("GEMINI_TRANSLATE_TIMEOUT", "30"))
 GEMINI_TRANSLATE_MAX_CHARS = int(os.getenv("GEMINI_TRANSLATE_MAX_CHARS", "8000"))

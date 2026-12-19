@@ -544,6 +544,7 @@ export default {
       rich_files: '리치 텍스트 파일',
       bom_images: 'BOM 이미지',
       proforma_images: 'PI 이미지',
+      accounting: '회계 증빙',
       stock_images: '재고 이미지',
       approvals: '결재 첨부',
       other: '기타',

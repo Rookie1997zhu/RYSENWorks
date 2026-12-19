@@ -1,14 +1,26 @@
 :root {
-  --erp-bg: #f3f5f7;
+  --erp-bg: #f3f6f7;
   --erp-panel: #ffffff;
-  --erp-ink: #1f2933;
-  --erp-muted: #6b7280;
-  --erp-accent: #0f766e;
-  --erp-accent-soft: #ccfbf1;
-  --erp-border: #e5e7eb;
+  --erp-ink: #1b2b32;
+  --erp-muted: #5f7178;
+  --erp-accent: #007e73;
+  --erp-accent-soft: #e0f1ed;
+  --erp-accent-softer: #f1f8f6;
+  --erp-border: #e2e8e9;
+  --erp-topbar: #123b3a;
+
+  /* Element Plus 主色与品牌色统一 */
+  --el-color-primary: #007e73;
+  --el-color-primary-light-3: #4da59d;
+  --el-color-primary-light-5: #80bfb9;
+  --el-color-primary-light-7: #b3d8d5;
+  --el-color-primary-light-8: #cce5e3;
+  --el-color-primary-light-9: #e6f2f1;
+  --el-color-primary-dark-2: #00655c;
+  --el-border-radius-base: 8px;
 
   /* 订单阶段色（与排程页既有视觉一致） */
-  --erp-stage-order: #0f766e;
+  --erp-stage-order: #007e73;
   --erp-stage-purchase: #2563eb;
   --erp-stage-warehouse: #d97706;
   --erp-stage-production: #7c3aed;
@@ -31,6 +43,7 @@
   --erp-radius-md: 8px;
   --erp-radius-lg: 12px;
   --erp-radius-pill: 999px;
+  --erp-shadow-panel: 0 5px 20px rgba(19, 43, 49, 0.05);
   --erp-shadow-sm: 0 1px 4px rgba(15, 23, 42, 0.08);
   --erp-shadow-md: 0 4px 14px rgba(15, 23, 42, 0.06);
   --erp-shadow-lg: 0 6px 18px rgba(15, 23, 42, 0.08);
@@ -44,7 +57,7 @@ body {
   margin: 0;
   font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   color: var(--erp-ink);
-  background: linear-gradient(180deg, #e8eef2 0%, var(--erp-bg) 40%, #eef2f5 100%);
+  background: var(--erp-bg);
   min-height: 100vh;
 }
 
@@ -62,12 +75,47 @@ a {
   border: 1px solid var(--erp-border);
   border-radius: 12px;
   padding: 20px;
+  box-shadow: var(--erp-shadow-panel);
+}
+
+/* 表格：浅灰表头、深色正文、淡主色悬停 */
+.el-table {
+  --el-table-header-bg-color: #f8fafb;
+  --el-table-header-text-color: #5f7178;
+  --el-table-text-color: #1b2b32;
+  --el-table-row-hover-bg-color: var(--erp-accent-softer);
+  --el-table-current-row-bg-color: var(--erp-accent-soft);
+  --el-table-border-color: #edf1f2;
+}
+.el-table th.el-table__cell {
+  font-size: 12px;
+  font-weight: 600;
+}
+.el-table .el-table__cell {
+  padding: 10px 0;
+}
+
+/* 危险按钮默认低调，悬停才变实心红 */
+.el-button--danger:not(.is-link):not(.is-text):not(.is-plain):not(.is-disabled) {
+  --el-button-bg-color: #fff;
+  --el-button-text-color: #c81e1e;
+  --el-button-border-color: #f1c9c9;
 }
 
 .page-title {
   margin: 0 0 16px;
-  font-size: 22px;
-  font-weight: 650;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.3px;
+}
+
+.page-sub {
+  display: block;
+  margin-top: 6px;
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--erp-muted);
 }
 
 .muted {
@@ -120,7 +168,7 @@ a {
   }
 
   .page-title {
-    font-size: 20px;
+    font-size: 22px;
   }
 }
 
@@ -135,7 +183,7 @@ a {
   }
 
   .page-title {
-    font-size: 18px;
+    font-size: 20px;
     margin-bottom: 12px;
   }
 }
@@ -153,7 +201,11 @@ a {
   body.printing-order-detail .comment-head .el-button,
   body.printing-order-detail .files-dialog,
   body.printing-order-detail .delivery-change-action,
-  body.printing-order-detail .delivery-change-log {
+  body.printing-order-detail .delivery-change-log,
+  body.printing-order-detail .detail-actions,
+  body.printing-order-detail .stage-hint,
+  body.printing-order-detail .hero-change,
+  body.printing-order-detail .workbench > .file-tree-section {
     display: none !important;
   }
 
@@ -184,4 +236,113 @@ a {
   body.printing-order-detail .rich-readonly table {
     page-break-inside: avoid;
   }
+}
+
+/* 订单页通用：状态胶囊与进度条 */
+.erp-pill {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: #e9eff1;
+  color: #4d6067;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.erp-pill.plain {
+  background: transparent;
+  color: var(--erp-muted);
+  font-weight: 500;
+}
+.erp-pill.red {
+  background: #fce8eb;
+  color: #a52e41;
+}
+.erp-pill.org,
+.erp-pill.stage-warehouse {
+  background: #fff1da;
+  color: #85500f;
+}
+.erp-pill.grn,
+.erp-pill.stage-shipping,
+.erp-pill.stage-done {
+  background: #e0f3eb;
+  color: #136a52;
+}
+.erp-pill.stage-purchase {
+  background: #e6effb;
+  color: #2a5f9f;
+}
+.erp-pill.stage-production {
+  background: #eee8f8;
+  color: #6546a0;
+}
+.erp-meter {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+}
+.erp-meter-track {
+  flex: 1;
+  max-width: 90px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: #e8eeee;
+}
+.erp-meter-fill {
+  display: block;
+  height: 100%;
+  background: var(--erp-accent);
+}
+.erp-meter-fill.low {
+  background: #c9963c;
+}
+
+/* 胶囊页签与页签行 */
+.tab-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--erp-border);
+}
+.pill-tabs {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.pill-tabs .el-radio-button__inner {
+  border: 0;
+  border-radius: 7px;
+  box-shadow: none;
+  background: transparent;
+  color: var(--erp-muted);
+  font-weight: 700;
+}
+.pill-tabs .el-radio-button.is-active .el-radio-button__original-radio:not(:disabled) + .el-radio-button__inner {
+  background: var(--erp-accent-soft);
+  color: var(--erp-accent);
+  box-shadow: none;
+}
+
+/* 卡片标题行 */
+.card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--erp-border);
+}
+.card-head h3 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 800;
 }

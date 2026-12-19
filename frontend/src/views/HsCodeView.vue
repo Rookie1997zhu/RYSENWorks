@@ -1,24 +1,41 @@
 <template>
   <div class="page">
-    <h2 class="page-title">{{ t('hs.title') }}</h2>
-    <p class="muted disclaimer">{{ t('hs.disclaimer') }}</p>
-    <p class="muted meta">{{ t('hs.portalSource') }}</p>
-    <p class="muted meta">{{ t('hs.portalUpdated') }}</p>
-    <p class="muted meta">{{ t('hs.tariffScope') }}</p>
-    <p class="muted meta">{{ metaText }}</p>
-    <div class="search-row">
-      <el-input v-model="query" :placeholder="t('hs.query')" clearable @keyup.enter="runSearch(1)" />
-      <el-button type="primary" :loading="searching" @click="runSearch(1)">{{ t('common.search') }}</el-button>
-      <el-switch v-if="aiAvailable" v-model="aiEnabled" :active-text="t('hs.aiSearch')" />
+    <div class="header-row">
+      <h2 class="page-title">{{ t('hs.title') }}<small class="page-sub">{{ t('pageSub.hsCodes') }}</small></h2>
       <el-button v-if="recommendEnabled" @click="recommendOpen = true">{{ t('hs.recommend') }}</el-button>
     </div>
-    <p class="muted hint">{{ aiAvailable && aiEnabled ? t('hs.aiHint') : t('hs.emptyHint') }}</p>
-    <p v-if="aiNotice" class="muted hint">{{ aiNotice }}</p>
-    <p v-if="keywordText" class="muted hint">{{ t('hs.keywords', { words: keywordText }) }}</p>
+    <section class="panel search-panel">
+      <div class="search-row">
+        <SearchCapsule
+          v-model="query"
+          class="search-input"
+          :placeholder="t('hs.query')"
+          :button-label="t('common.search')"
+          @search="runSearch(1)"
+        />
+        <el-switch v-if="aiAvailable" v-model="aiEnabled" :active-text="t('hs.aiSearch')" />
+      </div>
+      <p class="muted hint">{{ aiAvailable && aiEnabled ? t('hs.aiHint') : t('hs.emptyHint') }}</p>
+      <p v-if="aiNotice" class="hint notice">{{ aiNotice }}</p>
+      <p v-if="keywordText" class="muted hint">{{ t('hs.keywords', { words: keywordText }) }}</p>
+      <ul class="notes">
+        <li>{{ t('hs.disclaimer') }}</li>
+        <li>{{ t('hs.portalSource') }}</li>
+        <li>{{ t('hs.portalUpdated') }}</li>
+        <li>{{ t('hs.tariffScope') }}</li>
+        <li>{{ metaText }}</li>
+      </ul>
+    </section>
 
     <section class="panel">
-      <el-tabs v-model="tab">
-        <el-tab-pane :label="t('hs.searchTab')" name="search">
+      <div class="tab-bar">
+        <el-radio-group v-model="tab" class="pill-tabs">
+          <el-radio-button value="search">{{ t('hs.searchTab') }}<span v-if="searched" class="tab-count">{{ pagination.count || results.length }}</span></el-radio-button>
+          <el-radio-button value="tree">{{ t('hs.treeTab') }}</el-radio-button>
+        </el-radio-group>
+      </div>
+      <div class="tab-body">
+        <div v-show="tab === 'search'">
           <el-table :data="results" v-loading="searching" @row-click="openDetail">
             <el-table-column prop="hs_code" :label="t('hs.code')" width="140" />
             <el-table-column :label="t('hs.category')" min-width="180" show-overflow-tooltip>
@@ -42,8 +59,8 @@
               @current-change="runSearch"
             />
           </div>
-        </el-tab-pane>
-        <el-tab-pane :label="t('hs.treeTab')" name="tree">
+        </div>
+        <div v-show="tab === 'tree'">
           <div class="crumbs">
             <el-button text @click="loadTree('')">{{ t('hs.treeTab') }}</el-button>
             <template v-for="crumb in crumbs" :key="crumb.code">
@@ -58,8 +75,8 @@
               <template #default="{ row }">{{ t('hs.count', { count: row.count }) }}</template>
             </el-table-column>
           </el-table>
-        </el-tab-pane>
-      </el-tabs>
+        </div>
+      </div>
     </section>
 
     <el-drawer v-model="drawerOpen" :title="t('hs.detail')" size="520px">
@@ -145,6 +162,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
+import SearchCapsule from '@/components/SearchCapsule.vue'
 import { hsAiSearchApi, hsDetailApi, hsMetaApi, hsRecommendationCreateApi, hsSearchApi, hsTariffApi, hsTreeApi } from '@/api'
 
 const { t } = useI18n()
@@ -302,33 +320,70 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-.disclaimer,
-.meta,
-.hint {
-  margin: -8px 0 12px;
-}
-.meta,
-.hint {
-  margin-top: 0;
-}
 .panel {
   margin-bottom: 16px;
 }
 .search-row {
   display: flex;
-  gap: 8px;
+  gap: 10px;
   align-items: center;
   flex-wrap: wrap;
-  max-width: 860px;
-  margin-bottom: 8px;
+}
+.header-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.header-row .page-title {
+  margin: 0;
+}
+.search-input {
+  flex: 1 1 320px;
+  max-width: 640px;
+}
+.tab-count {
+  margin-left: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.hint {
+  margin: 10px 0 0;
+  font-size: 13px;
+}
+.hint.notice {
+  color: #c2410c;
+}
+.notes {
+  margin: 16px 0 0;
+  padding: 12px 16px 12px 32px;
+  border-radius: 8px;
+  background: #f6f7fa;
+  color: var(--erp-muted);
+  font-size: 12px;
+  line-height: 1.8;
 }
 .source-tag {
   display: inline-block;
   margin-right: 4px;
-  padding: 0 6px;
-  border-radius: 10px;
-  background: #e8f3f6;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--erp-accent-soft);
+  color: var(--erp-accent);
   font-size: 12px;
+  font-weight: 600;
+}
+.panel :deep(.el-table th.el-table__cell) {
+  background: #f8fafb;
+  color: var(--erp-muted);
+  font-size: 12px;
+}
+.panel :deep(.el-table__row) {
+  cursor: pointer;
+}
+.panel :deep(.el-table td.el-table__cell:first-child) {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 .pager,
 .tariff-tools,

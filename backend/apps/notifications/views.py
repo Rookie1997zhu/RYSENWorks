@@ -55,15 +55,22 @@ class NotificationSerializer(serializers.ModelSerializer):
 
 def notificationsForUser(user):
     """Broadcast (recipient null) or directed to this user."""
+    from apps.orders.services import userCanSeeSampleOrders
+
     qs = Notification.objects.filter(Q(recipient__isnull=True) | Q(recipient_id=user.id))
     if isCustomerRole(user):
         qs = qs.exclude(event_type__in=REMINDER_EVENT_TYPES)
         qs = qs.filter(order__customer_id=user.customer_id) if user.customer_id else qs.none()
+    if not userCanSeeSampleOrders(user):
+        qs = qs.exclude(order__order_type=Order.OrderType.SAMPLE)
     return qs
 
 
 def orderAccessibleByUser(user, order_id):
-    order = Order.objects.filter(pk=order_id).first()
+    from apps.orders.services import applySampleOrderVisibility
+
+    qs = applySampleOrderVisibility(Order.objects.all(), user)
+    order = qs.filter(pk=order_id).first()
     if order is None:
         return None
     if isCustomerRole(user) and order.customer_id != user.customer_id:

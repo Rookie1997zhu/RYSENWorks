@@ -62,6 +62,51 @@ def scheduleStorageDeletesAfterCommit(names: list[str] | tuple[str, ...]) -> Non
     transaction.on_commit(_run)
 
 
+class _OssChunkStream:
+    """对 oss2 GetObjectResult 的按块只读包装，确保关闭时释放底层连接。"""
+
+    def __init__(self, result):
+        self._result = result
+        self._closed = False
+
+    def read(self, size: int = 1024 * 64) -> bytes:
+        if self._closed:
+            return b""
+        if size is None or size <= 0:
+            size = 1024 * 64
+        return self._result.read(size)
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        try:
+            close_fn = getattr(self._result, "close", None)
+            if callable(close_fn):
+                close_fn()
+        finally:
+            resp = getattr(self._result, "resp", None)
+            release = getattr(resp, "release_conn", None)
+            if callable(release):
+                try:
+                    release()
+                except Exception:
+                    pass
+            resp_close = getattr(resp, "close", None)
+            if callable(resp_close):
+                try:
+                    resp_close()
+                except Exception:
+                    pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self.close()
+        return False
+
+
 @deconstructible
 class AliyunOSSStorage(Storage):
     """Django storage backend backed by Aliyun OSS (private bucket + signed URLs)."""
@@ -137,6 +182,12 @@ class AliyunOSSStorage(Storage):
         buffer.name = name
         buffer.mode = mode
         return File(buffer, name)
+
+    def openStream(self, name: str):
+        """单次 GET 按块读取 OSS 对象，避免整文件读入内存；退出或异常时释放连接。"""
+        name = self._normalize_name(name)
+        result = self.bucket.get_object(name)
+        return _OssChunkStream(result)
 
     def openRange(self, name: str, start: int, end: int):
         """Fetch a byte range from OSS without loading the whole object into memory."""

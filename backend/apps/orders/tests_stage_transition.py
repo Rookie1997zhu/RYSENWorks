@@ -75,7 +75,11 @@ class StageTransitionWriteTests(TestCase):
             [("create", "order")],
         )
 
-    def test_advance_rejected_unless_shipping(self):
+    def test_advance_rejected_unless_shipping_for_non_admin(self):
+        warehouse = User.objects.create_user(
+            username="stage_wh", password="x", role="warehouse"
+        )
+        self.client.force_authenticate(warehouse)
         order = self._createOrder(order_no="TR-ADV-1", current_stage=Order.Stage.ORDER)
         rejected = self.client.post(f"/api/orders/{order.id}/advance/")
         self.assertEqual(rejected.status_code, 400, rejected.data)
@@ -88,6 +92,28 @@ class StageTransitionWriteTests(TestCase):
         rejected2 = self.client.post(f"/api/orders/{order.id}/advance/")
         self.assertEqual(rejected2.status_code, 400)
         self.assertEqual(rejected2.data["code"], "ORDER_ADVANCE_ONLY_FROM_SHIPPING")
+
+    def test_admin_can_manually_finish_order_from_any_active_stage(self):
+        order = self._createOrder(order_no="TR-ADV-ADMIN", current_stage=Order.Stage.PURCHASE)
+        finished = self.client.post(f"/api/orders/{order.id}/advance/")
+        self.assertEqual(finished.status_code, 200, finished.data)
+        order.refresh_from_db()
+        self.assertEqual(order.current_stage, Order.Stage.DONE)
+        kinds = list(
+            OrderStageTransition.objects.filter(order_id=order.id)
+            .order_by("id")
+            .values_list("kind", "from_stage", "to_stage")
+        )
+        self.assertEqual(
+            kinds,
+            [
+                ("create", "", "order"),
+                ("advance", "purchase", "done"),
+            ],
+        )
+        again = self.client.post(f"/api/orders/{order.id}/advance/")
+        self.assertEqual(again.status_code, 400)
+        self.assertEqual(again.data["code"], "ORDER_ALREADY_DONE")
 
     def test_advance_from_shipping_to_done(self):
         order = self._createOrder(order_no="TR-ADV-2", current_stage=Order.Stage.SHIPPING)
@@ -107,6 +133,21 @@ class StageTransitionWriteTests(TestCase):
                 ("advance", "shipping", "done"),
             ],
         )
+
+    def test_complete_production_from_production_to_shipping(self):
+        order = self._createOrder(order_no="TR-PROD-1", current_stage=Order.Stage.PRODUCTION)
+        ok_res = self.client.post(f"/api/orders/{order.id}/complete-production/")
+        self.assertEqual(ok_res.status_code, 200, ok_res.data)
+        order.refresh_from_db()
+        self.assertEqual(order.current_stage, Order.Stage.SHIPPING)
+        last = OrderStageTransition.objects.filter(order=order).order_by("-id").first()
+        self.assertEqual(last.kind, OrderStageTransition.Kind.ADVANCE)
+        self.assertEqual(last.from_stage, Order.Stage.PRODUCTION)
+        self.assertEqual(last.to_stage, Order.Stage.SHIPPING)
+
+        rejected = self.client.post(f"/api/orders/{order.id}/complete-production/")
+        self.assertEqual(rejected.status_code, 400, rejected.data)
+        self.assertEqual(rejected.data["code"], "ORDER_COMPLETE_PRODUCTION_ONLY_FROM_PRODUCTION")
 
     def test_upload_advances_current_stage(self):
         order = self._createOrder(order_no="TR-UP-1", current_stage=Order.Stage.ORDER)

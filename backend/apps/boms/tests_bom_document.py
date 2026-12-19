@@ -1,4 +1,5 @@
 from datetime import date
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -65,11 +66,13 @@ class BomDocumentApiTests(TestCase):
         self.assertEqual(listed.status_code, 200)
         self.assertEqual(len(listed.data["data"]), 1)
 
-        # 不出现在文件区 panel 附件列表
-        panels = self.client.get(f"/api/orders/{self.order.id}/stages/purchase/attachments/")
-        self.assertEqual(panels.status_code, 200)
-        panel_ids = [row["id"] for row in panels.data["data"] if (row.get("display_zone") or "panel") == "panel"]
-        self.assertNotIn(data["id"], panel_ids)
+        # 采购阶段文件区也能看到；没有 BOM 查看权限则看不到
+        url = f"/api/orders/{self.order.id}/stages/purchase/attachments/"
+        self.assertEqual([row["id"] for row in self.client.get(url).data["data"]], [data["id"]])
+        self.assertEqual(self.client.get(f"{url}summary/").data["data"]["file_count"], 1)
+        with patch("apps.orders.views.userHasPermission", return_value=False):
+            self.assertEqual(self.client.get(url).data["data"], [])
+            self.assertEqual(self.client.get(f"{url}summary/").data["data"]["file_count"], 0)
 
     def test_invalid_type_rejected(self):
         self.client.force_authenticate(self.admin)

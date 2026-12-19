@@ -262,24 +262,25 @@ def parse_recommendation(raw, allowed):
 
 
 def _generate(prompt):
-    from apps.common.gemini_translate import configuredGeminiModel
+    import json
+
+    from apps.common.ai_client import AiNotConfiguredError, AiRequestError, generateJson, generateText
     from apps.common.system_settings import aiConfig
 
     config = aiConfig()
     if not config["api_key"]:
-        raise GeminiNotConfiguredError("Gemini API key not configured")
-    model = configuredGeminiModel(config)
-    request_options = {"timeout": settings.GEMINI_TRANSLATE_TIMEOUT}
+        raise GeminiNotConfiguredError("AI API key not configured")
     try:
-        response = model.generate_content(
-            prompt,
-            generation_config={"response_mime_type": "application/json"},
-            request_options=request_options,
-        )
+        data = generateJson(prompt, ai_config=config)
+        return json.dumps(data, ensure_ascii=False)
+    except AiNotConfiguredError as exc:
+        raise GeminiNotConfiguredError(str(exc)) from exc
     except Exception:
         logger.info("hs ai json mode unavailable, retry plain text")
-        response = model.generate_content(prompt, request_options=request_options)
-    return getattr(response, "text", "") or ""
+        try:
+            return generateText(prompt, ai_config=config)
+        except (AiNotConfiguredError, AiRequestError) as exc:
+            raise GeminiNotConfiguredError(str(exc)) from exc
 
 
 def _rewrite(text, rewriter=None):

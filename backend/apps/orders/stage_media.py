@@ -116,6 +116,36 @@ class StageAttachmentContentView(APIView):
         )
 
 
+def _prepareFolderArchive(order, stage: str, resolved_folder_id: int | None):
+    folders = list(StageFolder.objects.filter(order=order, stage=stage))
+    attachments = list(
+        StageAttachment.objects.filter(
+            order=order, stage=stage, display_zone=StageAttachment.DisplayZone.PANEL
+        )
+    )
+    if resolved_folder_id is not None:
+        valid_ids = {folder.id for folder in folders}
+        if resolved_folder_id not in valid_ids:
+            return None, ("VALIDATION_ERROR", "文件夹不存在", 400)
+        folder_name = next(folder.name for folder in folders if folder.id == resolved_folder_id)
+    else:
+        folder_name = "root"
+
+    empty_dirs, files = buildFolderArchiveEntries(folders, attachments, resolved_folder_id)
+    if not empty_dirs and not files:
+        return None, ("FOLDER_ARCHIVE_EMPTY", "当前目录没有可下载的内容", 400)
+
+    max_files = archiveMaxFiles()
+    if len(files) > max_files:
+        return None, (
+            "FOLDER_ARCHIVE_TOO_MANY_FILES",
+            f"当前目录文件过多（{len(files)} 个，上限 {max_files} 个），请进入子文件夹分批下载",
+            400,
+        )
+
+    return (folder_name, empty_dirs, files), None
+
+
 class StageFolderArchiveView(APIView):
     permission_classes = [AllowAny]
 
@@ -145,31 +175,12 @@ class StageFolderArchiveView(APIView):
         if not canViewStageFiles(user, stage):
             return fail("AUTH_FORBIDDEN", "无权查看该阶段文件", request=request, status=403)
 
-        folders = list(StageFolder.objects.filter(order=order, stage=stage))
-        attachments = list(
-            StageAttachment.objects.filter(order=order, stage=stage, display_zone=StageAttachment.DisplayZone.PANEL)
-        )
-        if resolved_folder_id is not None:
-            valid_ids = {folder.id for folder in folders}
-            if resolved_folder_id not in valid_ids:
-                return fail("VALIDATION_ERROR", "文件夹不存在", request=request, status=400)
-            folder_name = next(folder.name for folder in folders if folder.id == resolved_folder_id)
-        else:
-            folder_name = "root"
+        prepared, err = _prepareFolderArchive(order, stage, resolved_folder_id)
+        if err:
+            code, message, status_code = err
+            return fail(code, message, request=request, status=status_code)
 
-        empty_dirs, files = buildFolderArchiveEntries(folders, attachments, resolved_folder_id)
-        if not empty_dirs and not files:
-            return fail("FOLDER_ARCHIVE_EMPTY", "当前目录没有可下载的内容", request=request, status=400)
-
-        max_files = archiveMaxFiles()
-        if len(files) > max_files:
-            return fail(
-                "FOLDER_ARCHIVE_TOO_MANY_FILES",
-                f"当前目录文件过多（{len(files)} 个，上限 {max_files} 个），请进入子文件夹分批下载",
-                request=request,
-                status=400,
-            )
-
+        folder_name, empty_dirs, files = prepared
         archive_label = f"{order.order_no}_{stage}_{folder_name}"
         return streamFolderZipResponse(archive_label, empty_dirs, files)
 
@@ -182,8 +193,9 @@ class StageFolderArchiveIssueView(APIView):
         if not canViewStageFiles(request.user, stage):
             return fail("AUTH_FORBIDDEN", "无权查看该阶段文件", request=request, status=403)
         resolved_folder_id = None if folder_id == "root" else int(folder_id)
-        if resolved_folder_id is not None:
-            if not StageFolder.objects.filter(pk=resolved_folder_id, order=order, stage=stage).exists():
-                return fail("VALIDATION_ERROR", "文件夹不存在", request=request, status=400)
+        _, err = _prepareFolderArchive(order, stage, resolved_folder_id)
+        if err:
+            code, message, status_code = err
+            return fail(code, message, request=request, status=status_code)
         url = buildFolderArchiveSignedUrl(request, order_id, stage, resolved_folder_id)
         return ok({"url": url}, request=request)

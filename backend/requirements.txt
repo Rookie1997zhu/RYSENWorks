@@ -12,5 +12,7 @@ google-generativeai>=0.8
 httpx>=0.28
 oss2>=2.18
 openpyxl>=3.1
+pdfplumber>=0.11
+pypdfium2>=4.30
 pgvector>=0.3.6
 cryptography>=42

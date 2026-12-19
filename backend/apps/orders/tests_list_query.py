@@ -4,6 +4,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.catalog.models import Customer
+from apps.material_arrivals.models import ArrivalRow
 from apps.orders.models import Order
 
 User = get_user_model()
@@ -33,6 +34,83 @@ class OrderListQueryTests(TestCase):
             current_stage=Order.Stage.DONE,
         )
 
+    def test_stage_ready_only_unfinished_material_ready(self):
+        today = timezone.localdate()
+        ready_active = Order.objects.create(
+            order_no="RY-READY",
+            name="未完成齐料",
+            customer=self.customer,
+            created_by=self.user,
+            delivery_date=today,
+            current_stage=Order.Stage.PRODUCTION,
+        )
+        short_active = Order.objects.create(
+            order_no="RY-SHORT",
+            name="未完成缺料",
+            customer=self.customer,
+            created_by=self.user,
+            delivery_date=today,
+            current_stage=Order.Stage.PURCHASE,
+        )
+        ready_done = Order.objects.create(
+            order_no="RY-READY-DONE",
+            name="已完成齐料",
+            customer=self.customer,
+            created_by=self.user,
+            delivery_date=today,
+            current_stage=Order.Stage.DONE,
+        )
+        ready_shipping = Order.objects.create(
+            order_no="RY-READY-SHIP",
+            name="生产完成齐料",
+            customer=self.customer,
+            created_by=self.user,
+            delivery_date=today,
+            current_stage=Order.Stage.SHIPPING,
+        )
+        ArrivalRow.objects.create(
+            customer_order_no="RY-READY",
+            part_name="垫片",
+            order_qty="10.0000",
+            delivered_qty="10.0000",
+            status=ArrivalRow.Status.COMPLETE,
+            row_no=1,
+        )
+        ArrivalRow.objects.create(
+            customer_order_no="RY-SHORT",
+            part_name="螺丝",
+            order_qty="10.0000",
+            delivered_qty="2.0000",
+            status=ArrivalRow.Status.PARTIAL,
+            row_no=1,
+        )
+        ArrivalRow.objects.create(
+            customer_order_no="RY-READY-DONE",
+            part_name="纸箱",
+            order_qty="5.0000",
+            delivered_qty="5.0000",
+            status=ArrivalRow.Status.COMPLETE,
+            row_no=1,
+        )
+        ArrivalRow.objects.create(
+            customer_order_no="RY-READY-SHIP",
+            part_name="标签",
+            order_qty="8.0000",
+            delivered_qty="8.0000",
+            status=ArrivalRow.Status.COMPLETE,
+            row_no=1,
+        )
+
+        res = self.client.get("/api/orders/", {"stage": "ready"})
+        self.assertEqual(res.status_code, 200, res.data)
+        ids = {item["id"] for item in res.data["data"]["items"]}
+        self.assertEqual(ids, {ready_active.id})
+        self.assertNotIn(short_active.id, ids)
+        self.assertNotIn(ready_done.id, ids)
+        self.assertNotIn(ready_shipping.id, ids)
+        self.assertNotIn(self.active_order.id, ids)
+        self.assertNotIn(self.done_order.id, ids)
+
     def test_search_by_order_no(self):
         res = self.client.get("/api/orders/", {"search": "ACTIVE"})
         self.assertEqual(res.status_code, 200)
@@ -51,6 +129,30 @@ class OrderListQueryTests(TestCase):
         self.assertEqual(res.status_code, 200)
         ids = [item["id"] for item in res.data["data"]["items"]]
         self.assertEqual(ids, [self.done_order.id])
+
+    def test_stage_production_complete_filter(self):
+        shipping = Order.objects.create(
+            order_no="RY-SHIP",
+            name="出货中",
+            customer=self.customer,
+            created_by=self.user,
+            delivery_date=timezone.localdate(),
+            current_stage=Order.Stage.SHIPPING,
+        )
+        production = Order.objects.create(
+            order_no="RY-PROD",
+            name="生产中",
+            customer=self.customer,
+            created_by=self.user,
+            delivery_date=timezone.localdate(),
+            current_stage=Order.Stage.PRODUCTION,
+        )
+        res = self.client.get("/api/orders/", {"stage": "production_complete"})
+        self.assertEqual(res.status_code, 200, res.data)
+        ids = {item["id"] for item in res.data["data"]["items"]}
+        self.assertEqual(ids, {shipping.id})
+        self.assertNotIn(production.id, ids)
+        self.assertNotIn(self.done_order.id, ids)
 
     def test_invalid_stage_is_ignored(self):
         res = self.client.get("/api/orders/", {"stage": "invalid"})

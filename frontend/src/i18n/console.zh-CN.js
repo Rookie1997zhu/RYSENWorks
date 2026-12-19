@@ -544,6 +544,7 @@ export default {
       rich_files: '富文本文件',
       bom_images: 'BOM 图片',
       proforma_images: 'PI 图片',
+      accounting: '会计凭证',
       stock_images: '库存图片',
       approvals: '审批附件',
       other: '其他',

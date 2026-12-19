@@ -17,7 +17,7 @@
       <el-tag v-if="reviewStatus" size="small" :type="statusType(reviewStatus)">{{ statusLabel }}</el-tag>
       <span v-if="metaText" class="muted meta-inline">{{ metaText }}</span>
     </div>
-    <div class="attachment-row-actions">
+    <div v-if="!hideActions" class="attachment-row-actions">
       <el-button size="small" plain :disabled="conversionInProgress" @click="openPreview">
         {{ t('order.preview') }}
       </el-button>
@@ -79,7 +79,7 @@ import {
   isPdfFile,
   splitFileName,
 } from '@/utils/filePreview'
-import { downloadFile } from '@/utils/fileDownload'
+import { triggerSignedAttachmentDownload } from '@/utils/fileDownload'
 import FileKindBadge from '@/components/FileKindBadge.vue'
 
 const PdfViewer = defineAsyncComponent(() => import('@/components/PdfViewer.vue'))
@@ -94,6 +94,7 @@ const props = defineProps({
   reviewStatus: { type: String, default: '' },
   metaText: { type: String, default: '' },
   rejectReason: { type: String, default: '' },
+  hideActions: { type: Boolean, default: false },
 })
 
 const { t } = useI18n()
@@ -215,13 +216,21 @@ async function openPreview() {
 }
 
 async function onDownload() {
+  if (downloading.value || !props.fileUrl) return
   downloading.value = true
   try {
-    await downloadFile(props.fileUrl, props.filename)
+    triggerSignedAttachmentDownload(props.fileUrl, props.filename)
   } finally {
-    downloading.value = false
+    setTimeout(() => {
+      downloading.value = false
+    }, 300)
   }
 }
+
+defineExpose({
+  openPreview,
+  onDownload,
+})
 </script>
 
 <style scoped>
@@ -251,23 +260,23 @@ async function onDownload() {
   margin-left: auto;
 }
 .file-name {
-  display: inline-flex;
-  align-items: baseline;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+  line-height: 1.4;
   min-width: 0;
   max-width: 100%;
-  flex: 1 1 auto;
+  flex: 1 1 160px;
   font-size: 14px;
   font-weight: 600;
   color: var(--erp-ink);
 }
 .file-stem {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .file-ext {
-  flex-shrink: 0;
   color: var(--erp-muted, #6b7280);
   font-weight: 600;
 }

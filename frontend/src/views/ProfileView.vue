@@ -1,11 +1,16 @@
 <template>
-  <div class="page">
-    <h2 class="page-title">{{ t('profile.title') }}</h2>
+  <div v-if="pageError" class="page">
+    <h2 class="page-title">{{ t('profile.title') }}<small class="page-sub">{{ t('pageSub.profile') }}</small></h2>
+    <p class="muted">{{ pageError }}</p>
+    <el-button type="primary" @click="reloadPage">{{ t('common.refresh') }}</el-button>
+  </div>
+  <div v-else class="page">
+    <h2 class="page-title">{{ t('profile.title') }}<small class="page-sub">{{ t('pageSub.profile') }}</small></h2>
 
     <div class="panel">
-      <h3 class="section-title">{{ t('profile.info') }}</h3>
-      <el-form class="responsive-form" label-width="110px" style="max-width: 520px" @submit.prevent>
-        <el-form-item :label="t('profile.avatar')">
+      <div class="card-head"><h3>{{ t('profile.info') }}</h3></div>
+      <el-form class="responsive-form form-grid" label-position="top" @submit.prevent>
+        <el-form-item class="is-full" :label="t('profile.avatar')">
           <div class="avatar-editor">
             <div class="avatar-preview" :style="profileAvatarStyle">
               <img v-if="auth.user?.avatar_url" :src="auth.user.avatar_url" alt="" />
@@ -38,19 +43,19 @@
         <el-form-item :label="t('profile.role')">
           <el-input :model-value="roleLabel" disabled />
         </el-form-item>
-        <el-form-item :label="t('profile.wechat')">
-          <el-input
-            :model-value="auth.user?.wechat_bound ? t('profile.wechatBound') : t('profile.wechatUnbound')"
-            disabled
-          />
-        </el-form-item>
         <el-form-item :label="t('profile.name')">
           <el-input v-model="profileForm.first_name" />
         </el-form-item>
         <el-form-item :label="t('profile.email')">
           <el-input v-model="profileForm.email" />
         </el-form-item>
-        <el-form-item>
+        <el-form-item :label="t('profile.wechat')">
+          <el-input
+            :model-value="auth.user?.wechat_bound ? t('profile.wechatBound') : t('profile.wechatUnbound')"
+            disabled
+          />
+        </el-form-item>
+        <el-form-item class="is-full">
           <el-button type="primary" :loading="savingProfile" @click="saveProfile">
             {{ t('common.save') }}
           </el-button>
@@ -59,7 +64,7 @@
     </div>
 
     <div v-if="canManageBot" class="panel" style="margin-top: 16px">
-      <h3 class="section-title">{{ t('profile.bot.title') }}</h3>
+      <div class="card-head"><h3>{{ t('profile.bot.title') }}</h3></div>
       <p class="bot-hint">{{ t('profile.bot.hint') }}</p>
 
       <template v-if="!botBinding">
@@ -71,9 +76,8 @@
 
       <el-form
         v-else
-        class="responsive-form"
-        label-width="140px"
-        style="max-width: 640px"
+        class="responsive-form form-grid"
+        label-position="top"
         @submit.prevent
       >
         <el-form-item :label="t('profile.bot.botUsername')">
@@ -88,14 +92,14 @@
         <el-form-item :label="t('profile.bot.dailyEnabled')">
           <el-switch v-model="botForm.daily_summary_enabled" />
         </el-form-item>
-        <el-form-item :label="t('profile.bot.webhook')">
+        <el-form-item class="is-full" :label="t('profile.bot.webhook')">
           <el-input
             v-model="botForm.notify_webhook_url"
             placeholder="https://"
             clearable
           />
         </el-form-item>
-        <el-form-item :label="t('profile.bot.stageView')">
+        <el-form-item class="is-full" :label="t('profile.bot.stageView')">
           <div class="stage-flags">
             <el-checkbox
               v-for="stage in workStages"
@@ -106,7 +110,7 @@
             </el-checkbox>
           </div>
         </el-form-item>
-        <el-form-item :label="t('profile.bot.stageUpload')">
+        <el-form-item class="is-full" :label="t('profile.bot.stageUpload')">
           <div class="stage-flags">
             <el-checkbox
               v-for="stage in workStages"
@@ -117,7 +121,7 @@
             </el-checkbox>
           </div>
         </el-form-item>
-        <el-form-item>
+        <el-form-item class="is-full">
           <el-button type="primary" :loading="botBusy" @click="saveBot">
             {{ t('profile.bot.save') }}
           </el-button>
@@ -127,6 +131,7 @@
         </el-form-item>
         <el-alert
           v-if="plainToken"
+          class="is-full"
           type="warning"
           :closable="false"
           show-icon
@@ -142,12 +147,11 @@
     </div>
 
     <div class="panel" style="margin-top: 16px">
-      <h3 class="section-title">{{ t('profile.changePassword') }}</h3>
+      <div class="card-head"><h3>{{ t('profile.changePassword') }}</h3></div>
       <el-form
         ref="passwordFormRef"
-        class="responsive-form"
-        label-width="110px"
-        style="max-width: 520px"
+        class="responsive-form form-grid is-three"
+        label-position="top"
         :model="passwordForm"
         :rules="passwordRules"
         scroll-to-error
@@ -162,7 +166,7 @@
         <el-form-item :label="t('profile.confirmPassword')" prop="confirm">
           <el-input v-model="passwordForm.confirm" type="password" show-password />
         </el-form-item>
-        <el-form-item>
+        <el-form-item class="is-full">
           <el-button type="primary" :loading="savingPassword" @click="changePassword">
             {{ t('profile.changePassword') }}
           </el-button>
@@ -173,7 +177,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onErrorCaptured, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
@@ -192,6 +196,7 @@ const WORK_STAGES = ['order', 'purchase', 'warehouse', 'production', 'shipping']
 
 const { t } = useI18n()
 const auth = useAuthStore()
+const pageError = ref('')
 const savingProfile = ref(false)
 const savingAvatar = ref(false)
 const savingPassword = ref(false)
@@ -266,8 +271,21 @@ const passwordRules = computed(() => ({
 
 const roleLabel = computed(() => {
   const role = auth.user?.role
-  return role ? t(`roles.${role}`) : ''
+  if (!role) return ''
+  const key = `roles.${role}`
+  const label = t(key)
+  return label === key ? String(role) : label
 })
+
+onErrorCaptured((err) => {
+  pageError.value = err?.message || t('common.error')
+  return false
+})
+
+function reloadPage() {
+  pageError.value = ''
+  window.location.reload()
+}
 
 const profileLetter = computed(() => {
   const name = auth.user?.first_name || auth.user?.username || '?'
@@ -469,10 +487,26 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-.section-title {
-  margin: 0 0 16px;
-  font-size: 16px;
-  font-weight: 600;
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 16px;
+  max-width: 760px;
+}
+.form-grid.is-three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.form-grid > .is-full {
+  grid-column: 1 / -1;
+}
+.form-grid :deep(.el-form-item.is-full) {
+  grid-column: 1 / -1;
+}
+@media (max-width: 640px) {
+  .form-grid,
+  .form-grid.is-three {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .bot-hint {
   margin: 0 0 12px;
@@ -516,7 +550,7 @@ onMounted(async () => {
   color: #fff;
   font-size: 24px;
   font-weight: 600;
-  background: #0f766e;
+  background: var(--erp-accent, #007e73);
   flex-shrink: 0;
 }
 .avatar-preview img {

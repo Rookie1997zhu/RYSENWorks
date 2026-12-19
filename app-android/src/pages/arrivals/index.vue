@@ -1,6 +1,6 @@
 <template>
-  <view class="page">
-    <view v-if="isCustomerUser" class="empty">{{ t('arrival.accessDenied') }}</view>
+  <AppPage tab>
+    <PageState v-if="isCustomerUser" :title="t('arrival.accessDenied')" />
 
     <template v-else>
       <view v-if="freshCount > 0" class="banner" @click="refreshFresh">
@@ -9,39 +9,45 @@
       </view>
 
       <view class="head-row">
-        <button v-if="canImport" class="primary-btn" size="mini" :loading="previewing" @click="pickFile">
-          {{ t('arrival.import') }}
-        </button>
+        <AppButton
+          v-if="canImport"
+          variant="primary"
+          size="mini"
+          :loading="previewing"
+          @click="pickFile"
+        >{{ t('arrival.import') }}</AppButton>
         <text v-if="latestText" class="latest">{{ latestText }}</text>
       </view>
 
-      <view class="chips">
-        <text class="chip" :class="{ active: viewMode === 'lines' }" @click="setView('lines')">{{ t('arrival.viewLines') }}</text>
-        <text class="chip" :class="{ active: viewMode === 'orders' }" @click="setView('orders')">{{ t('arrival.viewOrders') }}</text>
-      </view>
-      <view class="chips">
-        <text
-          v-for="item in bucketOptions"
-          :key="item"
-          class="chip"
-          :class="{ active: bucket === item }"
-          @click="setBucket(item)"
-        >{{ bucketLabel(item) }}</text>
+      <view class="tabs-row">
+        <view class="tab" :class="{ active: viewMode === 'lines' }" @click="setView('lines')">
+          {{ t('arrival.viewLines') }}
+        </view>
+        <view class="tab" :class="{ active: viewMode === 'orders' }" @click="setView('orders')">
+          {{ t('arrival.viewOrders') }}
+        </view>
       </view>
 
-      <view class="search-row">
-        <input
-          class="search-input"
-          v-model="listSearch"
-          :placeholder="t('arrival.searchPlaceholder')"
-          confirm-type="search"
-          @confirm="onSearchConfirm"
-        />
-        <button class="search-btn" size="mini" @click="onSearchConfirm">{{ t('common.search') }}</button>
+      <view class="tools-row">
+        <view class="tools-search">
+          <SearchField
+            v-model="listSearch"
+            :placeholder="t('arrival.searchPlaceholder')"
+            :confirm-text="t('common.search')"
+            @confirm="onSearchConfirm"
+          />
+        </view>
+        <AppButton variant="secondary" size="mini" @click="statusFilterVisible = true">
+          {{ t('common.filter') }}
+        </AppButton>
       </view>
-      <view v-if="viewMode === 'lines'" class="toggle" @click="toggleChanged">
-        <text class="toggle-box" :class="{ on: changedOnly }">{{ changedOnly ? '✓' : '' }}</text>
-        <text>{{ t('arrival.changedOnly') }}</text>
+
+      <view class="filter-meta">
+        <text class="bucket-label">{{ bucketLabel(bucket) }}</text>
+        <view class="toggle" @click="toggleChanged">
+          <text class="toggle-box" :class="{ on: changedOnly }">{{ changedOnly ? '✓' : '' }}</text>
+          <text>{{ t('arrival.changedOnly') }}</text>
+        </view>
       </view>
 
       <view v-if="removedTotal > 0" class="card removed" @click="removedOpen = !removedOpen">
@@ -58,39 +64,34 @@
       </view>
 
       <view v-if="loading && !currentRows.length" class="empty">{{ t('common.loading') }}</view>
-      <view v-else-if="!currentRows.length" class="empty">{{ t('arrival.empty') }}</view>
+      <PageState v-else-if="!currentRows.length" :title="t('arrival.empty')" />
 
       <template v-else-if="viewMode === 'lines'">
         <view v-for="row in rows" :key="row.id" class="card" :class="{ changed: row.is_changed }">
-          <ArrivalLine :row="row" :show-prices="showPrices" />
+          <ArrivalLine
+            :row="row"
+            :show-prices="showPrices"
+            :can-adjust="canAdjust"
+            :adjusting="isAdjusting(row.id)"
+            @adjust="adjustDeliveredQty"
+          />
         </view>
       </template>
 
       <template v-else>
         <view v-for="row in orders" :key="row.customer_order_no || 'blank'" class="card">
-          <view class="order-head" @click="toggleOrder(row)">
-            <view class="order-title">
-              <text
-                class="order-no"
-                :class="{ link: row.order_id }"
-                @click.stop="openOrder(row)"
-              >{{ row.customer_order_no || '—' }}</text>
-              <text v-if="!row.order_id" class="tag muted-tag">{{ t('arrival.unlinked') }}</text>
-              <button
-                v-if="canMarkComplete(row)"
-                class="complete-btn"
-                size="mini"
-                @click.stop="markComplete(row)"
-              >{{ t('arrival.markComplete') }}</button>
-              <text v-if="row.changed > 0" class="tag">{{ t('arrival.changedBadge', { count: row.changed }) }}</text>
-            </view>
-            <text class="progress">{{ t('arrival.progress', { complete: row.complete, total: row.total }) }}</text>
-            <text class="muted">
-              {{ t('arrival.partialCount', { count: row.partial }) }}
-              · {{ t('arrival.pendingCount', { count: row.pending }) }}
-              · {{ row.latest_plan_date || '—' }}
-            </text>
-          </view>
+          <ArrivalSummary
+            :row="row"
+            :can-complete="canMarkComplete(row)"
+            :progress-text="t('arrival.progress', { complete: row.complete, total: row.total })"
+            :partial-text="t('arrival.partialCount', { count: row.partial })"
+            :pending-text="t('arrival.pendingCount', { count: row.pending })"
+            :unlinked-label="t('arrival.unlinked')"
+            :complete-label="t('arrival.markComplete')"
+            @toggle="toggleOrder(row)"
+            @open-order="openOrder(row)"
+            @mark-complete="markComplete(row)"
+          />
           <view v-if="expandedKey === (row.customer_order_no || '')">
             <view v-if="orderLinesLoading === (row.customer_order_no || '')" class="muted pad">{{ t('common.loading') }}</view>
             <view
@@ -99,7 +100,13 @@
               class="nested"
               :class="{ changed: line.is_changed }"
             >
-              <ArrivalLine :row="line" :show-prices="showPrices" />
+              <ArrivalLine
+                :row="line"
+                :show-prices="showPrices"
+                :can-adjust="canAdjust"
+                :adjusting="isAdjusting(line.id)"
+                @adjust="adjustDeliveredQty"
+              />
             </view>
             <text v-if="expandedCapped(row)" class="muted pad">{{ t('arrival.linesCapped') }}</text>
           </view>
@@ -109,29 +116,34 @@
       <view v-if="loadingMore" class="footer">{{ t('common.loadingMore') }}</view>
       <view v-else-if="currentRows.length && !hasMore" class="footer">{{ t('common.noMore') }}</view>
 
-      <view v-if="previewVisible" class="mask">
-        <view class="dialog">
-          <text class="dialog-title">{{ t('arrival.previewTitle') }}</text>
-          <text class="dialog-line">{{ t('arrival.previewSheet', { sheet: preview.sheet_name, count: preview.row_count }) }}</text>
-          <text class="dialog-line">{{ t('arrival.previewCounts', preview) }}</text>
-          <text v-if="preview.sheet_changed" class="warn">
-            {{ t('arrival.sheetSwitch', { from: preview.previous_sheet_name, to: preview.sheet_name }) }}
-          </text>
-          <text v-if="preview.problem_count" class="muted">{{ t('arrival.problemCount', { count: preview.problem_count }) }}</text>
-          <text class="warn">{{ t('arrival.overwriteConfirm') }}</text>
-          <view v-for="(example, index) in preview.examples || []" :key="index" class="example">
-            <text>{{ example.customer_order_no }} · {{ example.part_name }}：{{ exampleText(example) }}</text>
-          </view>
-          <view class="dialog-actions">
-            <button size="mini" @click="previewVisible = false">{{ t('common.cancel') }}</button>
-            <button class="primary-btn" size="mini" :loading="committing" @click="confirmImport">
-              {{ t('arrival.confirmOverwrite') }}
-            </button>
-          </view>
-        </view>
-      </view>
+      <ImportPreview
+        :visible="previewVisible"
+        :preview="preview"
+        :committing="committing"
+        :title="t('arrival.previewTitle')"
+        :sheet-line="t('arrival.previewSheet', { sheet: preview.sheet_name, count: preview.row_count })"
+        :counts-line="t('arrival.previewCounts', preview)"
+        :sheet-switch-line="t('arrival.sheetSwitch', { from: preview.previous_sheet_name, to: preview.sheet_name })"
+        :problem-line="t('arrival.problemCount', { count: preview.problem_count })"
+        :overwrite-hint="t('arrival.overwriteConfirm')"
+        :cancel-label="t('common.cancel')"
+        :confirm-label="t('arrival.confirmOverwrite')"
+        :example-text-fn="exampleText"
+        @close="previewVisible = false"
+        @confirm="confirmImport"
+      />
+
+      <FilterSheet
+        :visible="statusFilterVisible"
+        :title="t('arrival.status')"
+        :options="bucketFilterOptions"
+        :model-value="bucket"
+        :cancel-text="t('common.cancel')"
+        @update:model-value="onBucketFilter"
+        @close="statusFilterVisible = false"
+      />
     </template>
-  </view>
+  </AppPage>
 </template>
 
 <script setup>
@@ -147,9 +159,18 @@ import {
   arrivalPreviewApi,
   arrivalReadApi,
   arrivalRemovedApi,
+  arrivalRowAdjustDeliveredApi,
   arrivalUnreadApi,
 } from '../../api/index.js'
+import AppButton from '../../components/app/AppButton.vue'
+import AppPage from '../../components/app/AppPage.vue'
+import FilterSheet from '../../components/app/FilterSheet.vue'
+import PageState from '../../components/app/PageState.vue'
+import SearchField from '../../components/app/SearchField.vue'
+import ArrivalSummary from '../../components/arrivals/ArrivalSummary.vue'
+import ImportPreview from '../../components/arrivals/ImportPreview.vue'
 import { setNavTitle } from '../../i18n/index.js'
+import { pickSingleAndroidFile } from '../../services/androidFiles.js'
 import { getUser, isLoggedIn } from '../../stores/auth.js'
 import { arrivalUnreadCount, refreshArrivalUnread } from '../../utils/arrivalUnread.js'
 import {
@@ -178,14 +199,25 @@ const FIELD_LABELS = {
 const { t, te } = useI18n()
 const isCustomerUser = computed(() => isCustomer(getUser()))
 const canImport = computed(() => can(getUser(), 'arrival.import'))
+const canAdjust = computed(() => can(getUser(), 'arrival.adjust'))
 const showPrices = computed(() => canImport.value)
+const adjustingIds = ref([])
 
 const viewMode = ref('lines')
 const bucket = ref('open')
 const bucketOptions = ['open', 'complete', 'unlinked']
+const statusFilterVisible = ref(false)
 const listSearch = ref('')
 const searchQuery = ref('')
 const changedOnly = ref(false)
+const bucketFilterOptions = computed(() =>
+  bucketOptions.map((item) => ({ value: item, label: bucketLabel(item) })),
+)
+
+function onBucketFilter(value) {
+  if (!value || value === bucket.value) return
+  setBucket(value)
+}
 const rows = ref([])
 const orders = ref([])
 const loading = ref(false)
@@ -228,6 +260,58 @@ function failMessage(err) {
   const code = err && err.code
   if (code && te(`errors.${code}`)) return t(`errors.${code}`)
   return (err && err.message) || t('common.loadFailed')
+}
+
+function isAdjusting(id) {
+  return adjustingIds.value.includes(id)
+}
+
+function applyDeliveredUpdate(row, data) {
+  if (!row || !data) return
+  Object.assign(row, {
+    delivered_qty: data.delivered_qty,
+    status: data.status,
+    delay_qty: data.delay_qty,
+    is_changed: data.is_changed,
+    change_kind: data.change_kind,
+    previous_values: data.previous_values || {},
+  })
+}
+
+function adjustDeliveredQty(row, mode) {
+  if (!canAdjust.value || !row?.id || isAdjusting(row.id)) return
+  const title = mode === 'decrease' ? t('arrival.qtyDecrease') : t('arrival.qtyIncrease')
+  uni.showModal({
+    title,
+    editable: true,
+    placeholderText: t('arrival.qtyAdjustPrompt'),
+    success: async (res) => {
+      if (!res.confirm) return
+      const amount = Number.parseInt(String(res.content || '').trim(), 10)
+      if (!Number.isInteger(amount) || amount < 1) {
+        uni.showToast({ title: t('arrival.qtyAdjustInvalid'), icon: 'none' })
+        return
+      }
+      const delta = mode === 'decrease' ? -amount : amount
+      adjustingIds.value = adjustingIds.value.concat(row.id)
+      try {
+        const apiRes = await arrivalRowAdjustDeliveredApi(row.id, delta)
+        const data = apiRes.data || {}
+        applyDeliveredUpdate(row, data)
+        const nestedLists = Object.values(orderLines.value || {})
+        nestedLists.forEach((list) => {
+          const hit = (list || []).find((item) => item.id === row.id)
+          if (hit) applyDeliveredUpdate(hit, data)
+        })
+        await refreshArrivalUnread()
+        uni.showToast({ title: t('arrival.qtyAdjustSuccess'), icon: 'none' })
+      } catch (err) {
+        uni.showToast({ title: failMessage(err), icon: 'none' })
+      } finally {
+        adjustingIds.value = adjustingIds.value.filter((id) => id !== row.id)
+      }
+    },
+  })
 }
 
 function canMarkComplete(row) {
@@ -314,13 +398,15 @@ async function loadLines(pageNum, append) {
 }
 
 async function loadOrders(pageNum, append) {
-  const res = await arrivalOrdersApi({
+  const params = {
     search: searchQuery.value,
     bucket: bucket.value,
     changed_after: highlightAfter.value,
     page: pageNum,
     page_size: PAGE_SIZE,
-  })
+  }
+  if (changedOnly.value) params.changed = '1'
+  const res = await arrivalOrdersApi(params)
   const data = res.data || {}
   const items = data.items || []
   orders.value = append ? orders.value.concat(items) : items
@@ -427,31 +513,34 @@ function openOrder(row) {
   uni.navigateTo({ url: `/pages/order-detail/index?id=${row.order_id}` })
 }
 
-function pickFile() {
-  uni.chooseMessageFile({
-    count: 1,
-    type: 'file',
-    extension: ['xlsx'],
-    success: async (res) => {
-      const file = res.tempFiles && res.tempFiles[0]
-      if (!file?.path) return
-      const name = file.name || file.path
-      if (!String(name).toLowerCase().endsWith('.xlsx')) {
-        uni.showToast({ title: t('arrival.xlsxOnly'), icon: 'none' })
-        return
-      }
-      previewing.value = true
-      try {
-        const uploaded = await arrivalPreviewApi(file.path)
-        preview.value = uploaded.data || {}
-        previewVisible.value = true
-      } catch (err) {
-        uni.showToast({ title: failMessage(err), icon: 'none' })
-      } finally {
-        previewing.value = false
-      }
-    },
-  })
+async function pickFile() {
+  try {
+    const file = await pickSingleAndroidFile({ kind: 'file', extension: ['xlsx'] })
+    if (!file?.path) return
+    const name = file.name || file.path
+    if (!String(name).toLowerCase().endsWith('.xlsx')) {
+      uni.showToast({ title: t('arrival.xlsxOnly'), icon: 'none' })
+      return
+    }
+    previewing.value = true
+    try {
+      const uploaded = await arrivalPreviewApi(file.path)
+      preview.value = uploaded.data || {}
+      previewVisible.value = true
+    } catch (err) {
+      uni.showToast({ title: failMessage(err), icon: 'none' })
+    } finally {
+      previewing.value = false
+    }
+  } catch (err) {
+    if (err?.code === 'CANCELLED') return
+    uni.showToast({
+      title: err?.code === 'PICK_UNSUPPORTED' || err?.code === 'PICK_FAILED'
+        ? t('attachments.chooseFileFailed')
+        : failMessage(err),
+      icon: 'none',
+    })
+  }
 }
 
 function confirmImport() {
@@ -576,114 +665,123 @@ onReachBottom(() => {
 })
 </script>
 
-<style scoped>
-.page {
-  min-height: 100vh;
-  padding: 24rpx 28rpx 48rpx;
-  background: #f4f6f8;
-  box-sizing: border-box;
-}
+<style lang="scss" scoped>
+@import '../../styles/tokens.scss';
+
 .banner {
   display: flex;
   justify-content: space-between;
-  gap: 16rpx;
-  background: #fff6e8;
-  color: #8a5a12;
-  border-radius: 12rpx;
-  padding: 20rpx 24rpx;
-  margin-bottom: 16rpx;
+  gap: $rw-space-md;
+  background: $rw-warn-bg;
+  color: $rw-warn;
+  border-radius: $rw-radius-control;
+  padding: $rw-space-lg;
+  margin-bottom: $rw-space-md;
 }
-.banner-text { flex: 1; font-size: 26rpx; }
-.banner-action { font-size: 26rpx; font-weight: 600; }
-.head-row { margin-bottom: 12rpx; }
-.latest { display: block; margin-top: 8rpx; font-size: 22rpx; color: #7a8a94; }
-.chips { display: flex; flex-wrap: wrap; gap: 12rpx; margin-bottom: 12rpx; }
-.chip {
-  padding: 10rpx 18rpx;
-  border-radius: 999rpx;
-  background: #fff;
-  font-size: 24rpx;
-  color: #5a6f7a;
+.banner-text { flex: 1; font-size: $rw-font-aux; }
+.banner-action { font-size: $rw-font-aux; font-weight: 600; }
+.head-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: $rw-space-xs;
+  margin-bottom: $rw-space-sm;
 }
-.chip.active { background: #1a3a4a; color: #fff; }
-.search-row { display: flex; gap: 12rpx; align-items: center; margin-bottom: 12rpx; }
-.search-input {
+.latest { font-size: $rw-font-chip; color: $rw-muted; }
+.tabs-row {
+  display: flex;
+  background: $rw-paper;
+  border-radius: $rw-radius-control;
+  overflow: hidden;
+  margin-bottom: $rw-space-sm;
+}
+.tab {
   flex: 1;
-  height: 72rpx;
-  padding: 0 20rpx;
-  background: #fff;
-  border-radius: 12rpx;
-  font-size: 26rpx;
+  text-align: center;
+  padding: 22rpx 0;
+  font-size: $rw-font-aux;
+  color: $rw-muted;
 }
-.search-btn, .primary-btn { background: #1a3a4a !important; color: #fff !important; }
-.toggle { display: flex; align-items: center; gap: 12rpx; margin-bottom: 16rpx; font-size: 26rpx; color: #334; }
+.tab.active {
+  color: $rw-brand;
+  font-weight: 600;
+  border-bottom: 4rpx solid $rw-accent;
+}
+.tools-row {
+  display: flex;
+  align-items: flex-start;
+  gap: $rw-space-sm;
+  margin-bottom: $rw-space-sm;
+}
+.tools-search {
+  flex: 1;
+  min-width: 0;
+}
+.tools-search :deep(.search-field) {
+  margin-bottom: 0;
+}
+.filter-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $rw-space-sm;
+  margin-bottom: $rw-space-md;
+}
+.bucket-label {
+  font-size: $rw-font-aux;
+  color: $rw-muted;
+  font-weight: 600;
+}
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: $rw-space-sm;
+  font-size: $rw-font-aux;
+  color: $rw-text;
+}
 .toggle-box {
   width: 32rpx;
   height: 32rpx;
   line-height: 32rpx;
   text-align: center;
-  border: 1px solid #9ab;
+  border: 1px solid $rw-line;
   border-radius: 6rpx;
   font-size: 22rpx;
   color: #fff;
 }
-.toggle-box.on { background: #1a3a4a; border-color: #1a3a4a; }
+.toggle-box.on {
+  background: $rw-brand;
+  border-color: $rw-brand;
+}
 .card {
-  background: #fff;
-  border-radius: 14rpx;
-  padding: 20rpx;
-  margin-bottom: 16rpx;
+  background: $rw-paper;
+  border-radius: $rw-radius-card;
+  padding: $rw-space-lg;
+  margin-bottom: $rw-space-md;
 }
-.card.changed, .nested.changed { background: #f4faf6; }
-.order-title { display: flex; flex-wrap: wrap; gap: 8rpx; align-items: center; }
-.order-no { font-size: 30rpx; font-weight: 600; color: #1a3a4a; }
-.order-no.link { color: #1a6f8a; }
-.progress { display: block; margin-top: 8rpx; font-size: 26rpx; }
-.tag {
-  font-size: 20rpx;
-  color: #1a6f4a;
-  background: #e5f6ec;
-  padding: 2rpx 10rpx;
-  border-radius: 8rpx;
+.card.changed,
+.nested.changed {
+  background: $rw-success-bg;
 }
-.muted-tag { color: #667; background: #eef2f5; }
-.complete-btn {
-  margin: 0;
-  padding: 0 16rpx;
-  line-height: 1.8;
-  font-size: 22rpx;
-  background: #1a3a4a !important;
-  color: #fff !important;
-}
-.muted { color: #7a8a94; font-size: 24rpx; }
+.muted { color: $rw-muted; font-size: $rw-font-chip; }
 .pad { display: block; padding: 8rpx 0; }
-.nested { margin-top: 12rpx; padding-top: 12rpx; border-top: 1px solid #eef2f5; }
-.removed-line { display: flex; justify-content: space-between; gap: 12rpx; padding: 8rpx 0; font-size: 24rpx; }
-.empty, .footer { text-align: center; padding: 40rpx; color: #889; font-size: 28rpx; }
-.mask {
-  position: fixed;
-  left: 0;
-  right: 0;
-  top: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.45);
+.nested {
+  margin-top: $rw-space-sm;
+  padding-top: $rw-space-sm;
+  border-top: 1px solid $rw-line;
+}
+.removed-line {
   display: flex;
-  align-items: center;
-  justify-content: center;
+  justify-content: space-between;
+  gap: $rw-space-sm;
+  padding: 8rpx 0;
+  font-size: $rw-font-chip;
+}
+.empty,
+.footer {
+  text-align: center;
   padding: 40rpx;
-  z-index: 20;
+  color: $rw-muted;
+  font-size: $rw-font-aux;
 }
-.dialog {
-  width: 100%;
-  max-height: 80vh;
-  overflow: auto;
-  background: #fff;
-  border-radius: 16rpx;
-  padding: 28rpx;
-  box-sizing: border-box;
-}
-.dialog-title { display: block; font-size: 32rpx; font-weight: 600; margin-bottom: 12rpx; }
-.dialog-line, .example, .warn { display: block; font-size: 26rpx; margin-top: 8rpx; }
-.warn { color: #a15c07; }
-.dialog-actions { display: flex; justify-content: flex-end; gap: 16rpx; margin-top: 24rpx; }
 </style>

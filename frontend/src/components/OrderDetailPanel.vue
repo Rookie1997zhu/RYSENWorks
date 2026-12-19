@@ -1,191 +1,150 @@
 <template>
   <div class="detail-panel" v-loading="loading">
     <div v-if="order" class="detail-inner">
-      <div class="meta">
-        <div>
-          <div class="title-row">
-            <h2 class="page-title" style="margin-bottom: 4px">{{ order.order_no }}</h2>
-          </div>
-          <div class="meta-lines muted">
-            <p class="meta-line">
-              {{ order.name || order.order_no }}
-              <template v-if="order.customer_detail?.name">
-                · {{ order.customer_detail.name }}
-              </template>
-            </p>
-            <p class="meta-line">
-              {{ t('order.startDate') }} {{ order.start_date }}
-              · {{ t('order.deliveryDate') }} {{ order.delivery_date }}
-            </p>
-          </div>
+      <div class="detail-head">
+        <div class="detail-heading">
+          <h1>{{ t('order.detailTitle') }}</h1>
+          <p>{{ t('order.detailSubtitle') }}</p>
         </div>
-        <div class="meta-actions">
-          <div class="meta-action-buttons">
-            <el-button
-              v-if="order && !loading && auth.canManageOrders"
-              @click="emit('request-duplicate', order)"
-            >
-              {{ t('order.duplicate') }}
-            </el-button>
-            <el-button
-              v-if="order && !loading && auth.canDeleteOrders"
-              type="danger"
-              :loading="deleting"
-              @click="deleteOrder"
-            >
-              {{ t('order.delete') }}
-            </el-button>
-            <el-button v-if="order && !loading" @click="printDetail">
-              {{ t('order.print') }}
-            </el-button>
-            <el-button
-              v-if="auth.canRollback(order.current_stage)"
-              :loading="rollingBack"
-              @click="rollback"
-            >
-              {{ t('order.rollback') }}
-            </el-button>
-            <el-button v-if="showClose" @click="emit('close')">
-              {{ t('order.closeDetail') }}
-            </el-button>
-            <el-button
-              v-if="order.current_stage === 'shipping' && auth.canUploadOrAdvance('shipping')"
-              type="primary"
-              @click="advance"
-              :loading="advancing"
-            >
-              {{ t('order.completeOrder') }}
-            </el-button>
-          </div>
-          <p v-if="order.created_at" class="meta-creator muted">
-            {{ order.created_by_name || '—' }} · {{ formatTime(order.created_at) }}
-          </p>
-        </div>
+      <div class="detail-actions">
+        <el-button v-if="showClose" :icon="ArrowLeft" @click="emit('close')">
+          {{ t('order.backToList') }}
+        </el-button>
+        <el-button
+          v-if="order && !loading && auth.canManageOrders"
+          @click="emit('request-duplicate', order)"
+        >
+          {{ t('order.duplicate') }}
+        </el-button>
+        <el-button v-if="order && !loading" @click="printDetail">
+          {{ t('order.print') }}
+        </el-button>
+        <el-button v-if="canRollbackOrder" :loading="rollingBack" @click="rollback">
+          {{ isSampleOrder ? t('order.sampleRollback') : t('order.rollback') }}
+        </el-button>
+        <el-button
+          v-if="order && !loading && auth.canDeleteOrders"
+          type="danger"
+          :loading="deleting"
+          @click="deleteOrder"
+        >
+          {{ t('order.delete') }}
+        </el-button>
+        <el-button
+          v-if="!isSampleOrder && order.current_stage === 'production' && auth.canUploadOrAdvance('production')"
+          type="primary"
+          @click="completeProduction"
+          :loading="completingProduction"
+        >
+          {{ t('order.completeProduction') }}
+        </el-button>
+        <el-button
+          v-if="isSampleOrder ? canManageSampleLifecycle && order.current_stage === 'order' : (order.current_stage !== 'done' && (auth.isAdmin || (order.current_stage === 'shipping' && auth.canUploadOrAdvance('shipping'))))"
+          type="primary"
+          @click="advance"
+          :loading="advancing"
+        >
+          {{ isSampleOrder ? t('order.sampleComplete') : t('order.completeOrder') }}
+        </el-button>
+      </div>
       </div>
 
-      <div class="milestones-block">
-        <div class="milestones-header">
-          <h3 class="milestones-title">{{ t('order.milestones.title') }}</h3>
-          <el-button
-            v-if="auth.canEditOrderMeta"
-            size="small"
-            type="primary"
-            plain
-            @click="openMilestoneCreate"
-          >
-            {{ t('order.milestones.add') }}
-          </el-button>
+      <div class="card-block hero">
+        <div class="hero-media">
+          <div class="hero-image">
+            <el-image
+              v-if="order.cover_image_url"
+              :src="order.cover_image_url"
+              :preview-src-list="[order.cover_image_url]"
+              preview-teleported
+              fit="cover"
+            />
+            <el-icon v-else><Picture /></el-icon>
+          </div>
+          <button v-if="auth.canEditOrderMeta" type="button" class="hero-change" @click="changeCover">
+            + {{ t('order.changeCover') }}
+          </button>
         </div>
-        <div class="milestones-delivery-row">
-          <p class="milestones-delivery muted">
-            {{ t('order.milestones.deliveryLabel') }}
-            · {{ order.delivery_date || '—' }}
+        <div class="hero-info">
+          <h2 class="hero-title">{{ order.name || order.order_no }}</h2>
+          <p class="hero-sub">
+            {{ [order.order_no, order.customer_detail?.name, order.end_customer_detail?.name].filter(Boolean).join(' · ') }}
           </p>
-          <el-button
-            v-if="auth.canEditOrders"
-            class="delivery-change-action"
-            size="small"
-            text
-            type="primary"
-            @click="openDeliveryChange"
-          >
-            {{ t('order.deliveryChange.change') }}
-          </el-button>
-        </div>
-        <ul v-if="deliveryChanges.length" class="delivery-change-log">
-          <li v-for="row in deliveryChanges" :key="row.id" class="delivery-change-item">
-            <span>{{
-              t('order.deliveryChange.historyLine', {
-                from: formatMonthDay(row.from_date),
-                to: formatMonthDay(row.to_date),
-                reason: row.reason,
-              })
-            }}</span>
-            <span class="delivery-change-meta muted">
-              {{ row.actor_name || '—' }} · {{ formatTime(row.created_at) }}
+          <div class="hero-tags">
+            <span class="erp-pill" :class="`stage-${order.current_stage}`">
+              {{ t(`order.stages.${order.current_stage}`) }}
             </span>
-          </li>
-        </ul>
-        <EmptyState
-          v-if="!milestones.length"
-          class="milestones-empty"
-          size="inline"
-          :text="t('order.milestones.empty')"
-        />
-        <ul v-else class="milestones-list">
-          <li
-            v-for="m in milestones"
-            :key="m.id"
-            class="milestone-row"
-            :class="{ overdue: isMilestoneOverdue(m), done: m.is_done }"
-          >
-            <div class="milestone-main">
-              <span class="milestone-kind">{{ kindLabel(m.kind) }}</span>
-              <span class="milestone-date">{{ m.date }}</span>
-              <span v-if="m.title" class="milestone-note">{{ m.title }}</span>
-              <span v-if="m.quantity != null" class="milestone-qty muted">
-                × {{ m.quantity }}
-              </span>
-              <span v-if="m.is_done" class="milestone-status done-tag">
-                {{ t('order.milestones.done') }}
-                <template v-if="m.done_at"> · {{ m.done_at }}</template>
-              </span>
-              <span v-else-if="isMilestoneOverdue(m)" class="milestone-status overdue-tag">
-                {{ t('order.milestones.overdue') }}
-              </span>
-            </div>
-            <div v-if="auth.canEditOrderMeta" class="milestone-actions">
-              <el-button
-                v-if="!m.is_done"
-                size="small"
-                text
-                type="primary"
-                :loading="milestoneBusyId === m.id"
-                @click="markMilestoneDone(m)"
-              >
-                {{ t('order.milestones.markDone') }}
-              </el-button>
-              <el-button
-                size="small"
-                text
-                type="danger"
-                :loading="milestoneBusyId === m.id"
-                @click="deleteMilestone(m)"
-              >
-                {{ t('common.delete') }}
-              </el-button>
-            </div>
-          </li>
-        </ul>
+            <span v-if="overdueLabel" class="erp-pill red">{{ overdueLabel }}</span>
+            <span class="erp-pill">{{ isSampleOrder ? t('order.typeSample') : t('order.typeProduction') }}</span>
+          </div>
+          <p v-if="order.created_at" class="hero-sub">
+            {{ t('order.registeredAt') }}：{{ formatTime(order.created_at) }} · {{ t('order.owner') }}：{{ order.created_by_name || '—' }}
+          </p>
+          <div v-if="readyPercent != null" class="erp-meter" :title="t('order.readyRate')">
+            <span class="erp-meter-track">
+              <span class="erp-meter-fill" :class="{ low: readyPercent < 80 }" :style="{ width: `${readyPercent}%` }" />
+            </span>
+            <b>{{ readyPercent }}%</b>
+          </div>
+        </div>
+        <div class="hero-metrics">
+          <div v-if="order.quantity != null" class="metric">
+            <span>{{ t('order.quantity') }}</span>
+            <strong>{{ Number(order.quantity).toLocaleString() }}</strong>
+          </div>
+          <div class="metric">
+            <span>{{ isSampleOrder ? t('order.sampleArrivalDate') : t('order.deliveryDate') }}</span>
+            <strong :class="{ 'danger-text': overdueLabel }">{{ order.delivery_date || '—' }}</strong>
+            <el-button
+              v-if="!isSampleOrder && auth.canEditOrders"
+              class="delivery-change-action"
+              link
+              type="primary"
+              size="small"
+              @click="openDeliveryChange"
+            >
+              {{ t('order.deliveryChange.change') }}
+            </el-button>
+          </div>
+          <div class="metric">
+            <span>{{ t('order.startDate') }}</span>
+            <strong>{{ order.start_date || '—' }}</strong>
+          </div>
+        </div>
       </div>
 
-      <section class="image-section">
-        <div class="section-head">
-          <h3>{{ t('order.images') }}</h3>
-          <el-button v-if="auth.canEditOrderMeta && !imageEditing" size="small" @click="startImageEdit">
-            {{ t('order.editContent') }}
-          </el-button>
-          <template v-else-if="auth.canEditOrderMeta && imageEditing">
-            <el-button size="small" @click="cancelImageEdit">{{ t('common.cancel') }}</el-button>
-            <el-button size="small" type="primary" :loading="imageSaving" @click="saveImageContent">
-              {{ t('order.saveContent') }}
-            </el-button>
-          </template>
+      <section v-if="isSampleOrder" class="sample-board">
+        <h3 class="sample-board-title">{{ t('order.sampleBoardTitle') }}</h3>
+        <div class="sample-board-grid">
+          <div class="sample-board-item">
+            <span class="sample-board-label">{{ t('order.sampleCost') }}</span>
+            <strong>{{ formatSampleMoney(order.sample_cost) }}</strong>
+          </div>
+          <div class="sample-board-item">
+            <span class="sample-board-label">{{ t('order.sampleShippingFee') }}</span>
+            <strong>{{ formatSampleMoney(order.sample_shipping_fee) }}</strong>
+          </div>
+          <div class="sample-board-item">
+            <span class="sample-board-label">{{ t('order.sampleArrivalDate') }}</span>
+            <strong>{{ order.delivery_date || '—' }}</strong>
+          </div>
+          <div class="sample-board-item">
+            <span class="sample-board-label">{{ t('order.sampleStatus') }}</span>
+            <strong>
+              {{
+                order.current_stage === 'done'
+                  ? t('order.sampleStatusDone')
+                  : t('order.sampleStatusActive')
+              }}
+            </strong>
+          </div>
         </div>
-        <div v-if="!imageEditing">
-          <div v-if="order.image_html" class="rich-readonly" v-html="order.image_html" />
-          <p v-else class="muted">{{ t('order.noImages') }}</p>
-        </div>
-        <RichTextEditor
-          v-else
-          ref="imageEditorRef"
-          v-model="imageDraft"
-          :placeholder="t('order.imageEditorPlaceholder')"
-          :upload-image="uploadRichImage"
-          :upload-file="uploadRichFile"
-          :image-label="t('order.attachImage')"
-          :file-label="t('order.attachFile')"
-          :drop-hint="t('order.composerDropHint')"
+        <StageFileTree
+          :order-id="order.id"
+          stage="order"
+          :can-review="false"
+          :force-upload="canManageSampleLifecycle"
+          @changed="onWorkbenchChanged"
         />
       </section>
 
@@ -288,65 +247,181 @@
         </template>
       </el-dialog>
 
-      <div class="stage-bar">
-        <button
-          v-for="s in stageKeys"
-          :key="s"
-          class="stage-chip"
-          :class="chipClass(s)"
-          @click="activeStage = s"
-          type="button"
-        >
-          <span class="mark">{{ stageMark(s) }}</span>
-          {{ t(`order.stages.${s}`) }}
-        </button>
-        <span class="stage-chip" :class="{ done: order.current_stage === 'done' }">
-          <span class="mark">{{ order.current_stage === 'done' ? '✓' : '○' }}</span>
-          {{ t('order.stages.done') }}
-        </span>
-      </div>
-
-      <OrderArrivalBlock v-if="!auth.isCustomer" :order-no="order.order_no" />
-
-      <StageWorkbench
-        v-if="activeStage !== 'done'"
-        :key="order.id"
-        :order-id="order.id"
-        :stage="activeStage"
-        :can-review="auth.canReviewAttachment && needsReview"
-        :can-view-files="auth.canViewStageFiles(activeStage)"
-        @changed="onWorkbenchChanged"
+      <OrderImageSection
+        v-if="isSampleOrder"
+        ref="imageSectionRef"
+        class="card-block"
+        :order="order"
+        @updated="onImageUpdated"
       />
-      <p v-else class="muted">{{ t('order.doneHint') }}</p>
+
+      <template v-else>
+        <OrderDocumentsOverview :docs="orderDocuments" />
+
+        <div class="card-block stage-bar">
+          <button
+            v-for="s in stageKeys"
+            :key="s"
+            class="stage-tab"
+            :class="chipClass(s)"
+            type="button"
+            @click="activeStage = s"
+          >
+            <el-icon><component :is="STAGE_ICONS[s]" /></el-icon>
+            <span>{{ t(`order.stages.${s}`) }}<template v-if="chipClass(s).done"> ✓</template></span>
+          </button>
+          <el-tag
+            v-if="order.shortage_in_production"
+            class="shortage-tag"
+            type="warning"
+            effect="plain"
+            size="small"
+          >
+            {{ t('order.shortageInProduction') }}
+          </el-tag>
+        </div>
+
+        <div class="stage-hint">
+          <el-icon><component :is="STAGE_ICONS[activeStage]" /></el-icon>
+          <span>{{ t(`order.stageHints.${activeStage}`) }}</span>
+        </div>
+
+        <OrderArrivalBlock
+          v-if="!auth.isCustomer"
+          :order-no="order.order_no"
+          @status="arrivalStatus = $event"
+        />
+
+        <StageWorkbench
+          :key="order.id"
+          ref="workbenchRef"
+          :order-id="order.id"
+          :stage="activeStage"
+          :can-review="auth.canReviewAttachment && needsReview"
+          :can-view-files="auth.canViewStageFiles(activeStage)"
+          @changed="onWorkbenchChanged"
+        >
+          <div v-show="activeStage === 'order'" class="card-block milestones-block">
+            <div class="milestones-header">
+              <h3 class="milestones-title">{{ t('order.milestones.title') }}</h3>
+              <el-button
+                v-if="auth.canEditOrderMeta"
+                size="small"
+                type="primary"
+                plain
+                @click="openMilestoneCreate"
+              >
+                {{ t('order.milestones.add') }}
+              </el-button>
+            </div>
+            <ul v-if="deliveryChanges.length" class="delivery-change-log">
+              <li v-for="row in deliveryChanges" :key="row.id" class="delivery-change-item">
+                <span>{{
+                  t('order.deliveryChange.historyLine', {
+                    from: formatMonthDay(row.from_date),
+                    to: formatMonthDay(row.to_date),
+                    reason: row.reason,
+                  })
+                }}</span>
+                <span class="delivery-change-meta muted">
+                  {{ row.actor_name || '—' }} · {{ formatTime(row.created_at) }}
+                </span>
+              </li>
+            </ul>
+            <EmptyState
+              v-if="!milestones.length"
+              class="milestones-empty"
+              size="inline"
+              :text="t('order.milestones.empty')"
+            />
+            <ul v-else class="milestones-list">
+              <li
+                v-for="m in milestones"
+                :key="m.id"
+                class="milestone-row"
+                :class="{ overdue: isMilestoneOverdue(m), done: m.is_done }"
+              >
+                <div class="milestone-main">
+                  <span class="milestone-kind">{{ kindLabel(m.kind) }}</span>
+                  <span class="milestone-date">{{ m.date }}</span>
+                  <span v-if="m.title" class="milestone-note">{{ m.title }}</span>
+                  <span v-if="m.quantity != null" class="milestone-qty muted">
+                    × {{ m.quantity }}
+                  </span>
+                  <span v-if="m.is_done" class="milestone-status done-tag">
+                    {{ t('order.milestones.done') }}
+                    <template v-if="m.done_at"> · {{ m.done_at }}</template>
+                  </span>
+                  <span v-else-if="isMilestoneOverdue(m)" class="milestone-status overdue-tag">
+                    {{ t('order.milestones.overdue') }}
+                  </span>
+                </div>
+                <div v-if="auth.canEditOrderMeta" class="milestone-actions">
+                  <el-button
+                    v-if="!m.is_done"
+                    size="small"
+                    text
+                    type="primary"
+                    :loading="milestoneBusyId === m.id"
+                    @click="markMilestoneDone(m)"
+                  >
+                    {{ t('order.milestones.markDone') }}
+                  </el-button>
+                  <el-button
+                    size="small"
+                    text
+                    type="danger"
+                    :loading="milestoneBusyId === m.id"
+                    @click="deleteMilestone(m)"
+                  >
+                    {{ t('common.delete') }}
+                  </el-button>
+                </div>
+              </li>
+            </ul>
+          </div>
+
+          <OrderImageSection
+            v-show="activeStage === 'order'"
+            ref="imageSectionRef"
+            class="card-block stage-images"
+            :order="order"
+            @updated="onImageUpdated"
+          />
+        </StageWorkbench>
+      </template>
     </div>
   </div>
 </template>
 
 <script setup>
-import { computed, defineAsyncComponent, provide, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, provide, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { ArrowLeft, Box, Document, Download, Picture, Setting, Van } from '@element-plus/icons-vue'
 import {
   orderAdvanceApi,
+  orderCompleteProductionApi,
   orderDeleteApi,
   orderDetailApi,
-  orderImageContentApi,
   orderMilestoneCreateApi,
   orderMilestoneDeleteApi,
   orderMilestoneListApi,
   orderMilestoneUpdateApi,
-  orderRichFileApi,
-  orderRichMediaApi,
   orderRollbackApi,
   orderUpdateApi,
 } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 import { formatDateTime } from '@/utils/formatDateTime'
+import { formatAttentionOffset } from '@/utils/attention'
 import EmptyState from '@/components/EmptyState.vue'
 import OrderArrivalBlock from '@/components/OrderArrivalBlock.vue'
+import OrderDocumentsOverview from '@/components/OrderDocumentsOverview.vue'
+import OrderImageSection from '@/components/OrderImageSection.vue'
+import StageFileTree from '@/components/StageFileTree.vue'
+import { useOrderDocuments } from '@/composables/useOrderDocuments'
 
 const StageWorkbench = defineAsyncComponent(() => import('@/components/StageWorkbench.vue'))
-const RichTextEditor = defineAsyncComponent(() => import('@/components/RichTextEditor.vue'))
 
 const props = defineProps({
   orderId: { type: [Number, String], required: true },
@@ -360,14 +435,63 @@ const emit = defineEmits(['close', 'changed', 'loaded', 'request-duplicate', 'de
 const { t, locale } = useI18n()
 const auth = useAuthStore()
 const order = ref(null)
+const isSampleOrder = computed(() => order.value?.order_type === 'sample')
+const canRollbackOrder = computed(() => {
+  if (!order.value) return false
+  return isSampleOrder.value
+    ? canManageSampleLifecycle.value && order.value.current_stage === 'done'
+    : auth.canRollback(order.value.current_stage)
+})
+const overdueLabel = computed(() => {
+  const o = order.value
+  if (!o || isSampleOrder.value || o.current_stage === 'done' || !o.delivery_date) return ''
+  const due = new Date(`${o.delivery_date}T00:00:00`)
+  if (Number.isNaN(due.getTime())) return ''
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const offset = Math.round((due - today) / 86400000)
+  return offset < 0 ? formatAttentionOffset(t, offset) : ''
+})
+
+const canManageSampleLifecycle = computed(() => auth.isAdmin || auth.isPurchase)
 // 共享给子面板（如出货单），避免它们重复请求同一份订单详情
 provide('orderDetail', order)
+
+function formatSampleMoney(value) {
+  if (value == null || value === '') return '—'
+  const num = Number(value)
+  if (!Number.isFinite(num)) return '—'
+  const currency = order.value?.sample_currency || 'CNY'
+  return `${num.toFixed(2)} ${currency}`
+}
 const loading = ref(false)
 const advancing = ref(false)
+const completingProduction = ref(false)
 const rollingBack = ref(false)
 const deleting = ref(false)
 const stageKeys = ['order', 'purchase', 'warehouse', 'production', 'shipping']
 const activeStage = ref('order')
+const workbenchRef = ref(null)
+const orderDocuments = useOrderDocuments({
+  // 样品单没有这四张单据，不请求总览
+  orderId: () => (order.value && !isSampleOrder.value ? order.value.id : null),
+  workbench: workbenchRef,
+})
+provide('orderDocuments', orderDocuments)
+const STAGE_ICONS = { order: Document, purchase: Box, warehouse: Download, production: Setting, shipping: Van }
+const imageSectionRef = ref(null)
+const arrivalStatus = ref(null)
+const readyPercent = computed(() => {
+  const status = arrivalStatus.value
+  if (!status?.total) return null
+  return Math.round((Number(status.complete || 0) / Number(status.total)) * 100)
+})
+watch(
+  () => props.orderId,
+  () => {
+    arrivalStatus.value = null
+  },
+)
 const milestones = ref([])
 const milestoneBusyId = ref(null)
 const milestoneDialogVisible = ref(false)
@@ -608,13 +732,6 @@ function stageIndex(s) {
   return stageKeys.indexOf(s)
 }
 
-function stageMark(s) {
-  const cur = order.value?.current_stage
-  if (cur === 'done' || stageIndex(cur) > stageIndex(s)) return '✓'
-  if (cur === s) return '●'
-  return '○'
-}
-
 function chipClass(s) {
   const cur = order.value?.current_stage
   return {
@@ -638,43 +755,11 @@ function onImageUpdated(html) {
   }
 }
 
-const imageEditing = ref(false)
-const imageDraft = ref('')
-const imageSaving = ref(false)
-const imageEditorRef = ref(null)
-
-function startImageEdit() {
-  imageDraft.value = order.value?.image_html || ''
-  imageEditing.value = true
-}
-
-function cancelImageEdit() {
-  imageEditing.value = false
-  imageDraft.value = ''
-}
-
-async function uploadRichImage(file) {
-  return orderRichMediaApi(props.orderId, file)
-}
-
-async function uploadRichFile(file) {
-  return orderRichFileApi(props.orderId, file)
-}
-
-async function saveImageContent() {
-  if (!props.orderId) return
-  imageSaving.value = true
-  try {
-    const html = imageEditorRef.value?.getHtml?.() ?? imageDraft.value
-    const res = await orderImageContentApi(props.orderId, html)
-    onImageUpdated(res.data?.image_html ?? html)
-    imageEditing.value = false
-    ElMessage.success(t('order.saveContent'))
-  } catch (e) {
-    ElMessage.error(e?.message || t('common.error'))
-  } finally {
-    imageSaving.value = false
-  }
+async function changeCover() {
+  if (!isSampleOrder.value) activeStage.value = 'order'
+  await nextTick()
+  imageSectionRef.value?.startEdit()
+  imageSectionRef.value?.$el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
 function formatTime(value) {
@@ -729,6 +814,7 @@ async function load() {
 }
 
 async function onWorkbenchChanged(payload) {
+  if (!isSampleOrder.value) orderDocuments.refresh()
   try {
     const res = await orderDetailApi(props.orderId)
     order.value = res.data
@@ -739,8 +825,12 @@ async function onWorkbenchChanged(payload) {
 }
 
 async function advance() {
+  const sample = isSampleOrder.value
   try {
-    await ElMessageBox.confirm(t('order.completeOrderConfirm'), t('order.completeOrder'))
+    await ElMessageBox.confirm(
+      sample ? t('order.sampleCompleteConfirm') : t('order.completeOrderConfirm'),
+      sample ? t('order.sampleComplete') : t('order.completeOrder'),
+    )
   } catch {
     return
   }
@@ -748,21 +838,45 @@ async function advance() {
   try {
     const res = await orderAdvanceApi(order.value.id)
     order.value = res.data
-    if (order.value.current_stage === 'done') {
+    if (!sample && order.value.current_stage === 'done') {
       activeStage.value = 'shipping'
     }
-    ElMessage.success(t('order.completeOrderSuccess'))
+    ElMessage.success(sample ? t('order.sampleCompleteSuccess') : t('order.completeOrderSuccess'))
     emit('changed', { order: order.value, refreshList: true })
   } catch (e) {
-    ElMessage.error(e?.message || t('order.completeOrderFailed'))
+    ElMessage.error(e?.message || (sample ? t('order.sampleCompleteFailed') : t('order.completeOrderFailed')))
   } finally {
     advancing.value = false
   }
 }
 
-async function rollback() {
+async function completeProduction() {
   try {
-    await ElMessageBox.confirm(t('order.rollbackConfirm'), t('order.rollback'))
+    await ElMessageBox.confirm(t('order.completeProductionConfirm'), t('order.completeProduction'))
+  } catch {
+    return
+  }
+  completingProduction.value = true
+  try {
+    const res = await orderCompleteProductionApi(order.value.id)
+    order.value = res.data
+    activeStage.value = order.value.current_stage || 'shipping'
+    ElMessage.success(t('order.completeProductionSuccess'))
+    emit('changed', { order: order.value, refreshList: true })
+  } catch (e) {
+    ElMessage.error(e?.message || t('order.completeProductionFailed'))
+  } finally {
+    completingProduction.value = false
+  }
+}
+
+async function rollback() {
+  const sample = isSampleOrder.value
+  try {
+    await ElMessageBox.confirm(
+      sample ? t('order.sampleRollbackConfirm') : t('order.rollbackConfirm'),
+      sample ? t('order.sampleRollback') : t('order.rollback'),
+    )
   } catch {
     return
   }
@@ -770,15 +884,17 @@ async function rollback() {
   try {
     const res = await orderRollbackApi(order.value.id)
     order.value = res.data
-    if (order.value.current_stage === 'done') {
-      activeStage.value = 'shipping'
-    } else {
-      activeStage.value = order.value.current_stage
+    if (!sample) {
+      if (order.value.current_stage === 'done') {
+        activeStage.value = 'shipping'
+      } else {
+        activeStage.value = order.value.current_stage
+      }
     }
-    ElMessage.success(t('order.rollbackSuccess'))
+    ElMessage.success(sample ? t('order.sampleRollbackSuccess') : t('order.rollbackSuccess'))
     emit('changed', { order: order.value, refreshList: true })
   } catch (e) {
-    ElMessage.error(e?.message || t('order.rollbackFailed'))
+    ElMessage.error(e?.message || (sample ? t('order.sampleRollbackFailed') : t('order.rollbackFailed')))
   } finally {
     rollingBack.value = false
   }
@@ -787,8 +903,6 @@ async function rollback() {
 watch(
   () => [props.orderId, props.initialStage, props.focusStage],
   () => {
-    imageEditing.value = false
-    imageDraft.value = ''
     load()
   },
   { immediate: true },
@@ -802,58 +916,8 @@ defineExpose({ reload: load })
   height: 100%;
   min-width: 0;
 }
-.detail-inner {
-  background: #fff;
-  border: 1px solid var(--erp-border);
-  border-radius: 12px;
-  padding: 16px;
-}
-.title-row {
-  display: flex;
-  align-items: flex-start;
-}
-.meta {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  align-items: flex-start;
-  margin-bottom: 16px;
-}
-.meta-lines {
-  margin: 0;
-}
-.meta-line {
-  margin: 0;
-  line-height: 1.5;
-}
-.meta-line + .meta-line {
-  margin-top: 2px;
-}
-.meta-actions {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 6px;
-  flex-shrink: 0;
-}
-.meta-action-buttons {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-.meta-creator {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.4;
-  text-align: right;
-}
-.milestones-block {
-  margin-bottom: 16px;
-  padding: 12px 14px;
-  border: 1px solid var(--erp-border);
-  border-radius: 10px;
-  background: #fafbfc;
+.danger-text {
+  color: #c81e1e;
 }
 .milestones-header {
   display: flex;
@@ -866,17 +930,6 @@ defineExpose({ reload: load })
   margin: 0;
   font-size: 15px;
   font-weight: 600;
-}
-.milestones-delivery-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-.milestones-delivery {
-  margin: 0;
-  font-size: 13px;
 }
 .delivery-change-log {
   list-style: none;
@@ -893,6 +946,40 @@ defineExpose({ reload: load })
 .delivery-change-meta {
   margin-left: 8px;
   font-size: 12px;
+}
+.sample-board {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--erp-border, #e5e7eb);
+  border-radius: 12px;
+  background: #fff;
+}
+.sample-board-title {
+  margin: 0 0 10px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--erp-ink, #1f2933);
+}
+.sample-board-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 16px;
+  margin-bottom: 12px;
+}
+.sample-board-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.sample-board-label {
+  font-size: 12px;
+  color: var(--erp-muted, #6b7280);
+}
+.sample-board-item strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--erp-ink, #1f2933);
 }
 .milestones-empty {
   margin: 0;
@@ -917,8 +1004,9 @@ defineExpose({ reload: load })
   border: 1px solid var(--erp-border);
 }
 .milestone-row.overdue {
-  border-color: #fca5a5;
-  background: #fef2f2;
+  border-color: #f6d5d5;
+  background: #fff7f7;
+  box-shadow: inset 3px 0 0 #dc2626;
 }
 .milestone-row.done {
   opacity: 0.85;
@@ -948,7 +1036,10 @@ defineExpose({ reload: load })
   color: #047857;
 }
 .overdue-tag {
-  color: #b91c1c;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #fdecec;
+  color: #a31515;
   font-weight: 600;
 }
 .milestone-actions {
@@ -956,114 +1047,198 @@ defineExpose({ reload: load })
   flex-shrink: 0;
   gap: 0;
 }
+.shortage-tag {
+  margin-left: 4px;
+  align-self: center;
+}
+.detail-panel {
+  container-type: inline-size;
+}
+.detail-inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.detail-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.detail-heading h1 {
+  margin: 0;
+  font-size: 22px;
+}
+.detail-heading p {
+  margin: 4px 0 0;
+  color: var(--erp-muted);
+  font-size: 13px;
+}
+.detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.detail-actions .el-button + .el-button {
+  margin-left: 0;
+}
+.card-block {
+  margin: 0;
+  padding: 16px 18px;
+  border: 1px solid var(--erp-border);
+  border-radius: 12px;
+  background: var(--erp-panel);
+  box-shadow: var(--erp-shadow-panel);
+}
+.stage-images {
+  margin-top: 0;
+}
+.hero {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+}
+.hero-media {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.hero-image {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 120px;
+  height: 120px;
+  overflow: hidden;
+  border: 1px solid var(--erp-border);
+  border-radius: 10px;
+  background: #eef2f2;
+  color: #8a9b9f;
+  font-size: 30px;
+}
+.hero-image :deep(.el-image) {
+  width: 100%;
+  height: 100%;
+}
+.hero-change {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--erp-accent);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.hero-info {
+  display: flex;
+  flex: 1 1 220px;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.hero-title {
+  margin: 0;
+  font-size: 22px;
+  overflow-wrap: anywhere;
+}
+.hero-sub {
+  margin: 0;
+  color: var(--erp-muted);
+  font-size: 13px;
+}
+.hero-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.hero-metrics {
+  display: grid;
+  flex: 1 1 100%;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  align-content: start;
+}
+.metric {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--erp-border);
+  border-radius: 8px;
+}
+.metric span {
+  color: var(--erp-muted);
+  font-size: 12px;
+}
+.metric strong {
+  font-size: 15px;
+}
 .stage-bar {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 20px;
+  align-items: stretch;
+  gap: 6px;
+  padding: 8px;
 }
-.image-section {
-  margin-bottom: 20px;
+.stage-tab {
+  display: flex;
+  flex: 1 1 80px;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--erp-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
 }
-.section-head {
+.stage-tab .el-icon {
+  font-size: 17px;
+}
+.stage-tab.done {
+  color: #07554e;
+}
+.stage-tab.current {
+  color: var(--erp-accent);
+}
+.stage-tab:hover {
+  background: var(--erp-accent-softer);
+}
+.stage-tab.active {
+  background: var(--erp-accent-soft);
+  color: var(--erp-accent);
+}
+.shortage-tag {
+  align-self: center;
+}
+.stage-hint {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 12px;
-  flex-wrap: wrap;
-}
-.section-head h3 {
-  margin: 0;
-  font-size: 16px;
-}
-.rich-readonly {
-  line-height: 1.6;
-  color: var(--erp-ink);
-  word-break: break-word;
-}
-.rich-readonly :deep(img) {
-  max-width: 100%;
-  height: auto;
+  gap: 8px;
+  padding: 10px 14px;
   border-radius: 8px;
-  margin: 8px 0;
-  display: inline-block;
-  vertical-align: middle;
+  background: var(--erp-accent-softer);
+  color: #35575a;
+  font-size: 13px;
 }
-.rich-readonly :deep(a) {
-  color: var(--erp-accent);
-}
-.stage-chip {
-  border: 1px solid var(--erp-border);
-  background: #fff;
-  border-radius: 999px;
-  padding: 8px 14px;
-  cursor: pointer;
-  color: var(--erp-muted);
-  font-weight: 500;
-  line-height: 1.2;
-  transition:
-    background-color 0.18s ease,
-    border-color 0.18s ease,
-    color 0.18s ease,
-    box-shadow 0.18s ease,
-    transform 0.18s ease;
-}
-.stage-chip:hover:not(.active) {
-  border-color: color-mix(in srgb, var(--erp-accent) 45%, var(--erp-border));
-  color: var(--erp-accent);
-}
-/* 业务当前阶段（未选中查看时）：浅绿底 + 描边，与未来阶段区分 */
-.stage-chip.current:not(.active) {
-  background: var(--erp-accent-soft);
-  border-color: color-mix(in srgb, var(--erp-accent) 55%, var(--erp-border));
-  color: var(--erp-accent);
-  font-weight: 600;
-}
-.stage-chip.done:not(.active) {
-  color: #047857;
-  border-color: color-mix(in srgb, #047857 28%, var(--erp-border));
-  background: #f0fdf4;
-}
-/* 正在查看的阶段：实心强调，切换时一眼能看出 */
-.stage-chip.active {
-  border-color: var(--erp-accent);
-  background: var(--erp-accent);
-  color: #fff;
-  font-weight: 700;
-  box-shadow: 0 0 0 3px var(--erp-accent-soft);
-  transform: translateY(-1px);
-}
-.stage-chip.active .mark {
-  color: #fff;
-}
-.mark {
-  margin-right: 4px;
-}
-
-@media (max-width: 768px) {
-  .detail-inner {
-    padding: 12px;
+@container (min-width: 900px) {
+  .hero-metrics {
+    flex: 0 0 380px;
   }
-  .meta {
-    flex-direction: column;
-    gap: 12px;
-  }
-  .meta-actions {
-    width: 100%;
-    align-items: stretch;
-  }
-  .meta-action-buttons {
-    width: 100%;
-  }
-  .meta-action-buttons .el-button {
-    flex: 1;
-  }
-  .meta-creator {
-    text-align: left;
-  }
-  .stage-chip {
-    padding: 6px 10px;
-    font-size: 13px;
+}
+@media print {
+  .milestones-block,
+  .stage-images {
+    display: block !important;
   }
 }
 </style>

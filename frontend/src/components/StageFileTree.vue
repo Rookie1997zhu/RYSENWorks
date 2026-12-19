@@ -3,7 +3,13 @@
     <div class="section-head">
       <h3 v-if="!inDialog">{{ t('order.filesOnly') }}</h3>
       <div class="folder-toolbar" :class="{ 'toolbar-only': inDialog }">
-        <el-button v-if="canDownloadFolder" size="small" :loading="currentFolderDownloading" @click="downloadCurrentFolder">
+        <el-button
+          v-if="canDownloadFolder"
+          size="small"
+          :loading="isFolderPreparing(currentFolderId)"
+          :disabled="isFolderPreparing(currentFolderId)"
+          @click="downloadCurrentFolder"
+        >
           {{ currentFolderDownloadLabel }}
         </el-button>
         <el-button v-if="currentFolderId != null" size="small" @click="goUp">
@@ -90,6 +96,7 @@
       <div class="explorer-header">
         <span class="col-name">{{ t('order.colName') }}</span>
         <span class="col-type">{{ t('order.colType') }}</span>
+        <span class="col-size">{{ t('order.colSize') }}</span>
         <span class="col-time">{{ t('order.colModified') }}</span>
         <span class="col-actions">{{ t('common.actions') }}</span>
       </div>
@@ -105,13 +112,15 @@
           <span class="name-text">{{ folder.name }}</span>
         </button>
         <span class="col-type muted">{{ t('order.typeFolder') }}</span>
+        <span class="col-size muted">—</span>
         <span class="col-time muted">{{ formatTime(folder.updated_at || folder.created_at) }}</span>
         <div class="col-actions">
           <el-button
             v-if="canDownloadFolder"
             size="small"
             text
-            :loading="folderDownloadingId === folder.id"
+            :loading="isFolderPreparing(folder.id)"
+            :disabled="isFolderPreparing(folder.id)"
             @click.stop="downloadFolder(folder)"
           >
             {{ folderDownloadLabel(folder.id) }}
@@ -140,6 +149,7 @@
       <div v-for="f in currentFiles" :key="'file-' + f.id" class="explorer-row file-row">
         <div class="col-name file-name-cell">
           <AttachmentFileRow
+            :ref="(el) => setFileRowRef(f.id, el)"
             :file-url="f.file_url"
             :preview-pdf-url="f.preview_pdf_url"
             :filename="f.original_name"
@@ -149,38 +159,49 @@
             :review-status="f.review_status"
             :meta-text="metaOf(f)"
             :reject-reason="f.review_status === 'rejected' ? f.reject_reason : ''"
-          >
-            <template #actions>
-              <template v-if="canReview && f.review_status === 'pending'">
-                <el-button size="small" type="success" @click="onReview(f.id, 'approve')">
-                  {{ t('order.approve') }}
-                </el-button>
-                <el-button size="small" type="danger" @click="openReject(f)">
-                  {{ t('order.reject') }}
-                </el-button>
-              </template>
-              <el-button v-if="canUpload" size="small" plain @click="openMoveFile(f)">
-                {{ t('order.moveFile') }}
-              </el-button>
-              <el-button
-                v-if="auth.canDeleteAttachment(f)"
-                size="small"
-                type="danger"
-                plain
-                :loading="deletingFileId === f.id"
-                :disabled="deletingFileId != null || deletingFolderId != null"
-                @click="removeFile(f)"
-              >
-                {{ t('order.deleteFile') }}
-              </el-button>
-            </template>
-          </AttachmentFileRow>
+            hide-actions
+          />
         </div>
         <span class="col-type">
           <FileKindBadge v-bind="fileKindProps(f)" show-label />
         </span>
+        <span class="col-size muted">{{ formatFileSizeMb(f.file_size) }}</span>
         <span class="col-time muted">{{ formatTime(f.created_at) }}</span>
-        <div class="col-actions" />
+        <div class="col-actions">
+          <el-button
+            size="small"
+            plain
+            :disabled="['pending', 'processing'].includes(f.conversion_status)"
+            @click="previewFile(f.id)"
+          >
+            {{ t('order.preview') }}
+          </el-button>
+          <el-button size="small" plain @click="downloadFileRow(f.id)">
+            {{ t('order.download') }}
+          </el-button>
+          <template v-if="canReview && f.review_status === 'pending'">
+            <el-button size="small" type="success" @click="onReview(f.id, 'approve')">
+              {{ t('order.approve') }}
+            </el-button>
+            <el-button size="small" type="danger" @click="openReject(f)">
+              {{ t('order.reject') }}
+            </el-button>
+          </template>
+          <el-button v-if="canUpload" size="small" plain @click="openMoveFile(f)">
+            {{ t('order.moveFile') }}
+          </el-button>
+          <el-button
+            v-if="auth.canDeleteAttachment(f)"
+            size="small"
+            type="danger"
+            plain
+            :loading="deletingFileId === f.id"
+            :disabled="deletingFileId != null || deletingFolderId != null"
+            @click="removeFile(f)"
+          >
+            {{ t('order.deleteFile') }}
+          </el-button>
+        </div>
       </div>
     </div>
 
@@ -248,7 +269,7 @@ import { useAuthStore } from '@/stores/auth'
 import AttachmentFileRow from '@/components/AttachmentFileRow.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import FileKindBadge from '@/components/FileKindBadge.vue'
-import { downloadFile } from '@/utils/fileDownload'
+import { triggerSignedAttachmentDownload } from '@/utils/fileDownload'
 import { getFileKind } from '@/utils/filePreview'
 import { collectDropFileEntries, segmentsFromRelativePath } from '@/utils/folderUpload'
 import { formatDateTime } from '@/utils/formatDateTime'
@@ -259,6 +280,8 @@ const props = defineProps({
   stage: { type: String, required: true },
   canReview: { type: Boolean, default: false },
   inDialog: { type: Boolean, default: false },
+  /** 为 true 时允许上传/管文件夹（样品看板等非阶段角色场景） */
+  forceUpload: { type: Boolean, default: false },
 })
 
 const emit = defineEmits(['changed', 'loaded'])
@@ -300,26 +323,78 @@ let pendingUploadFiles = []
 let pendingUploadFlushTimer = null
 let uploadAbortController = null
 let uploadCancelRequested = false
-const currentFolderDownloading = ref(false)
-const folderDownloadingId = ref(null)
 const folderDownloadState = ref({})
+const folderDownloadTimers = new Map()
+const fileRowRefs = new Map()
+
+function setFileRowRef(fileId, el) {
+  if (el) fileRowRefs.set(fileId, el)
+  else fileRowRefs.delete(fileId)
+}
+
+function previewFile(fileId) {
+  fileRowRefs.get(fileId)?.openPreview?.()
+}
+
+function downloadFileRow(fileId) {
+  fileRowRefs.get(fileId)?.onDownload?.()
+}
+
+function folderDownloadKey(folderId) {
+  return folderId === null || folderId === undefined ? 'root' : String(folderId)
+}
+
+function isFolderPreparing(folderId) {
+  return folderDownloadState.value[folderDownloadKey(folderId)] === 'preparing'
+}
+
+function setFolderDownloadState(folderId, state) {
+  const key = folderDownloadKey(folderId)
+  const existingTimer = folderDownloadTimers.get(key)
+  if (existingTimer) {
+    clearTimeout(existingTimer)
+    folderDownloadTimers.delete(key)
+  }
+  if (!state) {
+    const next = { ...folderDownloadState.value }
+    delete next[key]
+    folderDownloadState.value = next
+    return
+  }
+  folderDownloadState.value = { ...folderDownloadState.value, [key]: state }
+  if (state === 'started' || state === 'failed') {
+    const timer = setTimeout(() => {
+      folderDownloadTimers.delete(key)
+      const next = { ...folderDownloadState.value }
+      if (next[key] === state) {
+        delete next[key]
+        folderDownloadState.value = next
+      }
+    }, 3000)
+    folderDownloadTimers.set(key, timer)
+  }
+}
 const deletingFileId = ref(null)
 const deletingFolderId = ref(null)
 
 const CONVERSION_POLL_MAX_TIMES = 20
 
-const canUpload = computed(() => auth.canUploadOrAdvance(props.stage))
+const canUpload = computed(
+  () => props.forceUpload || auth.canUploadOrAdvance(props.stage),
+)
 const canManageFolders = computed(() => canUpload.value)
 const canDownloadFolder = computed(() => auth.canViewStageFiles(props.stage))
 const canReview = computed(() => props.canReview)
 
 const currentFolderDownloadLabel = computed(() => {
-  if (currentFolderDownloading.value) return t('order.folderDownloadPreparing')
+  const state = folderDownloadState.value[folderDownloadKey(currentFolderId.value)]
+  if (state === 'preparing') return t('order.folderDownloadPreparing')
+  if (state === 'started') return t('order.folderDownloadStarted')
   return t('order.downloadCurrentFolder')
 })
 
 function folderDownloadLabel(folderId) {
-  const state = folderDownloadState.value[folderId]
+  const state = folderDownloadState.value[folderDownloadKey(folderId)]
   if (state === 'preparing') return t('order.folderDownloadPreparing')
   if (state === 'started') return t('order.folderDownloadStarted')
   return t('order.downloadFolder')
@@ -330,48 +405,30 @@ async function issueFolderArchive(folderId) {
   return res.data?.url
 }
 
-async function downloadFolderArchive(folderId, filenameHint) {
-  const url = await issueFolderArchive(folderId)
-  if (!url) throw new Error('missing url')
-  await downloadFile(url, `${filenameHint || 'folder'}.zip`)
+async function startFolderDownload(folderId, filenameHint) {
+  if (isFolderPreparing(folderId)) return
+  setFolderDownloadState(folderId, 'preparing')
+  try {
+    const url = await issueFolderArchive(folderId)
+    if (!url) throw new Error(t('order.folderDownloadFailed'))
+    const ok = triggerSignedAttachmentDownload(url, `${filenameHint || 'folder'}.zip`)
+    if (!ok) throw new Error(t('order.folderDownloadFailed'))
+    setFolderDownloadState(folderId, 'started')
+    ElMessage.success(t('order.folderDownloadStarted'))
+  } catch (e) {
+    setFolderDownloadState(folderId, 'failed')
+    ElMessage.error(e?.message || t('order.folderDownloadFailed'))
+  }
 }
 
 async function downloadCurrentFolder() {
-  currentFolderDownloading.value = true
-  try {
-    const label = currentFolderLabel.value.replace(/[\\/:*?"<>|]/g, '_')
-    await downloadFolderArchive(currentFolderId.value, label)
-    ElMessage.success(t('order.folderDownloadStarted'))
-  } catch (e) {
-    ElMessage.error(e?.message || t('order.folderDownloadFailed'))
-  } finally {
-    currentFolderDownloading.value = false
-  }
+  const label = currentFolderLabel.value.replace(/[\\/:*?"<>|]/g, '_')
+  await startFolderDownload(currentFolderId.value, label)
 }
 
 async function downloadFolder(folder) {
-  folderDownloadingId.value = folder.id
-  folderDownloadState.value = { ...folderDownloadState.value, [folder.id]: 'preparing' }
-  try {
-    await downloadFolderArchive(folder.id, folder.name)
-    folderDownloadState.value = { ...folderDownloadState.value, [folder.id]: 'started' }
-    ElMessage.success(t('order.folderDownloadStarted'))
-  } catch (e) {
-    folderDownloadState.value = { ...folderDownloadState.value, [folder.id]: 'failed' }
-    ElMessage.error(e?.message || t('order.folderDownloadFailed'))
-  } finally {
-    folderDownloadingId.value = null
-    setTimeout(() => {
-      const next = { ...folderDownloadState.value }
-      delete next[folder.id]
-      folderDownloadState.value = next
-    }, 3000)
-  }
+  await startFolderDownload(folder.id, folder.name)
 }
-
-const panelFiles = computed(() =>
-  attachments.value.filter((f) => (f.display_zone || 'panel') === 'panel'),
-)
 
 const currentFolders = computed(() =>
   folders.value
@@ -381,7 +438,7 @@ const currentFolders = computed(() =>
 )
 
 const currentFiles = computed(() =>
-  panelFiles.value
+  attachments.value
     .filter((f) => f.folder_id === currentFolderId.value)
     .slice()
     .sort((a, b) => String(a.original_name || '').localeCompare(String(b.original_name || ''))),
@@ -464,6 +521,14 @@ function formatTime(value) {
   return formatDateTime(value, locale.value)
 }
 
+function formatFileSizeMb(bytes) {
+  if (bytes == null || bytes === '' || Number(bytes) <= 0) return '—'
+  const mb = Number(bytes) / (1024 * 1024)
+  if (!Number.isFinite(mb)) return '—'
+  const digits = mb >= 10 ? 1 : 2
+  return `${mb.toFixed(digits)} MB`
+}
+
 function fileKindProps(file) {
   const kind = getFileKind(file?.original_name, !!file?.is_image)
   return { kind, label: t(`order.fileKinds.${kind}`) }
@@ -486,20 +551,22 @@ function countSubtree(folderId) {
     }
   }
   const allIds = new Set([folderId, ...childFolderIds])
-  const fileCount = panelFiles.value.filter((f) => allIds.has(f.folder_id)).length
+  const fileCount = attachments.value.filter((f) => allIds.has(f.folder_id)).length
   return { folderCount: childFolderIds.length, fileCount }
 }
 
-function emitSummary() {
-  const summary = {
+function buildSummary() {
+  return {
     folderCount: folders.value.length,
-    fileCount: panelFiles.value.length,
+    fileCount: attachments.value.length,
   }
-  emit('loaded', summary)
-  emit('changed', { summary })
 }
 
-async function load() {
+function emitSummary() {
+  emit('loaded', buildSummary())
+}
+
+async function load({ notifyChange = false } = {}) {
   const [a, f] = await Promise.all([
     stageAttachmentsApi(props.orderId, props.stage),
     stageFoldersApi(props.orderId, props.stage),
@@ -511,6 +578,10 @@ async function load() {
     currentFolderId.value = null
   }
   emitSummary()
+  // 仅真实增删改后通知上层；纯加载（打开弹窗/轮询）不发 changed，避免订单列表整表刷新
+  if (notifyChange) {
+    emit('changed', { summary: buildSummary() })
+  }
   scheduleConversionPoll()
 }
 
@@ -691,7 +762,7 @@ async function uploadFilesWithPaths(entries) {
       uploaded += 1
       uploadProgress.value = Math.min(100, Math.round((uploaded / queue.length) * 100))
     }
-    await load()
+    await load({ notifyChange: true })
     if (canceled || uploadCancelRequested) {
       notifyUploadCanceled(uploaded)
     } else if (uploaded > 0) {
@@ -699,7 +770,7 @@ async function uploadFilesWithPaths(entries) {
     }
   } catch (e) {
     try {
-      await load()
+      await load({ notifyChange: true })
     } catch {
       /* ignore */
     }
@@ -750,7 +821,7 @@ async function confirmFolderDialog() {
       await stageFolderCreateApi(props.orderId, props.stage, payload)
     }
     folderDialogVisible.value = false
-    await load()
+    await load({ notifyChange: true })
   } catch (e) {
     ElMessage.error(e?.message || t('common.error'))
   } finally {
@@ -783,7 +854,7 @@ async function removeFolder(folder) {
     ) {
       currentFolderId.value = folder.parent_id ?? null
     }
-    await load()
+    await load({ notifyChange: true })
     ElMessage.success(t('order.deleteFolderSuccess'))
   } catch (e) {
     if (e !== 'cancel') ElMessage.error(e?.message || t('common.error'))
@@ -829,7 +900,7 @@ async function uploadFilesBatch(files) {
       uploaded += 1
       uploadProgress.value = Math.min(100, Math.round((uploaded / queue.length) * 100))
     }
-    await load()
+    await load({ notifyChange: true })
     if (canceled || uploadCancelRequested) {
       notifyUploadCanceled(uploaded)
     } else if (uploaded === 1) {
@@ -839,7 +910,7 @@ async function uploadFilesBatch(files) {
     }
   } catch (e) {
     try {
-      await load()
+      await load({ notifyChange: true })
     } catch {
       /* ignore reload failure */
     }
@@ -918,7 +989,7 @@ async function onReview(id, action, reason = '') {
       action,
       reject_reason: reason,
     })
-    await load()
+    await load({ notifyChange: true })
   } catch (e) {
     ElMessage.error(e?.message || t('common.error'))
   }
@@ -945,7 +1016,7 @@ async function removeFile(f) {
     await ElMessageBox.confirm(f.original_name, t('order.deleteFile'))
     deletingFileId.value = f.id
     await stageAttachmentDeleteApi(props.orderId, props.stage, f.id)
-    await load()
+    await load({ notifyChange: true })
   } catch (e) {
     if (e !== 'cancel') ElMessage.error(e?.message || t('common.error'))
   } finally {
@@ -970,7 +1041,7 @@ async function confirmMoveFile() {
       moveTargetFolderId.value,
     )
     moveVisible.value = false
-    await load()
+    await load({ notifyChange: true })
   } catch (e) {
     ElMessage.error(e?.message || t('common.error'))
   } finally {
@@ -1106,18 +1177,28 @@ defineExpose({ reload: load })
 .explorer-table {
   border: 1px solid var(--erp-border, #e5e7eb);
   border-radius: 10px;
-  overflow: hidden;
+  overflow-x: auto;
 }
 .explorer-header,
 .explorer-row {
   display: grid;
-  grid-template-columns: minmax(240px, 2.2fr) minmax(110px, 0.9fr) 150px minmax(140px, 1fr);
+  grid-template-columns: minmax(160px, 1.8fr) minmax(72px, 0.55fr) 72px 138px minmax(168px, 1.35fr);
   gap: 8px;
   align-items: center;
   padding: 8px 12px;
+  min-width: 720px;
 }
 .col-type {
   min-width: 0;
+}
+.col-size {
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.col-time {
+  min-width: 0;
+  white-space: nowrap;
 }
 .file-name-cell :deep(.attachment-row) {
   border-bottom: none;
@@ -1172,8 +1253,14 @@ defineExpose({ reload: load })
 .col-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px;
+  gap: 4px;
   justify-content: flex-end;
+  min-width: 0;
+  align-items: center;
+}
+.col-actions :deep(.el-button) {
+  margin: 0;
+  white-space: nowrap;
 }
 .muted {
   color: var(--erp-muted, #6b7280);

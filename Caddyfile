@@ -24,7 +24,7 @@
     reverse_proxy backend:8000
   }
 
-  @stage_media path /media/stage_files/* /media/stage_previews/*
+  @stage_media path /media/stage_files/* /media/stage_previews/* /media/accounting/* /media/announcements/*
   handle @stage_media {
     respond "Forbidden" 403
   }

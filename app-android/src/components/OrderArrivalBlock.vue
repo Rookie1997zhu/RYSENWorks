@@ -2,29 +2,29 @@
   <view class="block">
     <view class="head">
       <text class="title">{{ t('arrival.blockTitle') }}</text>
-      <text class="link" @click="openArrivals">{{ t('arrival.viewInArrivals') }}</text>
+      <text class="link" @click="openArrivals">{{ t('arrival.viewAll') }}</text>
     </view>
     <view v-if="loading" class="muted">{{ t('common.loading') }}</view>
-    <view v-if="!loading && !status" class="muted">{{ t('arrival.noneForOrder') }}</view>
-    <view v-if="!loading && status">
+    <view v-else-if="!status" class="muted">{{ t('arrival.noneForOrder') }}</view>
+    <view v-else>
       <view class="bar">
         <view class="bar-fill" :style="barStyle"></view>
       </view>
       <text class="progress">{{ progressText }}</text>
-      <view v-for="row in lines" :key="row.id" class="line" :class="{ changed: row.is_changed }">
-        <text class="name">{{ row.part_name || '—' }}</text>
-        <text v-if="row.specification" class="muted">{{ row.specification }}</text>
-        <view class="qty-line">
-          <text>{{ t('arrival.orderQty') }} {{ cell(row, 'order_qty') }}</text>
-          <text v-if="oldText(row, 'order_qty')" class="old">{{ oldText(row, 'order_qty') }}</text>
+      <view v-if="previewLines.length" class="preview">
+        <text class="preview-title">{{ t('arrival.recentChanges') }}</text>
+        <view v-for="row in previewLines" :key="row.id" class="line" :class="{ changed: row.is_changed }">
+          <text class="name">{{ row.part_name || '—' }}</text>
+          <view class="qty-line">
+            <text>{{ t('arrival.orderQty') }} {{ cell(row, 'order_qty') }}</text>
+            <text>{{ t('arrival.deliveredQty') }} {{ cell(row, 'delivered_qty') }}</text>
+          </view>
+          <text class="muted">{{ statusLabel(row.status) }}</text>
         </view>
-        <view class="qty-line">
-          <text>{{ t('arrival.deliveredQty') }} {{ cell(row, 'delivered_qty') }}</text>
-          <text v-if="oldText(row, 'delivered_qty')" class="old">{{ oldText(row, 'delivered_qty') }}</text>
-        </view>
-        <text class="muted">{{ row.plan_date || '—' }} · {{ row.supplier || '—' }} · {{ statusLabel(row.status) }}</text>
       </view>
-      <text v-if="linesTotal > lines.length" class="muted">{{ t('arrival.linesCapped') }}</text>
+      <text v-if="linesTotal > previewLines.length" class="more-hint">
+        {{ t('arrival.moreLines', { count: linesTotal }) }}
+      </text>
     </view>
   </view>
 </template>
@@ -33,7 +33,9 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { arrivalListApi, arrivalOrderStatusApi } from '../api/index.js'
-import { arrivalCellText, arrivalOldText } from '../utils/formatArrivalAmount.js'
+import { arrivalCellText } from '../utils/formatArrivalAmount.js'
+
+const PREVIEW_LIMIT = 3
 
 const props = defineProps({
   orderNo: { type: String, default: '' },
@@ -42,7 +44,7 @@ const props = defineProps({
 const { t } = useI18n()
 const loading = ref(false)
 const status = ref(null)
-const lines = ref([])
+const previewLines = ref([])
 const linesTotal = ref(0)
 
 const progressPercent = computed(() => {
@@ -66,14 +68,17 @@ function cell(row, field) {
   return arrivalCellText(row, field)
 }
 
-function oldText(row, field) {
-  return arrivalOldText(row, field)
-}
-
 function statusLabel(value) {
   if (value === 'complete') return t('arrival.statusComplete')
   if (value === 'partial') return t('arrival.statusPartial')
   return t('arrival.statusPending')
+}
+
+function pickPreview(items) {
+  const list = Array.isArray(items) ? items : []
+  const changed = list.filter((row) => row.is_changed)
+  const pool = changed.length ? changed : list
+  return pool.slice(0, PREVIEW_LIMIT)
 }
 
 function openArrivals() {
@@ -91,46 +96,117 @@ function openArrivals() {
 async function load() {
   const orderNo = (props.orderNo || '').trim()
   status.value = null
-  lines.value = []
+  previewLines.value = []
   linesTotal.value = 0
   if (!orderNo) return
   loading.value = true
   try {
-    const [statusRes, listRes] = await Promise.all([
-      arrivalOrderStatusApi(orderNo),
-      arrivalListApi({ order_no: orderNo, page_size: 100 }),
-    ])
+    const statusRes = await arrivalOrderStatusApi(orderNo)
     status.value = statusRes.data?.items?.[orderNo] || null
-    lines.value = listRes.data?.items || []
-    linesTotal.value = listRes.data?.pagination?.count || lines.value.length
+
+    // 仅取少量行做「关键变化」预览；总数以 status / pagination 为准，禁止用已加载行冒充全量
+    const listRes = await arrivalListApi({
+      order_no: orderNo,
+      page_size: PREVIEW_LIMIT * 4,
+      page: 1,
+    })
+    const items = listRes.data?.items || []
+    const count = Number(listRes.data?.pagination?.count)
+    linesTotal.value = Number.isFinite(count)
+      ? count
+      : (status.value?.total != null ? Number(status.value.total) : items.length)
+    previewLines.value = pickPreview(items)
   } catch {
     status.value = null
-    lines.value = []
+    previewLines.value = []
+    linesTotal.value = 0
   } finally {
     loading.value = false
   }
 }
 
 watch(() => props.orderNo, load, { immediate: true })
+
+defineExpose({ openArrivals, reload: load })
 </script>
 
-<style scoped>
+<style lang="scss" scoped>
+@import '../styles/tokens.scss';
+
 .block {
-  background: #fff;
-  border-radius: 14rpx;
-  padding: 20rpx;
-  margin-bottom: 20rpx;
+  background: $rw-paper;
+  border-radius: $rw-radius-card;
+  padding: $rw-space-lg;
+  margin-top: $rw-space-md;
 }
-.head { display: flex; justify-content: space-between; align-items: center; gap: 12rpx; }
-.title { font-size: 30rpx; font-weight: 600; color: #1a3a4a; }
-.link { font-size: 24rpx; color: #1a6f8a; }
-.bar { height: 8rpx; background: #e6eef2; border-radius: 8rpx; margin-top: 16rpx; overflow: hidden; }
-.bar-fill { height: 8rpx; background: #1a7a45; }
-.progress { display: block; margin: 8rpx 0 12rpx; font-size: 24rpx; color: #334; }
-.qty-line { display: flex; gap: 12rpx; margin-top: 4rpx; font-size: 24rpx; color: #334; }
-.line { padding: 12rpx 0; border-top: 1px solid #eef2f5; }
-.line.changed { background: #f4faf6; }
-.name { display: block; font-size: 26rpx; color: #222; }
-.muted { display: block; font-size: 22rpx; color: #7a8a94; margin-top: 4rpx; }
-.old { color: #98a; text-decoration: line-through; }
+.head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: $rw-space-sm;
+}
+.title {
+  font-size: $rw-font-body;
+  font-weight: 600;
+  color: $rw-brand;
+}
+.link {
+  font-size: $rw-font-aux;
+  color: $rw-accent;
+  font-weight: 600;
+}
+.bar {
+  height: 8rpx;
+  background: $rw-secondary-bg;
+  border-radius: 8rpx;
+  margin-top: $rw-space-md;
+  overflow: hidden;
+}
+.bar-fill {
+  height: 8rpx;
+  background: $rw-success;
+}
+.progress {
+  display: block;
+  margin: 8rpx 0 12rpx;
+  font-size: $rw-font-aux;
+  color: $rw-text;
+}
+.preview-title {
+  display: block;
+  font-size: $rw-font-chip;
+  color: $rw-muted;
+  margin-bottom: 4rpx;
+}
+.qty-line {
+  display: flex;
+  gap: $rw-space-sm;
+  margin-top: 4rpx;
+  font-size: $rw-font-aux;
+  color: $rw-text;
+}
+.line {
+  padding: 12rpx 0;
+  border-top: 1px solid $rw-line;
+}
+.line.changed {
+  background: $rw-success-bg;
+}
+.name {
+  display: block;
+  font-size: $rw-font-aux;
+  color: $rw-text;
+}
+.muted {
+  display: block;
+  font-size: $rw-font-chip;
+  color: $rw-muted;
+  margin-top: 4rpx;
+}
+.more-hint {
+  display: block;
+  margin-top: $rw-space-sm;
+  font-size: $rw-font-chip;
+  color: $rw-muted;
+}
 </style>

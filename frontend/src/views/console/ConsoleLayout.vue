@@ -67,6 +67,7 @@ const drawerOpen = ref(false)
 
 const menuItems = [
   { name: 'console-analytics', label: 'console.menu.analytics' },
+  { name: 'console-announcements', label: 'announcement.title' },
   { name: 'console-users', label: 'console.menu.users' },
   { name: 'console-login-logs', label: 'console.menu.loginLogs' },
   { name: 'console-audit', label: 'console.menu.audit' },
@@ -116,8 +117,8 @@ onMounted(async () => {
   flex-direction: column;
   gap: 16px;
   padding: 18px 14px;
-  background: #15222b;
-  color: #cbd5e1;
+  background: var(--erp-topbar, #123b3a);
+  color: #d5e6e3;
   position: sticky;
   top: 0;
   height: 100vh;
@@ -135,7 +136,7 @@ onMounted(async () => {
 }
 .side-sub {
   font-size: 12px;
-  color: #94a3b8;
+  color: #a9cbc7;
 }
 .side-nav {
   display: flex;
@@ -153,22 +154,22 @@ onMounted(async () => {
   color: #fff;
 }
 .side-nav a.router-link-active {
-  background: var(--erp-accent);
-  color: #fff;
+  background: #d8eee8;
+  color: #07554e;
   font-weight: 600;
 }
 .switch-link {
   padding: 8px 10px;
-  border: 1px solid rgba(94, 184, 255, 0.45);
+  border: 1px solid rgba(208, 234, 222, 0.45);
   border-radius: var(--erp-radius-md);
   font-size: 13px;
   text-align: center;
-  color: #dbeafe;
-  background: rgba(59, 130, 246, 0.18);
+  color: #d8eee8;
+  background: rgba(208, 234, 222, 0.14);
 }
 .switch-link:hover {
   color: #fff;
-  background: rgba(59, 130, 246, 0.28);
+  background: rgba(208, 234, 222, 0.24);
 }
 .back-link {
   padding: 8px 10px;
@@ -185,6 +186,9 @@ onMounted(async () => {
   color: var(--erp-ink);
   border-color: var(--erp-border);
   background: transparent;
+}
+.body {
+  flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -240,7 +244,12 @@ onMounted(async () => {
     display: inline-flex;
   }
   .bar {
+    flex-wrap: wrap;
     padding: 10px 12px;
+  }
+  .bar-user {
+    flex-wrap: wrap;
+    justify-content: flex-end;
   }
   .bar-name {
     display: none;

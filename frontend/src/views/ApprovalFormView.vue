@@ -1,18 +1,23 @@
 <template>
   <div class="page">
     <div class="header-row">
-      <h2 class="page-title">{{ t(`approval.types.${formType}`) }}</h2>
+      <h2 class="page-title">
+        {{ t(`approval.types.${formType}`) }}<small class="page-sub">{{ t('approval.formSubtitle') }}</small>
+      </h2>
       <el-button @click="router.push({ name: 'approvals' })">{{ t('approval.back') }}</el-button>
     </div>
     <LeaveBalanceCard v-if="formType === 'leave'" :balance="balance" />
-    <p v-if="isDateForm" class="muted estimate">
-      {{ t('approval.estimatedDays', { days: estimatedDays }) }}
-    </p>
     <div class="panel">
+      <div class="card-head">
+        <h3>{{ t('approval.contentTitle') }}</h3>
+        <el-tag v-if="isDateForm" type="primary" effect="light">
+          {{ t('approval.estimatedDays', { days: estimatedDays }) }}
+        </el-tag>
+      </div>
       <el-form
         ref="formRef"
-        class="responsive-form"
-        label-width="120px"
+        class="responsive-form form-grid"
+        label-position="top"
         :model="form"
         :rules="rules"
         scroll-to-error
@@ -24,11 +29,11 @@
         <ExpenseForm v-else-if="formType === 'expense'" v-model="form" />
         <SupplyPurchaseForm v-else-if="formType === 'supply_purchase'" v-model="form" />
         <ProposalForm v-else v-model="form" />
-        <el-form-item :label="t('approval.attachments')" :required="formType === 'expense'">
+        <el-form-item class="is-full" :label="t('approval.attachments')" :required="formType === 'expense'">
           <ApprovalAttachments v-model="newFiles" :existing="keptAttachments" @remove-existing="markRemove" />
         </el-form-item>
         <p v-if="fieldError" class="field-error">{{ fieldError }}</p>
-        <el-form-item>
+        <el-form-item class="is-full">
           <el-button type="primary" :loading="saving" @click="submit">{{ t('approval.submit') }}</el-button>
         </el-form-item>
       </el-form>
@@ -328,11 +333,27 @@ onMounted(async () => {
   align-items: center;
   gap: 12px;
 }
-.estimate {
-  margin: 0 0 12px;
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 16px;
+  max-width: 760px;
+}
+.form-grid :deep(.el-form-item.is-full),
+.form-grid :deep(.el-form-item:has(textarea)),
+.form-grid :deep(.el-form-item:has(.el-table)),
+.form-grid :deep(.el-form-item:has(.el-input__count)),
+.form-grid :deep(.el-form-item:first-child:has(.el-select)) {
+  grid-column: 1 / -1;
 }
 .field-error {
+  grid-column: 1 / -1;
   color: var(--el-color-danger);
-  margin: 0 0 12px 120px;
+  margin: 0 0 12px;
+}
+@media (max-width: 640px) {
+  .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>

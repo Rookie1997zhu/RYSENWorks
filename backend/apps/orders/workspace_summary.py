@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal, ROUND_HALF_UP
+from types import SimpleNamespace
 
 from django.db.models import Count, F, Q, Sum
 from django.db.models.functions import Coalesce
@@ -27,6 +28,7 @@ from apps.material_arrivals.services import unread_count
 from apps.material_arrivals.views import groupArrivalOrders
 from apps.orders.attention import activeOrderQuerySet, countDeliveryByLevel
 from apps.orders.models import Order, OrderQualityInspection
+from apps.orders.services import completedDates, excludeSampleOrders
 from apps.proformas.models import ProformaInvoice, ProformaInvoiceItem
 
 PAST_PURCHASE_STAGES = (
@@ -107,6 +109,94 @@ def sumPiAmount(pi_ids: list[int]) -> Decimal:
     return Decimal(total).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
+def buildDeliveryPerformance(base_qs) -> dict:
+    """累计交期实绩：已完成订单按完成日对比交货日。"""
+    # base_qs 带 select_related，不能再 .only；取三列轻量行即可
+    orders = [
+        SimpleNamespace(**row)
+        for row in excludeSampleOrders(base_qs).values("id", "current_stage", "delivery_date")
+    ]
+    done_on = completedDates(orders)
+    early = on_time = late = 0
+    for order in orders:
+        shipped = done_on.get(order.id)
+        if shipped is None or order.delivery_date is None:
+            continue
+        if shipped < order.delivery_date:
+            early += 1
+        elif shipped == order.delivery_date:
+            on_time += 1
+        else:
+            late += 1
+    completed = early + on_time + late
+    return {
+        "total_orders": len(orders),
+        "completed": completed,
+        "early": early,
+        "on_time": on_time,
+        "late": late,
+        "achievement_rate": _rate(early + on_time, completed),
+    }
+
+
+def _orderAmounts(order_ids: list[int]) -> dict[int, Decimal]:
+    """每单取一张 PI（口径同 pickLatestPiIds）的金额。"""
+    pi_ids = pickLatestPiIds(order_ids)
+    if not pi_ids:
+        return {}
+    pi_order = dict(
+        ProformaInvoice.objects.filter(id__in=pi_ids).values_list("id", "order_id")
+    )
+    totals = (
+        ProformaInvoiceItem.objects.filter(proforma_id__in=pi_ids)
+        .values("proforma_id")
+        .annotate(total=Sum(F("quantity") * F("unit_price")))
+        .order_by()
+    )
+    return {
+        pi_order[row["proforma_id"]]: Decimal(row["total"] or 0) for row in totals
+    }
+
+
+def _money(value: Decimal) -> str:
+    return str(Decimal(value).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+
+def _addMonths(day: date, delta: int) -> date:
+    index = day.year * 12 + (day.month - 1) + delta
+    return date(index // 12, index % 12 + 1, 1)
+
+
+def buildAmountAnalysis(base_qs, today: date) -> dict:
+    """管理员经营分析：累计 / 本月 / 本周订单金额 + 近 6 个月（按下单日分月）。"""
+    rows = list(excludeSampleOrders(base_qs).values_list("id", "created_at"))
+    amounts = _orderAmounts([oid for oid, _ in rows])
+    week_start, week_end = naturalWeekBounds(today)
+    month_first = today.replace(day=1)
+    first_month = _addMonths(month_first, -5)
+    by_month = {_addMonths(first_month, i).strftime("%Y-%m"): Decimal("0") for i in range(6)}
+    total = month = week = Decimal("0")
+    for order_id, created_at in rows:
+        amount = amounts.get(order_id)
+        if not amount:
+            continue
+        day = timezone.localdate(created_at)
+        total += amount
+        if day >= month_first and day.year == today.year and day.month == today.month:
+            month += amount
+        if week_start <= day <= week_end:
+            week += amount
+        key = day.strftime("%Y-%m")
+        if key in by_month:
+            by_month[key] += amount
+    return {
+        "total": _money(total),
+        "month": _money(month),
+        "week": _money(week),
+        "months": [{"month": key, "amount": _money(val)} for key, val in by_month.items()],
+    }
+
+
 def buildWorkspaceSummary(*, base_qs, user, today: date | None = None) -> dict:
     today = today or timezone.localdate()
     week_start, week_end = naturalWeekBounds(today)
@@ -185,10 +275,12 @@ def buildWorkspaceSummary(*, base_qs, user, today: date | None = None) -> dict:
         "warehouse_complete_rate": _rate(warehouse_complete, active_count),
         "active_denominator": active_count,
     }
-    if is_admin:
+    # 本周订单金额：只有管理员和采购能看
+    if getattr(user, "role", None) in ("admin", "purchase"):
         overview["week_order_amount"] = str(sumPiAmount(pickLatestPiIds(week_order_ids)))
 
     payload = {
+        "delivery_performance": buildDeliveryPerformance(base_qs),
         "as_of": today.isoformat(),
         "week_start": week_start.isoformat(),
         "week_end": week_end.isoformat(),
@@ -218,6 +310,9 @@ def buildWorkspaceSummary(*, base_qs, user, today: date | None = None) -> dict:
             "production_complete": production_complete,
         },
     }
+
+    if getattr(user, "role", None) in ("admin", "purchase"):
+        payload["amount_analysis"] = buildAmountAnalysis(base_qs, today)
 
     if is_admin:
         leave_count = ApprovalRequest.objects.filter(

@@ -10,9 +10,16 @@ lerna-debug.log*
 node_modules
 .DS_Store
 dist
+unpackage
 *.local
 
+# Android signing (never commit)
+certs/*.keystore
+certs/*.jks
+certs/*.local.txt
+
 # Editor directories and files
+.hbuilderx
 .idea
 *.suo
 *.ntvs*

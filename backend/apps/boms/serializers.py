@@ -4,7 +4,7 @@ from io import BytesIO
 from django.db import transaction
 from rest_framework import serializers
 
-from apps.boms.models import Bom, BomImage, BomItem
+from apps.boms.models import Bom, BomImage, BomItem, BomSmartImport
 from apps.common.oss_storage import scheduleStorageDeletesAfterCommit
 from apps.inventory.models import StockItem
 
@@ -12,7 +12,29 @@ from apps.inventory.models import StockItem
 def deriveAmount(quantity, unit_price) -> Decimal:
     qty = Decimal(quantity or 0)
     price = Decimal(unit_price or 0)
-    return (qty * price).quantize(Decimal("0.00001"), rounding=ROUND_HALF_UP)
+    return (qty * price).quantize(Decimal("0.000001"), rounding=ROUND_HALF_UP)
+
+
+def bomProductRowsFromProforma(proforma, bom):
+    """Create PRODUCT row payloads from PI items (name / qty / image only)."""
+    from apps.ordersheets.prefill import copyImageFile
+
+    rows = []
+    for idx, src in enumerate(proforma.items.all(), start=1):
+        image = copyImageFile(src.image, BomImage, bom=bom)
+        rows.append(
+            {
+                "line_no": idx,
+                "row_type": BomItem.RowType.PRODUCT,
+                "seq_no": str(idx),
+                "part_name": (src.model_name or "")[:200],
+                "quantity": src.quantity or Decimal("0"),
+                "unit_price": Decimal("0"),
+                "amount": Decimal("0"),
+                "image": image,
+            }
+        )
+    return rows
 
 
 def computeSummary(bom: Bom) -> dict:
@@ -97,6 +119,8 @@ class BomItemSerializer(serializers.ModelSerializer):
             "line_no",
             "row_type",
             "seq_no",
+            "group_label",
+            "level",
             "stock_item",
             "stock_item_detail",
             "image_id",
@@ -105,9 +129,15 @@ class BomItemSerializer(serializers.ModelSerializer):
             "description",
             "material_note",
             "ref_no",
+            "type1",
+            "type_note",
+            "official_vendor",
             "quantity",
+            "quantity_formula",
             "unit_price",
+            "unit_price_formula",
             "amount",
+            "price_missing",
             "content_note",
             "vendor_name",
             "vendor_contact",
@@ -222,11 +252,33 @@ class BomSerializer(serializers.ModelSerializer):
             payload["line_no"] = payload.get("line_no") or idx
             quantity = payload.get("quantity", Decimal("0"))
             unit_price = payload.get("unit_price", Decimal("0"))
-            if payload.get("row_type") == BomItem.RowType.GROUP:
-                payload["quantity"] = Decimal("0")
+            row_type = payload.get("row_type") or BomItem.RowType.ITEM
+            payload["row_type"] = row_type
+            payload["group_label"] = (payload.get("group_label") or "")[:64]
+            payload["type1"] = (payload.get("type1") or "")[:100]
+            payload["type_note"] = (payload.get("type_note") or "")[:100]
+            payload["official_vendor"] = (payload.get("official_vendor") or "")[:200]
+            payload["quantity_formula"] = (payload.get("quantity_formula") or "")[:200]
+            payload["unit_price_formula"] = (payload.get("unit_price_formula") or "")[:200]
+            try:
+                payload["level"] = int(payload.get("level") or 0)
+            except (TypeError, ValueError):
+                payload["level"] = 0
+            price_missing = bool(payload.get("price_missing"))
+            if row_type in (BomItem.RowType.GROUP, BomItem.RowType.PRODUCT):
+                if row_type == BomItem.RowType.GROUP:
+                    payload["quantity"] = Decimal("0")
+                else:
+                    payload["quantity"] = Decimal(str(quantity or 0))
+                payload["unit_price"] = Decimal("0")
+                payload["amount"] = Decimal("0")
+                payload["price_missing"] = False
+            elif price_missing:
+                payload["price_missing"] = True
                 payload["unit_price"] = Decimal("0")
                 payload["amount"] = Decimal("0")
             else:
+                payload["price_missing"] = False
                 payload["amount"] = deriveAmount(quantity, unit_price)
 
             stock_item = payload.get("stock_item")
@@ -282,6 +334,19 @@ class BomSerializer(serializers.ModelSerializer):
         bom = Bom.objects.create(order=order, created_by=user, **validated_data)
         if items:
             self._syncItems(bom, items)
+        else:
+            from apps.ordersheets.prefill import bomProductRowsFromOrdersheet, sourceDocument
+
+            kind = self.context.get("prefill_source") or "proforma"
+            source = sourceDocument(order, kind)
+            if source is not None:
+                build = (
+                    bomProductRowsFromOrdersheet
+                    if kind == "ordersheet"
+                    else bomProductRowsFromProforma
+                )
+                for payload in build(source, bom):
+                    BomItem.objects.create(bom=bom, **payload)
         return bom
 
     @transaction.atomic
@@ -293,6 +358,37 @@ class BomSerializer(serializers.ModelSerializer):
         if items is not serializers.empty:
             self._syncItems(instance, items)
         return instance
+
+
+class BomSmartImportSerializer(serializers.ModelSerializer):
+    preview = serializers.SerializerMethodField()
+    result_bom_id = serializers.IntegerField(read_only=True, allow_null=True)
+
+    class Meta:
+        model = BomSmartImport
+        fields = (
+            "id",
+            "order",
+            "original_name",
+            "file_sha256",
+            "source_kind",
+            "status",
+            "error",
+            "preview",
+            "warnings",
+            "result_bom_id",
+            "gemini_calls",
+            "created_at",
+            "updated_at",
+            "extracted_at",
+            "confirmed_at",
+        )
+        read_only_fields = fields
+
+    def get_preview(self, obj):
+        from apps.boms.smart_import_service import publicPreview
+
+        return publicPreview(obj.preview)
 
 
 def compressUploadedImage(uploaded_file, max_side: int = 1200, jpeg_quality: int = 85):

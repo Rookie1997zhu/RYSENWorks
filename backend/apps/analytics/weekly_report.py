@@ -105,11 +105,9 @@ def _prompt(snapshot: dict) -> str:
 
 
 def _callModel(ai_config: dict, prompt: str) -> str:
-    from apps.common.gemini_translate import configuredGeminiModel
+    from apps.common.ai_client import generateText
 
-    model = configuredGeminiModel(ai_config)
-    response = model.generate_content(prompt, request_options={"timeout": REPORT_TIMEOUT_SECONDS})
-    text = (response.text or "").strip()
+    text = (generateText(prompt, ai_config=ai_config) or "").strip()
     if not text:
         raise RuntimeError("empty response from model")
     return text

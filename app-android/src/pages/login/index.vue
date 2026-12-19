@@ -1,29 +1,49 @@
 <template>
   <view class="page">
     <view class="hero">
-      <text class="brand">Easy ERP</text>
+      <text class="brand">{{ t('brand.name') }}</text>
       <text class="sub">{{ t('login.sub') }}</text>
     </view>
 
     <view class="card">
       <text v-if="errorMsg" class="tip error">{{ errorMsg }}</text>
-      <input
-        class="input"
-        v-model="username"
-        :placeholder="t('login.username')"
-        confirm-type="next"
-      />
-      <input
-        class="input"
-        v-model="password"
-        password
-        :placeholder="t('login.password')"
-        confirm-type="done"
-        @confirm="onLogin"
-      />
-      <button class="btn primary" :loading="loggingIn" @click="onLogin">
-        {{ t('login.submit') }}
-      </button>
+
+      <Field :label="t('login.username')">
+        <input
+          class="input"
+          v-model="username"
+          :placeholder="t('login.usernamePlaceholder')"
+          confirm-type="next"
+          :disabled="loggingIn"
+        />
+      </Field>
+
+      <Field :label="t('login.password')">
+        <view class="password-row">
+          <input
+            class="input password-input"
+            v-model="password"
+            :password="!showPassword"
+            :placeholder="t('login.passwordPlaceholder')"
+            confirm-type="done"
+            :disabled="loggingIn"
+            @confirm="onLogin"
+          />
+          <text class="toggle" @click="showPassword = !showPassword">
+            {{ showPassword ? t('login.hidePassword') : t('login.showPassword') }}
+          </text>
+        </view>
+      </Field>
+
+      <AppButton
+        variant="primary"
+        block
+        :loading="loggingIn"
+        :disabled="loggingIn"
+        @click="onLogin"
+      >
+        {{ loggingIn ? t('login.submitting') : t('login.submit') }}
+      </AppButton>
     </view>
   </view>
 </template>
@@ -33,20 +53,46 @@ import { ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { useI18n } from 'vue-i18n'
 import { loginApi } from '../../api/index.js'
+import AppButton from '../../components/app/AppButton.vue'
+import Field from '../../components/app/Field.vue'
 import { isLoggedIn, setAuth } from '../../stores/auth.js'
-import { registerPushDevice } from '../../utils/push.js'
+import {
+  consumePendingNotificationNavigation,
+  peekPendingNotificationTarget,
+} from '../../services/notificationNavigation.js'
+import { registerPushSingleFlight } from '../../services/sessionLifecycle.js'
 
 const { t } = useI18n()
 const username = ref('')
 const password = ref('')
+const showPassword = ref(false)
 const loggingIn = ref(false)
 const errorMsg = ref('')
 
-function goOrders() {
+function goDefaultHome() {
   uni.reLaunch({ url: '/pages/orders/index' })
 }
 
+function afterAuthReady() {
+  registerPushSingleFlight().catch(() => {})
+  const pending = peekPendingNotificationTarget()
+  if (pending) {
+    // 先进入订单 Tab 再消费深链，避免栈空
+    uni.reLaunch({
+      url: '/pages/orders/index',
+      complete() {
+        setTimeout(() => {
+          consumePendingNotificationNavigation()
+        }, 50)
+      },
+    })
+    return
+  }
+  goDefaultHome()
+}
+
 async function onLogin() {
+  if (loggingIn.value) return
   const name = username.value.trim()
   const pwd = password.value
   if (!name || !pwd) {
@@ -58,8 +104,7 @@ async function onLogin() {
   try {
     const res = await loginApi(name, pwd)
     setAuth(res.data)
-    registerPushDevice().catch(() => {})
-    goOrders()
+    afterAuthReady()
   } catch (err) {
     errorMsg.value = (err && err.message) || t('login.loginFailed')
   } finally {
@@ -69,16 +114,18 @@ async function onLogin() {
 
 onShow(() => {
   if (isLoggedIn()) {
-    goOrders()
+    afterAuthReady()
   }
 })
 </script>
 
-<style scoped>
+<style lang="scss" scoped>
+@import '../../styles/tokens.scss';
+
 .page {
   min-height: 100vh;
   padding: 120rpx 40rpx 40rpx;
-  background: linear-gradient(180deg, #e8eef1 0%, #f4f6f8 45%);
+  background: linear-gradient(165deg, #dce8e6 0%, $rw-bg 48%, #eef2f4 100%);
   box-sizing: border-box;
 }
 .hero {
@@ -86,46 +133,55 @@ onShow(() => {
 }
 .brand {
   display: block;
-  font-size: 52rpx;
+  font-size: 56rpx;
   font-weight: 700;
-  color: #1a3a4a;
+  letter-spacing: 1rpx;
+  color: $rw-brand;
 }
 .sub {
   display: block;
-  margin-top: 12rpx;
-  font-size: 28rpx;
-  color: #7a8a94;
+  margin-top: $rw-space-sm;
+  font-size: $rw-font-body;
+  color: $rw-muted;
 }
 .card {
-  background: #fff;
-  border-radius: 16rpx;
+  background: $rw-paper;
+  border-radius: $rw-radius-card;
   padding: 36rpx 32rpx;
-  box-shadow: 0 8rpx 28rpx rgba(26, 58, 74, 0.06);
 }
 .tip {
   display: block;
-  margin-bottom: 20rpx;
-  font-size: 26rpx;
-  color: #7a8a94;
+  margin-bottom: $rw-space-md;
+  font-size: $rw-font-aux;
+  color: $rw-muted;
 }
 .tip.error {
-  color: #b91c1c;
+  color: $rw-danger;
 }
 .input {
-  height: 88rpx;
-  margin-bottom: 20rpx;
-  padding: 0 24rpx;
-  border-radius: 12rpx;
-  background: #f4f6f8;
-  font-size: 28rpx;
+  flex: 1;
+  min-height: 64rpx;
+  font-size: $rw-font-body;
+  color: $rw-text;
+  background: transparent;
+  box-sizing: border-box;
 }
-.btn {
-  margin-top: 12rpx;
-  border-radius: 12rpx !important;
-  font-size: 30rpx !important;
+.password-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
 }
-.btn.primary {
-  background: #1a3a4a !important;
-  color: #fff !important;
+.password-input {
+  padding-right: 160rpx;
+  width: 100%;
+}
+.toggle {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: $rw-font-aux;
+  color: $rw-accent;
 }
 </style>

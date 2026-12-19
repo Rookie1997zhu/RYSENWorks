@@ -94,6 +94,12 @@ const router = createRouter({
           component: () => import('@/views/NotificationView.vue'),
         },
         {
+          path: 'announcements',
+          name: 'announcements',
+          component: () => import('@/views/AnnouncementsView.vue'),
+          meta: { denyCustomer: true },
+        },
+        {
           path: 'help',
           name: 'help',
           component: () => import('@/views/HelpView.vue'),
@@ -101,9 +107,22 @@ const router = createRouter({
         {
           path: 'profile',
           name: 'profile',
+          // 必须懒加载：同步 import 会经 ProfileView → api → http → router 形成循环依赖，组件为 undefined 导致白屏
           component: () => import('@/views/ProfileView.vue'),
         },
         { path: 'users', name: 'users', redirect: { name: 'console-users' } },
+        {
+          path: 'accounting',
+          component: () => import('@/views/accounting/AccountingLayout.vue'),
+          meta: { admin: true, denyCustomer: true },
+          children: [
+            { path: '', name: 'accounting', redirect: (to) => ({ name: 'accounting-ledger', query: to.query }) },
+            { path: 'ledger', name: 'accounting-ledger', component: () => import('@/views/accounting/LedgerView.vue') },
+            { path: 'flow', name: 'accounting-flow', component: () => import('@/views/accounting/CashflowView.vue') },
+            { path: 'summary', name: 'accounting-summary', component: () => import('@/views/accounting/SummaryView.vue') },
+            { path: 'month/:month', name: 'accounting-month', component: () => import('@/views/accounting/MonthView.vue') },
+          ],
+        },
         {
           path: 'customers',
           name: 'customers',
@@ -136,6 +155,11 @@ const router = createRouter({
       meta: { admin: true },
       children: [
         { path: '', redirect: { name: 'console-analytics' } },
+        {
+          path: 'announcements',
+          name: 'console-announcements',
+          component: () => import('@/views/console/ConsoleAnnouncementsView.vue'),
+        },
         {
           path: 'analytics',
           name: 'console-analytics',

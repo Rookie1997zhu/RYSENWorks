@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>公司业务订单情况分析报告（全量 + 近三年）</title>
+  <style>
+    :root {
+      --bg: #f7f7f5;
+      --card: #ffffff;
+      --text: #1a1a1a;
+      --muted: #5c5c5c;
+      --border: #e2e2de;
+      --accent: #1f4b7a;
+      --warn-bg: #fff8e8;
+      --warn-border: #e6c36a;
+      --info-bg: #eef5fb;
+      --info-border: #9bb8d4;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      color: var(--text);
+      background: var(--bg);
+      line-height: 1.55;
+    }
+    main {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 32px 20px 64px;
+    }
+    h1 { font-size: 1.75rem; margin: 0 0 12px; color: var(--accent); }
+    h2 {
+      font-size: 1.25rem;
+      margin: 36px 0 12px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--border);
+    }
+    h3 { font-size: 1.05rem; margin: 24px 0 10px; }
+    p, li { color: var(--text); }
+    .meta { color: var(--muted); font-size: 0.95rem; margin-bottom: 16px; }
+    .meta a { color: var(--accent); }
+    .callout {
+      background: var(--warn-bg);
+      border: 1px solid var(--warn-border);
+      border-radius: 6px;
+      padding: 12px 14px;
+      margin: 16px 0 24px;
+    }
+    .callout.info {
+      background: var(--info-bg);
+      border-color: var(--info-border);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: var(--card);
+      margin: 12px 0 20px;
+      font-size: 0.92rem;
+    }
+    th, td {
+      border: 1px solid var(--border);
+      padding: 8px 10px;
+      text-align: left;
+      vertical-align: top;
+    }
+    th { background: #eef1f4; font-weight: 600; }
+    tr:nth-child(even) td { background: #fafafa; }
+    code {
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 0.9em;
+      background: #eef0f2;
+      padding: 1px 5px;
+      border-radius: 3px;
+    }
+    ol, ul { padding-left: 1.35rem; }
+    hr {
+      border: none;
+      border-top: 1px solid var(--border);
+      margin: 28px 0;
+    }
+    strong { font-weight: 600; }
+    .footer {
+      margin-top: 28px;
+      color: var(--muted);
+      font-size: 0.85rem;
+    }
+  </style>
+</head>
+<body>
+<main>
+  <h1>公司业务订单情况分析报告（全量 + 近三年）</h1>
+  <p class="meta">
+    <strong>报告日期</strong>：2026-11-05<br />
+    <strong>机器可读明细</strong>：<a href="./oem_repeat_stats.json">oem_repeat_stats.json</a>
+  </p>
+
+  <div class="callout">
+    <strong>材料覆盖声明</strong>：订单品名统计基于清洗索引 CSV <strong>全量 1431</strong> 单（2017–2026）。
+    材料与 Q5 材料级基于 ERP <code>HistoricalQuote</code>：已补抽历史 primary_quote，当前约
+    <strong>2323</strong> 行，覆盖年份 <strong>2019–2026</strong>
+    （2017–2018 旧表格式多数抽取失败；非 100% 全库成功）。
+    请勿将下文 Q5 代理指标理解为线上 AI 成交成功率。
+    <br /><br />
+    <strong>口径</strong>：<code>샘플비용</code> / <code>금형비용</code> /
+    <code>SAMPLE FEE</code> 等只表示费用类型，不是同一具体材料；已从材料跨单与 Q5 材料级剔除。
+  </div>
+
+  <h2>一、摘要结论</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>维度</th>
+        <th>全量（2017–2026）</th>
+        <th>近三年（2024–2026）</th>
+        <th>业务含义</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>订单数</td>
+        <td><strong>1431</strong></td>
+        <td><strong>712</strong></td>
+        <td>近三年约占一半</td>
+      </tr>
+      <tr>
+        <td>品名出现 ≥2 单</td>
+        <td><strong>7.4%</strong>（97/1310）</td>
+        <td><strong>7.4%</strong>（48/651）</td>
+        <td>整单品名复购稀疏，两切片一致</td>
+      </tr>
+      <tr>
+        <td>同品名相邻间隔</td>
+        <td>中位 <strong>0</strong> 年，均值 <strong>0.34</strong></td>
+        <td>中位 <strong>0</strong>，均值 <strong>0.20</strong></td>
+        <td>多数为同年追加/变体单</td>
+      </tr>
+      <tr>
+        <td>材料跨 ≥2 单</td>
+        <td><strong>31.4%</strong>（324/1031）</td>
+        <td><strong>35.9%</strong>（222/619）</td>
+        <td>具体材料/件号跨单复用仍明显强于品名</td>
+      </tr>
+      <tr>
+        <td>同客户同品 ≥2</td>
+        <td><strong>93</strong> 组</td>
+        <td><strong>46</strong> 组</td>
+        <td>复购几乎都发生在客户内</td>
+      </tr>
+      <tr>
+        <td>跨客户同品</td>
+        <td><strong>2</strong> 个品名</td>
+        <td><strong>1</strong> 个品名</td>
+        <td>跨客户整单对齐几乎不可用</td>
+      </tr>
+      <tr>
+        <td>Q5 订单级可参考率</td>
+        <td>—</td>
+        <td><strong>9.6%</strong>（强 2.1%）</td>
+        <td>按整单品名做自动报价：<strong>可行性低</strong></td>
+      </tr>
+      <tr>
+        <td>Q5 材料级可参考率</td>
+        <td>—</td>
+        <td><strong>51.9%</strong>（强 37.6%）</td>
+        <td>按具体材料行召回（已剔通用费标签）：<strong>可行性中高</strong></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <p>
+    <strong>一句话判断</strong>：OEM 业务以「客户专属、品名多变、同年补单」为主；智能报价应优先走
+    <strong>材料/费用行历史召回</strong>，不宜指望「同品名整单复用」撑起自动报价。综合可行性代理为
+    <strong>中</strong>（订单低 + 材料中高）。
+  </p>
+  <p>
+    客户构成高度集中：全量 HELLOMISTERLEE <strong>1108/1431（77%）</strong>；近三年
+    <strong>611/712（86%）</strong>。统计结论会被该客户主导。
+  </p>
+
+  <hr />
+
+  <h2>二、数据口径与方法</h2>
+
+  <h3>2.1 数据源</h3>
+  <table>
+    <thead>
+      <tr><th>用途</th><th>来源</th><th>规模</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>订单 / 品名 / 客户 / 年份</td>
+        <td><code>D:\clean data\index\batch1–4.csv</code></td>
+        <td>1431 行</td>
+      </tr>
+      <tr>
+        <td>材料 / 费用行</td>
+        <td>ERP <code>HistoricalQuote</code>（已抽）</td>
+        <td>2323 行（2019–2026；2017–18 多数失败）</td>
+      </tr>
+    </tbody>
+  </table>
+  <p>
+    <strong>近三年切片</strong>：索引字段
+    <code>year ∈ {2024, 2025, 2026}</code>（相对报告日 2026-11）。
+  </p>
+
+  <h3>2.2 品名规范化</h3>
+  <ol>
+    <li><code>deriveOrderProductName(order_folder, order_code)</code></li>
+    <li>去多余空白、转大写</li>
+    <li>
+      弱化尾部弱语义词：
+      <code>SAMPLE</code> / <code>MOLD</code> / <code>ADD</code> /
+      <code>MASS</code> / <code>SET</code> / <code>PCS</code> /
+      <code>PC</code> / <code>EA</code> / <code>K</code>
+    </li>
+  </ol>
+  <p>
+    已知偏差：文件夹名常带数量、客户型号，过严会导致「实质同品」被拆开；跨客户同名偏低属预期。
+  </p>
+
+  <h3>2.3 材料名</h3>
+  <ul>
+    <li>费用类行（mold / sample / jig / rework / other_fee）：用 <code>fee_label</code></li>
+    <li>产品 / 量产行：用 <code>product_name</code></li>
+    <li>再经与品名相同的规范化；「跨单」= 命中 ≥2 个不同 <code>order_code</code></li>
+    <li>
+      <strong>剔除通用费用标签</strong>：如
+      <code>샘플비용</code>、<code>금형비용</code>、<code>SAMPLE FEE</code>、<code>MOLD FEE</code>
+      等——仅说明费用类别，不代表跨单为同一实物材料。具体模具名（如「게토바시 금형」）仍保留。
+    </li>
+  </ul>
+
+  <h3>2.4 Q5「自动报价可行性」代理（非成交率）</h3>
+  <p>
+    对近三年每个订单（品名维）与每条合格报价行（材料维），问：若只看<strong>更早</strong>历史，能否召回？
+  </p>
+  <table>
+    <thead>
+      <tr><th>档位</th><th>定义</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>强</td>
+        <td>同客户、同规范化键，存在 <strong>≥2</strong> 条更早记录</td>
+      </tr>
+      <tr>
+        <td>弱</td>
+        <td>恰 <strong>1</strong> 条更早记录</td>
+      </tr>
+      <tr>
+        <td>无</td>
+        <td>0 条</td>
+      </tr>
+    </tbody>
+  </table>
+  <p>
+    更早：年份更小；同年则 <code>order_code</code> 字典序更前。<br />
+    材料合格行：<code>unit_price &gt; 0</code> 且币种 ∈ {CNY, KRW}。
+  </p>
+  <ul>
+    <li><strong>订单级可参考率</strong> = (强+弱) / 近三年订单数</li>
+    <li><strong>材料级可参考率</strong> = (强+弱) / 近三年合格材料行数</li>
+    <li><strong>仅强占比</strong> 作为更保守的上界代理</li>
+  </ul>
+  <p>
+    <strong>明确：这是历史覆盖/强度代理，不是线上
+    <code>suggestQuoteDraft</code> 实测准确率，也不是 AI 成交成功率。</strong>
+  </p>
+
+  <hr />
+
+  <h2>三、全量 vs 近三年对比（Q1–Q4）</h2>
+
+  <h3>Q1 相同产品是否多单、间隔多久</h3>
+  <table>
+    <thead>
+      <tr><th>指标</th><th>全量</th><th>近三年</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>规范化品名数</td><td>1310</td><td>651</td></tr>
+      <tr><td>出现 ≥2 单的品名</td><td>97（7.4%）</td><td>48（7.4%）</td></tr>
+      <tr><td>落入复购品名的订单数</td><td>218</td><td>（见 JSON Top）</td></tr>
+      <tr><td>相邻同品年份差对数</td><td>121</td><td>61</td></tr>
+      <tr><td>同年（差 0）</td><td>86</td><td>50</td></tr>
+      <tr><td>隔 1 年</td><td>29</td><td>10</td></tr>
+      <tr><td>隔 ≥2 年</td><td>6</td><td>1</td></tr>
+      <tr><td>间隔均值 / 中位</td><td>0.34 / 0</td><td>0.20 / 0</td></tr>
+    </tbody>
+  </table>
+  <p>
+    <strong>解读</strong>：复购品名占比两切片同为 7.4%；绝大多数「复购」是
+    <strong>同年内</strong> A/B/C 或补单，而非跨年稳定 SKU 循环。
+  </p>
+  <p>全量 Top 复购品名（节选）：</p>
+  <table>
+    <thead>
+      <tr><th>品名</th><th>订单数</th><th>年份</th><th>客户数</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>MODEN POINT LED LAMP MODULE 3,000PCS</td><td>7</td><td>2025–2026</td><td>1</td></tr>
+      <tr><td>HM VOICE RECORD AND PLAY</td><td>3</td><td>2025</td><td>1</td></tr>
+      <tr><td>HM TINCASE 20,000PCS</td><td>3</td><td>2025</td><td>1</td></tr>
+      <tr><td>SHOWER HEAD 20,000PCS</td><td>3</td><td>2024–2025</td><td>1</td></tr>
+      <tr><td>LIGHT FOR CAR</td><td>3</td><td>2026</td><td>1</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Q2 不同订单是否出现过相同材料</h3>
+  <table>
+    <thead>
+      <tr><th>指标</th><th>全量（已抽行）</th><th>近三年订单年</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>已抽报价行</td><td>2323</td><td>1534</td></tr>
+      <tr><td>规范化材料名（剔通用费后）</td><td>1031</td><td>619</td></tr>
+      <tr><td>跨 ≥2 单</td><td>324（<strong>31.4%</strong>）</td><td>222（<strong>35.9%</strong>）</td></tr>
+    </tbody>
+  </table>
+  <p>
+    全量跨单分布：2 单 175、3 单 68、≥4 单 81。最高频为具体件名（DC CABLE、PAPER BOX 等），不含「샘플비용」科目。
+  </p>
+  <p>Top 跨单材料（全量节选，已不含通用费标签）：</p>
+  <table>
+    <thead>
+      <tr><th>材料 / 具体费用名</th><th>跨订单数</th><th>客户数</th><th>行类型</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>DC CABLE</td><td>19</td><td>2</td><td>product</td></tr>
+      <tr><td>PAPER BOX</td><td>18</td><td>2</td><td>product</td></tr>
+      <tr><td>BATTERY PACK (LIGHT STICK PART)</td><td>18</td><td>1</td><td>product</td></tr>
+      <tr><td>SILICON PART ACCESSORY</td><td>17</td><td>1</td><td>product</td></tr>
+      <tr><td>LED MODULE</td><td>17</td><td>1</td><td>product</td></tr>
+      <tr><td>KEYRING</td><td>14</td><td>1</td><td>product</td></tr>
+      <tr><td>게토바시 금형（具名模具）</td><td>11</td><td>1</td><td>mold</td></tr>
+    </tbody>
+  </table>
+  <p>
+    <strong>解读</strong>：真正跨单复用的是件号/通用件及<strong>具名</strong>模具。补抽历史后材料池变大，全量跨单占比约 31.4%，绝对跨单材料数升至 324。
+  </p>
+
+  <h3>Q3 同一客户下同产品订单次数</h3>
+  <table>
+    <thead>
+      <tr><th>指标</th><th>全量</th><th>近三年</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>客户×品名组（≥1）</td><td>1312</td><td>—</td></tr>
+      <tr><td>出现 ≥2 的组</td><td><strong>93</strong></td><td><strong>46</strong></td></tr>
+      <tr><td>次数分布</td><td>2×73，3×19，7×1</td><td>2×37，3×8，7×1</td></tr>
+      <tr><td>同客同品最大次数</td><td>7</td><td>7</td></tr>
+    </tbody>
+  </table>
+  <p>近三年 Top 几乎全部来自 HELLOMISTERLEE（如 MODEN POINT LED… 7 单）。</p>
+  <p>
+    <strong>解读</strong>：同客户复购存在但不多；智能报价「同客近邻单」可作强证据，不能假设每个新品都有丰富历史。
+  </p>
+
+  <h3>Q4 不同客户下同产品覆盖客户数</h3>
+  <table>
+    <thead>
+      <tr><th>指标</th><th>全量</th><th>近三年</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>覆盖客户 ≥2 的品名</td><td><strong>2</strong></td><td><strong>1</strong></td></tr>
+      <tr><td>最多共有客户数</td><td>2</td><td>2</td></tr>
+    </tbody>
+  </table>
+  <p>全量仅有：</p>
+  <ol>
+    <li><code>BATTERY PACK</code> — HELLOMISTERLEE · DDREAM</li>
+    <li>
+      <code>DAONSYS FILTER(GOQUAL)+(HUROM)+ACCESSORY</code> — 004 DAONSYS · 005
+      DAONSYS（苏州）（集团内分目录）
+    </li>
+  </ol>
+  <p>
+    <strong>解读</strong>：跨客户整单品名对齐几乎不可用；不宜做「行业通用价」假设。材料级跨客户仍有少量（如 PAPER BOX、DC CABLE）。
+  </p>
+
+  <hr />
+
+  <h2>四、Q5 自动报价可行性（历史可召回代理）</h2>
+  <p>
+    <strong>范围</strong>：近三年订单 712；合格材料行在剔除通用费标签后
+    <strong>1440</strong>（CNY/KRW 且单价 &gt;0）。更早历史现可回溯已抽的 2019–2026 报价行。
+  </p>
+
+  <h3>4.1 订单级（同客户 + 同规范化品名）</h3>
+  <table>
+    <thead>
+      <tr><th>档位</th><th>单数</th><th>占比</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>强（≥2 更早）</td><td>15</td><td><strong>2.1%</strong></td></tr>
+      <tr><td>弱（1 更早）</td><td>53</td><td>7.4%</td></tr>
+      <tr><td>无</td><td>644</td><td><strong>90.4%</strong></td></tr>
+      <tr><td>可参考（强+弱）</td><td>68</td><td><strong>9.6%</strong></td></tr>
+    </tbody>
+  </table>
+  <p>
+    <strong>业务判断：低</strong> — 近九成近三年订单在「同客同品」维度上没有可引用的更早整单。
+  </p>
+
+  <h3>4.2 材料级（同客户 + 同规范化材料名；已剔通用费标签）</h3>
+  <table>
+    <thead>
+      <tr><th>档位</th><th>行数</th><th>占比</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>强</td><td>542</td><td><strong>37.6%</strong></td></tr>
+      <tr><td>弱</td><td>206</td><td>14.3%</td></tr>
+      <tr><td>无</td><td>692</td><td>48.1%</td></tr>
+      <tr><td>可参考（强+弱）</td><td>748</td><td><strong>51.9%</strong></td></tr>
+    </tbody>
+  </table>
+  <p>
+    <strong>业务判断：中高</strong> — 补抽历史后，约 52% 合格具体材料行至少能召回 1
+    条更早同客同材料；约 38% 可达「强」档（较仅有 2025–2026 库时有提升）。
+  </p>
+
+  <h3>4.3 综合</h3>
+  <table>
+    <thead>
+      <tr><th>视角</th><th>判断</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>订单级</td><td>低</td></tr>
+      <tr><td>材料级</td><td>中高</td></tr>
+      <tr><td><strong>总体</strong></td><td><strong>中</strong></td></tr>
+    </tbody>
+  </table>
+  <p>
+    若产品策略是「打开订单 → 自动填整单报价」，历史支撑不足；若是「按行建议单价 /
+    费用模板」，历史支撑明显更好。
+  </p>
+
+  <hr />
+
+  <h2>五、对智能报价台的业务建议</h2>
+  <ol>
+    <li>
+      <strong>默认召回键</strong>：客户 + 材料/费用标签（及
+      <code>line_type</code>），不要默认客户 + 整单品名。
+    </li>
+    <li>
+      <strong>弱证据提示</strong>：订单级仅「弱」或「无」时，UI
+      应标明「参考样本不足」，避免静默填价。
+    </li>
+    <li>
+      <strong>同年变体单</strong>：同年多单（004A/B/C）可作强邻域，但需防把「补单特价」当成标准价。
+    </li>
+    <li>
+      <strong>客户权重</strong>：HELLOMISTERLEE
+      主导样本；其他客户材料库更薄，置信策略应更保守。
+    </li>
+    <li>
+      <strong>覆盖建设</strong>：2019–2026 已补抽；2017–2018
+      需另立旧表格式规则，或人工点选有效 PI sheet 后再抽。
+    </li>
+    <li>
+      <strong>下一步若要真实 AI 准确率</strong>：对近三年合格行做 leave-one-out，调
+      <code>suggestQuoteDraft</code> / 中位价误差评测（本报告未做）。
+    </li>
+  </ol>
+
+  <hr />
+
+  <h2>六、限制与下一步</h2>
+  <table>
+    <thead>
+      <tr><th>限制</th><th>影响</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>材料抽取不全</td>
+        <td>已覆盖 2019–2026 已成功抽取行；2017–2018 旧格式多数失败（QUOTE_COLUMNS_INCOMPLETE）</td>
+      </tr>
+      <tr>
+        <td>通用费用科目</td>
+        <td>샘플비용 等只表示费用类型；已剔除，避免虚高「同材料」复用</td>
+      </tr>
+      <tr>
+        <td>品名规范化</td>
+        <td>跨客户同名、实质同品拆分均可能偏差</td>
+      </tr>
+      <tr>
+        <td>Misterlee 主导</td>
+        <td>全量/近三年结论偏该客户行为</td>
+      </tr>
+      <tr>
+        <td>Q5 为覆盖代理</td>
+        <td>不可写成「AI 成功率 xx%」对外承诺</td>
+      </tr>
+    </tbody>
+  </table>
+  <p><strong>建议下一步</strong></p>
+  <ol>
+    <li>针对 2017–2018（及失败的旧格式）增强选表/表头规则后重抽失败文件。</li>
+    <li>另立评测：leave-one-out 调现有 suggest 接口，报告价差分布。</li>
+    <li>对高频费用模板（样品/模具）做独立规则价，减少对「同品名」依赖。</li>
+  </ol>
+
+  <hr />
+
+  <h2>附录：客户订单量</h2>
+  <table>
+    <thead>
+      <tr><th>客户</th><th>全量</th><th>近三年</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>001 HELLOMISTERLEE</td><td>1108</td><td>611</td></tr>
+      <tr><td>002 SI LIGHTING</td><td>207</td><td>41</td></tr>
+      <tr><td>004 DAONSYS</td><td>72</td><td>16</td></tr>
+      <tr><td>003 UNION</td><td>28</td><td>28</td></tr>
+      <tr><td>005 DAONSYS（苏州）</td><td>8</td><td>8</td></tr>
+      <tr><td>006 DDREAM</td><td>6</td><td>—</td></tr>
+      <tr><td>000 CONNECTED</td><td>2</td><td>—</td></tr>
+    </tbody>
+  </table>
+  <p class="footer">
+    完整 Top 表与分布见 <code>oem_repeat_stats.json</code> 的
+    <code>full</code> / <code>recent_3y</code> / <code>feasibility</code> 字段。
+  </p>
+</main>
+</body>
+</html>

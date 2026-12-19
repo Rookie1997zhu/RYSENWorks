@@ -2,13 +2,17 @@
   <div class="page">
     <div class="header-row">
       <div class="header-titles">
-        <h2 class="page-title">
+        <h1 class="head-title">
           {{ auth.isCustomer ? t('customers.myEndCustomers') : t('customers.title') }}
-        </h2>
-        <p v-if="auth.isCustomer && boundCompanyName" class="muted company-hint">
+        </h1>
+        <p v-if="!auth.isCustomer" class="muted company-hint">
+          {{ t('pageSub.customers') }}
+          <span v-if="pagination.count">{{ t('customers.totalCount', { count: pagination.count }) }}</span>
+        </p>
+        <p v-else-if="boundCompanyName" class="muted company-hint">
           {{ t('customers.boundCompany', { name: boundCompanyName }) }}
         </p>
-        <p v-else-if="auth.isCustomer && !loading && !boundCustomerId" class="muted company-hint">
+        <p v-else-if="!loading && !boundCustomerId" class="muted company-hint">
           {{ t('customers.notBound') }}
         </p>
       </div>
@@ -36,11 +40,10 @@
       </div>
     </div>
 
-    <div class="panel">
+    <div v-if="auth.isCustomer" class="panel customers-panel">
       <div class="table-scroll">
         <!-- 客户角色：最终客户表 -->
         <el-table
-          v-if="auth.isCustomer"
           :data="filteredEndCustomers"
           v-loading="loading || saving"
           row-key="_key"
@@ -70,83 +73,61 @@
             fixed="right"
           >
             <template #default="{ row }">
-              <el-button size="small" @click="openEndCustomerEdit(row)">{{ t('common.edit') }}</el-button>
-              <el-button size="small" type="danger" @click="removePortalEndCustomer(row._key)">
+              <el-button type="primary" link @click="openEndCustomerEdit(row)">{{ t('common.edit') }}</el-button>
+              <el-button type="danger" link @click="removePortalEndCustomer(row._key)">
                 {{ t('customers.removeEndCustomer') }}
               </el-button>
             </template>
           </el-table-column>
         </el-table>
-
-        <!-- 管理员：客户表 + 展开最终客户 -->
-        <el-table
-          v-else
-          :data="customers"
-          v-loading="loading"
-          row-key="id"
-        >
-          <el-table-column type="expand">
-            <template #default="{ row }">
-              <div class="expand-panel">
-                <p class="expand-title">{{ t('customers.endCustomers') }}</p>
-                <el-table
-                  v-if="row.end_customers?.length"
-                  :data="row.end_customers"
-                  size="small"
-                  class="expand-table"
-                >
-                  <el-table-column :label="t('customers.endCustomerName')" min-width="160">
-                    <template #default="{ row: ec }">{{ endCustomerLabel(ec) }}</template>
-                  </el-table-column>
-                  <el-table-column :label="t('customers.endCustomerAddressEn')" min-width="140">
-                    <template #default="{ row: ec }">{{ ec.address_en || ec.address || '—' }}</template>
-                  </el-table-column>
-                  <el-table-column :label="t('customers.endCustomerAddressKo')" min-width="140">
-                    <template #default="{ row: ec }">{{ ec.address_ko || '—' }}</template>
-                  </el-table-column>
-                  <el-table-column prop="contact" :label="t('customers.endCustomerContact')" width="110">
-                    <template #default="{ row: ec }">{{ ec.contact || '—' }}</template>
-                  </el-table-column>
-                  <el-table-column prop="postal_code" :label="t('customers.endCustomerPostalCode')" width="110">
-                    <template #default="{ row: ec }">{{ ec.postal_code || '—' }}</template>
-                  </el-table-column>
-                  <el-table-column prop="phone" :label="t('customers.endCustomerPhone')" width="130">
-                    <template #default="{ row: ec }">{{ ec.phone || '—' }}</template>
-                  </el-table-column>
-                </el-table>
-                <EmptyState
-                  v-else
-                  class="expand-empty"
-                  size="inline"
-                  :text="t('customers.endCustomerEmpty')"
-                />
-              </div>
-            </template>
-          </el-table-column>
-          <el-table-column :label="t('customers.name')" min-width="200">
-            <template #default="{ row }">{{ row.display_name || row.name }}</template>
-          </el-table-column>
-          <el-table-column :label="t('customers.endCustomerCount')" width="110">
-            <template #default="{ row }">{{ row.end_customers?.length || 0 }}</template>
-          </el-table-column>
-          <el-table-column :label="t('customers.addressEn')" min-width="160">
-            <template #default="{ row }">{{ row.address_en || row.address || '—' }}</template>
-          </el-table-column>
-          <el-table-column :label="t('customers.addressKo')" min-width="160">
-            <template #default="{ row }">{{ row.address_ko || '—' }}</template>
-          </el-table-column>
-          <el-table-column prop="postal_code" :label="t('customers.postalCode')" width="120" />
-          <el-table-column prop="phone" :label="t('customers.phone')" width="140" />
-          <el-table-column prop="contact" :label="t('customers.contact')" width="120" />
-          <el-table-column v-if="auth.can('customer.edit') || auth.can('customer.delete')" :label="t('common.actions')" min-width="160" fixed="right">
-            <template #default="{ row }">
-              <el-button v-if="auth.can('customer.edit')" size="small" @click.stop="openEdit(row)">{{ t('customers.edit') }}</el-button>
-              <el-button v-if="auth.can('customer.delete')" size="small" type="danger" @click.stop="removeCustomer(row)">{{ t('customers.delete') }}</el-button>
-            </template>
-          </el-table-column>
-        </el-table>
       </div>
-      <div v-if="!auth.isCustomer && pagination.total_pages > 1" class="pager">
+    </div>
+
+    <!-- 内部账号：客户卡片 -->
+    <div v-else v-loading="loading" class="customer-list">
+      <div v-if="customers.length" class="customer-grid">
+        <section v-for="row in customers" :key="row.id" class="panel customer-card">
+          <div class="card-top">
+            <span class="card-mark">{{ customerInitial(row) }}</span>
+            <div class="card-names">
+              <div class="card-name">{{ row.display_name || row.name }}</div>
+              <div class="muted card-sub">{{ row.address_en || row.address || '—' }}</div>
+              <div v-if="row.address_ko" class="muted card-sub">{{ row.address_ko }}</div>
+              <div v-if="row.postal_code" class="muted card-sub">
+                {{ t('customers.postalCode') }} {{ row.postal_code }}
+              </div>
+            </div>
+          </div>
+          <div class="card-stats">
+            <div>
+              <div class="muted card-sub">{{ t('customers.activeOrders') }}</div>
+              <div class="card-num">{{ t('customers.orderUnit', { count: row.active_order_count || 0 }) }}</div>
+            </div>
+            <button type="button" class="stat-button" @click="openEndCustomerList(row)">
+              <span class="muted card-sub">{{ t('customers.endCustomers') }}</span>
+              <span class="card-num is-link">
+                {{ t('customers.companyUnit', { count: row.end_customers?.length || 0 }) }}
+              </span>
+            </button>
+          </div>
+          <div class="muted card-sub">
+            {{ t('customers.contact') }} {{ row.contact || '—' }} · {{ row.phone || '—' }}
+          </div>
+          <div class="card-actions">
+            <router-link class="card-link" :to="{ path: '/orders', query: { q: row.name } }">
+              {{ t('customers.viewOrders') }}
+            </router-link>
+            <el-button v-if="auth.can('customer.edit')" type="primary" link @click="openEdit(row)">
+              {{ t('customers.edit') }}
+            </el-button>
+            <el-button v-if="auth.can('customer.delete')" type="danger" link @click="removeCustomer(row)">
+              {{ t('customers.delete') }}
+            </el-button>
+          </div>
+        </section>
+      </div>
+      <div v-else-if="!loading" class="panel"><EmptyState /></div>
+      <div v-if="pagination.total_pages > 1" class="pager">
         <el-pagination
           background
           layout="prev, pager, next"
@@ -157,6 +138,37 @@
         />
       </div>
     </div>
+
+    <el-dialog
+      v-model="listDialogVisible"
+      :title="listCustomerName"
+      class="responsive-dialog"
+      width="900px"
+    >
+      <div class="table-scroll">
+        <el-table v-if="listRows.length" :data="listRows" size="small">
+          <el-table-column :label="t('customers.endCustomerName')" min-width="160">
+            <template #default="{ row: ec }">{{ endCustomerLabel(ec) }}</template>
+          </el-table-column>
+          <el-table-column :label="t('customers.endCustomerAddressEn')" min-width="140">
+            <template #default="{ row: ec }">{{ ec.address_en || ec.address || '—' }}</template>
+          </el-table-column>
+          <el-table-column :label="t('customers.endCustomerAddressKo')" min-width="140">
+            <template #default="{ row: ec }">{{ ec.address_ko || '—' }}</template>
+          </el-table-column>
+          <el-table-column prop="contact" :label="t('customers.endCustomerContact')" width="110">
+            <template #default="{ row: ec }">{{ ec.contact || '—' }}</template>
+          </el-table-column>
+          <el-table-column prop="postal_code" :label="t('customers.endCustomerPostalCode')" width="110">
+            <template #default="{ row: ec }">{{ ec.postal_code || '—' }}</template>
+          </el-table-column>
+          <el-table-column prop="phone" :label="t('customers.endCustomerPhone')" width="130">
+            <template #default="{ row: ec }">{{ ec.phone || '—' }}</template>
+          </el-table-column>
+        </el-table>
+        <EmptyState v-else size="inline" :text="t('customers.endCustomerEmpty')" />
+      </div>
+    </el-dialog>
 
     <el-dialog
       v-if="auth.can('customer.create') || auth.can('customer.edit')"
@@ -413,6 +425,20 @@ function endCustomerLabel(item) {
   const ko = (item.name_ko || '').trim()
   if (en && ko) return `${en} / ${ko}`
   return en || ko || item.name || ''
+}
+
+const listDialogVisible = ref(false)
+const listCustomerName = ref('')
+const listRows = ref([])
+
+function openEndCustomerList(row) {
+  listCustomerName.value = `${row.display_name || row.name} · ${t('customers.endCustomers')}`
+  listRows.value = row.end_customers || []
+  listDialogVisible.value = true
+}
+
+function customerInitial(row) {
+  return (row.name_en || row.name || row.display_name || '?').trim().charAt(0).toUpperCase()
 }
 
 function mapEndCustomers(list) {
@@ -752,13 +778,130 @@ onMounted(async () => {
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  margin-bottom: 12px;
+  margin-bottom: 16px;
   flex-wrap: wrap;
 }
 .pager {
   display: flex;
   justify-content: flex-end;
-  margin-top: 12px;
+  padding: 16px 0 0;
+}
+.head-title {
+  margin: 0 0 7px;
+  font-size: 27px;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+}
+.customer-list {
+  min-height: 160px;
+}
+.customer-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+  gap: 14px;
+}
+.customer-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  margin: 0;
+}
+.card-top {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.card-mark {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--erp-accent-soft);
+  color: var(--erp-accent);
+  font-weight: 800;
+}
+.card-names {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.card-name {
+  margin-bottom: 3px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--erp-ink);
+}
+.card-sub {
+  font-size: 12px;
+  line-height: 1.6;
+}
+.card-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: auto;
+  padding: 12px 0;
+  border-top: 1px solid var(--erp-border);
+  border-bottom: 1px solid var(--erp-border);
+}
+.stat-button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+.card-num {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--erp-ink);
+}
+.card-num.is-link {
+  color: var(--erp-accent);
+}
+.card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+}
+.card-actions .el-button + .el-button {
+  margin-left: 0;
+}
+.card-link {
+  font-size: 14px;
+  color: var(--erp-accent);
+  text-decoration: none;
+}
+
+.customers-panel {
+  padding: 0;
+  overflow: hidden;
+}
+
+.customers-panel :deep(.el-table) {
+  --el-table-border-color: #eceef3;
+}
+
+.customers-panel :deep(.el-table__inner-wrapper::before) {
+  display: none;
+}
+
+.customers-panel :deep(.el-table .el-table__cell) {
+  padding: 12px 0;
+}
+
+.customers-panel :deep(.el-table th.el-table__cell) {
+  padding: 10px 0;
+}
+
+.customers-panel :deep(.el-table td.el-table__cell) {
+  color: #4a5468;
 }
 
 .header-titles {
@@ -780,28 +923,6 @@ onMounted(async () => {
 
 .header-tools :deep(.search-capsule) {
   flex-shrink: 0;
-}
-
-.expand-panel {
-  padding: 8px 12px 12px 48px;
-  background: #f8fafc;
-}
-
-.expand-title {
-  margin: 0 0 8px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--erp-ink, #1f2933);
-}
-
-.expand-table {
-  background: #fff;
-  border-radius: 8px;
-}
-
-.expand-empty {
-  margin: 0;
-  font-size: 13px;
 }
 
 .end-customer-row {

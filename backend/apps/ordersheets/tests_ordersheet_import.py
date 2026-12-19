@@ -1,7 +1,6 @@
 from datetime import date
 from decimal import Decimal
 from io import BytesIO
-from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -97,8 +96,7 @@ class OrdersheetImportTests(TestCase):
             parseOrdersheetWorkbook(buf.getvalue())
         self.assertEqual(ctx.exception.code, "ORDERSHEET_IMPORT_EMPTY")
 
-    @patch("apps.ordersheets.import_service.enqueue_ordersheet_document_generation")
-    def test_import_api_replaces_items_and_queues_generate(self, mock_enqueue):
+    def test_import_api_replaces_items_without_generating_file(self):
         sheet = self._makeSheet()
         # Build a different workbook from a temp sheet snapshot
         sheet.customer_display = "New Brand"
@@ -134,11 +132,12 @@ class OrdersheetImportTests(TestCase):
             content,
             content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         )
-        res = self.client.post(
-            f"/api/ordersheets/{sheet.id}/import-document/",
-            {"file": upload},
-            format="multipart",
-        )
+        with self.captureOnCommitCallbacks(execute=True):
+            res = self.client.post(
+                f"/api/ordersheets/{sheet.id}/import-document/",
+                {"file": upload},
+                format="multipart",
+            )
         self.assertEqual(res.status_code, 200, res.data)
         self.assertEqual(res.data["code"], "OK")
         data = res.data["data"]
@@ -148,8 +147,8 @@ class OrdersheetImportTests(TestCase):
         self.assertEqual(data["items"][0]["description"], "Imported Only")
         self.assertEqual(data["items"][0]["model_no"], "IMP-9")
         self.assertEqual(Decimal(str(data["items"][0]["quantity"])), Decimal("99"))
-        self.assertEqual(data["generation_status"], Ordersheet.GenerationStatus.PENDING)
-        mock_enqueue.assert_called_once_with(sheet.id, self.admin.id)
+        self.assertEqual(data["generation_status"], Ordersheet.GenerationStatus.IDLE)
+        self.assertFalse(self.order.attachments.exists())
 
         sheet.refresh_from_db()
         self.assertEqual(sheet.items.count(), 1)
@@ -167,8 +166,7 @@ class OrdersheetImportTests(TestCase):
         self.assertEqual(res.data["code"], "ORDERSHEET_IMPORT_INVALID_TEMPLATE")
         self.assertEqual(sheet.items.count(), 2)
 
-    @patch("apps.ordersheets.import_service.enqueue_ordersheet_document_generation")
-    def test_import_then_prefill_proforma(self, mock_enqueue):
+    def test_import_then_prefill_proforma(self):
         sheet = self._makeSheet()
         _filename, content = renderOrdersheetWorkbook(sheet)
 
@@ -185,11 +183,12 @@ class OrdersheetImportTests(TestCase):
             content,
             content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         )
-        imported = self.client.post(
-            f"/api/ordersheets/{sheet.id}/import-document/",
-            {"file": upload},
-            format="multipart",
-        )
+        with self.captureOnCommitCallbacks(execute=True):
+            imported = self.client.post(
+                f"/api/ordersheets/{sheet.id}/import-document/",
+                {"file": upload},
+                format="multipart",
+            )
         self.assertEqual(imported.status_code, 200, imported.data)
 
         created = self.client.post(
@@ -201,8 +200,7 @@ class OrdersheetImportTests(TestCase):
         items = created.data["data"]["items"]
         self.assertEqual(len(items), 2)
         self.assertEqual(items[0]["model_name"], "Widget A")
-        self.assertEqual(items[0]["specification"], "WA-1")
-        self.assertEqual(Decimal(str(items[0]["quantity"])), Decimal("12"))
+        self.assertEqual(items[0].get("specification") or "", "")
+        self.assertEqual(Decimal(str(items[0]["quantity"])), Decimal("14"))
         self.assertEqual(items[1]["model_name"], "Widget B")
         self.assertTrue(ProformaInvoice.objects.filter(order=self.order).exists())
-        mock_enqueue.assert_called()

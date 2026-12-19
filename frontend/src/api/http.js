@@ -51,6 +51,23 @@ function networkErrorPayload() {
   }
 }
 
+/** 请求文件时，错误内容也会以 Blob 返回 */
+async function readErrorPayload(data) {
+  if (!(data instanceof Blob) || !data.type.includes('json')) return data
+  try {
+    return JSON.parse(await data.text())
+  } catch {
+    return data
+  }
+}
+
+function filenameOf(headers) {
+  const value = headers['content-disposition'] || ''
+  const encoded = value.match(/filename\*=utf-8''([^;]+)/i)
+  if (encoded) return decodeURIComponent(encoded[1])
+  return value.match(/filename="([^"]+)"/i)?.[1] || ''
+}
+
 function responseCode(error) {
   const data = error.response?.data
   return isApiPayload(data) ? data.code : ''
@@ -146,6 +163,9 @@ http.interceptors.response.use(
       if (payload.code === 'OK') return payload
       return Promise.reject(withLocalizedMessage(payload))
     }
+    if (response.config.withFilename) {
+      return { blob: payload, filename: filenameOf(response.headers) }
+    }
     return payload
   },
   async (error) => {
@@ -189,7 +209,7 @@ http.interceptors.response.use(
       return Promise.reject(authHandledPayload())
     }
 
-    const payload = error.response?.data
+    const payload = await readErrorPayload(error.response?.data)
     if (isApiPayload(payload)) return Promise.reject(withLocalizedMessage(payload))
     if (!error.response) return Promise.reject(networkErrorPayload())
     return Promise.reject(payload || error)

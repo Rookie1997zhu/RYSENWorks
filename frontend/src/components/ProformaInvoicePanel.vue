@@ -1,326 +1,183 @@
 <template>
-  <section class="pi-panel panel-inner">
-    <div class="section-head">
-      <h3>{{ t('proforma.title') }}</h3>
-      <div class="head-actions">
-        <el-button v-if="canCreate" size="small" type="primary" @click="openDialog">
-          {{ t('proforma.open') }}
-        </el-button>
-        <el-select
-          v-if="proformas.length > 1"
-          v-model="activeId"
-          size="small"
-          style="width: 180px"
-          @change="onSelectProforma"
-        >
-          <el-option
-            v-for="p in proformas"
-            :key="p.id"
-            :label="`#${p.id} ${p.pi_no || ''}`"
-            :value="p.id"
-          />
-        </el-select>
-      </div>
-    </div>
-    <div v-if="loading" class="muted">{{ t('common.loading') }}</div>
-    <EmptyState v-else-if="!proforma" :text="t('proforma.empty')" />
-    <div v-else class="pi-summary-line muted">
-      {{ proforma.pi_no }} · {{ statusLabel(proforma.status) }} · {{ genLabel(proforma.generation_status) }}
-    </div>
-
-    <div class="pi-document-zone">
-      <div class="pi-document-head">
-        <h4>{{ t('proforma.documentZone') }}</h4>
-        <div class="pi-document-actions">
-          <el-select
-            v-if="documents.length > 1"
-            v-model="activeDocumentId"
-            size="small"
-            style="width: 220px"
-            @change="closeDocumentPreview"
-          >
-            <el-option
-              v-for="doc in documents"
-              :key="doc.id"
-              :label="doc.original_name"
-              :value="doc.id"
-            />
-          </el-select>
-          <template v-if="activeDocument">
-            <el-button
-              size="small"
-              plain
-              :disabled="generating || !canPreviewActiveDocument"
-              @click="openDocumentPreview"
-            >
-              {{ t('proforma.preview') }}
-            </el-button>
-            <el-button
-              size="small"
-              plain
-              :disabled="generating"
-              :loading="downloadingDoc"
-              @click="downloadActiveDocument"
-            >
-              {{ t('order.download') }}
-            </el-button>
-            <el-button
-              v-if="canWrite"
-              size="small"
-              plain
-              type="danger"
-              :disabled="generating"
-              :loading="deletingDoc"
-              @click="deleteActiveDocument"
-            >
-              {{ t('common.delete') }}
-            </el-button>
-          </template>
-        </div>
-      </div>
-      <div v-if="documentsLoading" class="muted">{{ t('common.loading') }}</div>
-      <EmptyState v-else-if="!activeDocument" :text="t('proforma.documentEmpty')" />
-      <div v-else class="pi-document-body">
-        <p class="pi-document-name">{{ activeDocument.original_name }}</p>
-        <p
-          v-if="['pending', 'processing'].includes(activeDocument.conversion_status)"
-          class="muted converting-hint"
-        >
-          {{ t('order.converting') }}
-        </p>
-        <p
-          v-else-if="activeDocument.conversion_status === 'failed'"
-          class="muted converting-hint"
-        >
-          {{ t('order.convertFailed') }}
-        </p>
-      </div>
-    </div>
-
-    <el-dialog
-      v-model="documentPreviewVisible"
-      :title="documentPreviewTitle"
-      class="responsive-dialog preview-dialog"
-      width="80%"
-      destroy-on-close
-      append-to-body
-      @closed="onDocumentPreviewClosed"
-    >
-      <div class="pi-document-preview-body">
-        <PdfViewer
-          v-if="documentPreviewVisible && documentPreviewPdfUrl && !documentPreviewUseIframe"
-          :url="documentPreviewPdfUrl"
-          @ready="onDocumentPreviewReady"
-          @error="onDocumentPreviewError"
-        />
-        <iframe
-          v-else-if="documentPreviewVisible && documentPreviewPdfUrl && documentPreviewUseIframe"
-          :src="documentPreviewPdfUrl"
-          class="pi-preview-iframe"
-          title="pi-preview"
-          @load="onDocumentPreviewReady"
-        />
-        <div v-if="documentPreviewSlow" class="pi-preview-fallback">
-          <p class="muted">{{ t('order.previewSlow') }}</p>
-          <div class="pi-preview-fallback-actions">
-            <el-button size="small" @click="openDocumentPreviewInNewTab">
-              {{ t('order.openInNewTab') }}
-            </el-button>
-            <el-button
-              size="small"
-              type="primary"
-              :disabled="generating"
-              :loading="downloadingDoc"
-              @click="downloadActiveDocument"
-            >
-              {{ t('order.download') }}
-            </el-button>
-          </div>
-        </div>
-      </div>
-    </el-dialog>
-
-    <el-dialog
-      v-model="dialogVisible"
-      :title="t('proforma.dialogTitle')"
-      width="94%"
-      top="3vh"
-      destroy-on-close
-      class="pi-dialog"
-      :close-on-press-escape="!sheetFullscreen"
-      @closed="onDialogClosed"
-    >
+  <DocumentEditorShell
+    v-model="dialogVisible"
+    :title="t('proforma.dialogTitle')"
+    :default-open="['info']"
+    kind="proforma"
+    :before-leave="guard.beforeLeave"
+  >
+    <template #status>
+      <el-tag :type="form.status === 'confirmed' ? 'success' : 'info'">
+        {{ statusLabel(form.status) }}
+      </el-tag>
+    </template>
+    <template #actions>
+      <el-button v-if="canWrite" :loading="saving" @click="save('draft')">{{ t('proforma.saveDraft') }}</el-button>
+      <el-button v-if="canWrite" :loading="saving" @click="save('confirmed')">
+        {{ t('proforma.saveConfirm') }}
+      </el-button>
+      <el-button type="primary" :loading="orderDocuments?.exportingKind === 'proforma'" @click="exportExcel">
+        {{ t('orderDocs.export') }}
+      </el-button>
+    </template>
+    <template #info>
       <el-form label-position="top" class="pi-form" @submit.prevent>
-        <h4 class="sub-title">{{ t('proforma.piNo') }} / {{ t('proforma.issueDate') }}</h4>
-        <div class="form-grid">
-          <el-form-item :label="t('proforma.piNo')">
-            <el-input v-model="form.pi_no" :disabled="!canWrite" />
-          </el-form-item>
-          <el-form-item :label="t('proforma.issueDate')">
-            <el-date-picker
-              v-model="form.issue_date"
-              type="date"
-              value-format="YYYY-MM-DD"
-              :disabled="!canWrite"
-              style="width: 100%"
-              @change="onIssueDateChange"
-            />
-          </el-form-item>
-          <el-form-item :label="t('proforma.status')">
-            <el-tag :type="form.status === 'confirmed' ? 'success' : 'info'">
-              {{ statusLabel(form.status) }}
-            </el-tag>
-          </el-form-item>
-        </div>
-
-        <h4 class="sub-title">{{ t('proforma.customer') }}</h4>
-        <div class="form-grid">
-          <el-form-item :label="t('proforma.selectCustomer')">
-            <el-select
-              v-model="form.customer"
-              filterable
-              :disabled="!canWrite"
-              style="width: 100%"
-              @change="onCustomerChange"
-            >
-              <el-option
-                v-for="c in customers"
-                :key="c.id"
-                :label="c.display_name || c.name"
-                :value="c.id"
+        <el-collapse-item name="info" :title="t('common.basicInfo')">
+          <div class="doc-editor-fields">
+            <el-form-item :label="t('proforma.piNo')">
+              <el-input v-model="form.pi_no" :disabled="!canWrite" />
+            </el-form-item>
+            <el-form-item :label="t('proforma.issueDate')">
+              <el-date-picker
+                v-model="form.issue_date"
+                type="date"
+                value-format="YYYY-MM-DD"
+                :disabled="!canWrite"
+                style="width: 100%"
+                @change="onIssueDateChange"
               />
-            </el-select>
-          </el-form-item>
-          <el-form-item :label="t('proforma.customerName')">
-            <el-input v-model="form.customer_name" :disabled="!canWrite" @input="markSnapshotDirty" />
-          </el-form-item>
-          <el-form-item :label="t('proforma.customerContact')">
-            <el-input v-model="form.customer_contact" :disabled="!canWrite" @input="markSnapshotDirty" />
-          </el-form-item>
-          <el-form-item :label="t('proforma.customerPhone')">
-            <el-input v-model="form.customer_phone" :disabled="!canWrite" @input="markSnapshotDirty" />
-          </el-form-item>
-          <el-form-item :label="t('proforma.customerFax')">
-            <el-input v-model="form.customer_fax" :disabled="!canWrite" />
-          </el-form-item>
-          <el-form-item :label="t('proforma.customerAddress')" class="span-2">
-            <el-input
-              v-model="form.customer_address"
-              type="textarea"
-              :rows="2"
-              :disabled="!canWrite"
-              @input="markSnapshotDirty"
-            />
-          </el-form-item>
-          <el-form-item :label="t('proforma.logisticsNote')" class="span-2">
-            <el-input v-model="form.logistics_note" :disabled="!canWrite" />
-          </el-form-item>
-        </div>
-
-        <SheetFullscreen
-          v-model:fullscreen="sheetFullscreen"
-          :normal-max-height="380"
-        >
-          <template #toolbar>
-            <h4>{{ t('proforma.items') }}</h4>
-            <div v-if="canWrite" class="toolbar-actions">
-              <el-button size="small" @click="pickerVisible = true">{{ t('proforma.pickStock') }}</el-button>
-              <el-button size="small" @click="addItemRow">{{ t('proforma.addItem') }}</el-button>
-            </div>
-            <p v-if="canWrite" class="sheet-hint">{{ t('sheet.hint') }}</p>
-          </template>
-          <template #default="{ tableMaxHeight }">
-            <UniverSheet
-              v-if="dialogVisible"
-              ref="sheetRef"
-              :height="tableMaxHeight"
-              :columns="sheetColumns"
-              :items="form.items"
-              :can-write="canWrite"
-              :blank-item="blankItem"
-              :recalc-row="recalcRow"
-              :upload-image="uploadRowImage"
-              :clear-image="clearRowImage"
-              @items-change="onSheetItems"
-            />
-          </template>
-        </SheetFullscreen>
-
-        <h4 class="sub-title">{{ t('proforma.summary') }}</h4>
-        <div class="summary-grid">
-          <div><span class="label">{{ t('proforma.quantity') }}</span><strong>{{ summary.quantity }}</strong></div>
-          <div><span class="label">{{ t('proforma.total') }}</span><strong>{{ summary.total }}</strong></div>
-          <div><span class="label">{{ t('proforma.totalReal') }}</span><strong>{{ summary.total_real }}</strong></div>
-          <div><span class="label">{{ t('proforma.profitTotal') }}</span><strong>{{ summary.profit_total }}</strong></div>
-          <div><span class="label">{{ t('proforma.percentage') }}</span><strong>{{ summary.percentage }}</strong></div>
-        </div>
-
-        <div class="form-grid">
-          <el-form-item :label="t('proforma.offerNote')" class="span-2">
-            <el-input v-model="form.offer_note" type="textarea" :rows="2" :disabled="!canWrite" />
-          </el-form-item>
-          <el-form-item :label="t('proforma.paymentTerms')" class="span-2">
-            <el-input v-model="form.payment_terms" type="textarea" :rows="2" :disabled="!canWrite" />
-          </el-form-item>
-          <el-form-item :label="t('proforma.remark')" class="span-2">
-            <el-input v-model="form.remark" type="textarea" :rows="2" :disabled="!canWrite" />
-          </el-form-item>
-        </div>
-      </el-form>
-
-      <template v-if="canWrite" #footer>
-        <div class="dialog-footer">
-          <span class="gen-status muted">
-            {{ t('proforma.generationStatus') }}: {{ genLabel(proforma?.generation_status || form._gen) }}
-          </span>
-          <div class="footer-actions">
-            <el-button :loading="saving" @click="save('draft')">{{ t('proforma.saveDraft') }}</el-button>
-            <el-button type="primary" :loading="saving" @click="save('confirmed')">
-              {{ t('proforma.saveConfirm') }}
-            </el-button>
-            <el-button type="success" :loading="generating" @click="generateDocument">
-              {{ t('proforma.generateDocument') }}
-            </el-button>
+            </el-form-item>
+            <el-form-item :label="t('proforma.selectCustomer')">
+              <el-select
+                v-model="form.customer"
+                filterable
+                :disabled="!canWrite"
+                style="width: 100%"
+                @change="onCustomerChange"
+              >
+                <el-option
+                  v-for="c in customers"
+                  :key="c.id"
+                  :label="c.display_name || c.name"
+                  :value="c.id"
+                />
+              </el-select>
+            </el-form-item>
+            <el-form-item :label="t('proforma.customerName')">
+              <el-input v-model="form.customer_name" :disabled="!canWrite" @input="markSnapshotDirty" />
+            </el-form-item>
+            <el-form-item :label="t('proforma.customerContact')">
+              <el-input v-model="form.customer_contact" :disabled="!canWrite" @input="markSnapshotDirty" />
+            </el-form-item>
+            <el-form-item :label="t('proforma.customerPhone')">
+              <el-input v-model="form.customer_phone" :disabled="!canWrite" @input="markSnapshotDirty" />
+            </el-form-item>
+            <el-form-item :label="t('proforma.customerFax')">
+              <el-input v-model="form.customer_fax" :disabled="!canWrite" />
+            </el-form-item>
+            <el-form-item :label="t('proforma.customerAddress')" class="span-2">
+              <el-input
+                v-model="form.customer_address"
+                type="textarea"
+                :rows="2"
+                :disabled="!canWrite"
+                @input="markSnapshotDirty"
+              />
+            </el-form-item>
+            <el-form-item :label="t('proforma.logisticsNote')" class="span-2">
+              <el-input v-model="form.logistics_note" :disabled="!canWrite" />
+            </el-form-item>
           </div>
-        </div>
-      </template>
-    </el-dialog>
+        </el-collapse-item>
 
-    <StockItemPicker v-model="pickerVisible" @confirm="onPickStock" />
-  </section>
+        <el-collapse-item name="terms" :title="t('proforma.paymentTerms')">
+          <div class="doc-editor-fields">
+            <el-form-item :label="t('proforma.offerNote')" class="span-2">
+              <el-input v-model="form.offer_note" type="textarea" :rows="2" :disabled="!canWrite" />
+            </el-form-item>
+            <el-form-item :label="t('proforma.paymentTerms')" class="span-2">
+              <el-input v-model="form.payment_terms" type="textarea" :rows="2" :disabled="!canWrite" />
+            </el-form-item>
+            <el-form-item :label="t('proforma.remark')" class="span-2">
+              <el-input v-model="form.remark" type="textarea" :rows="2" :disabled="!canWrite" />
+            </el-form-item>
+            <el-form-item :label="t('proforma.exchangeRate')">
+              <el-input v-model="form.exchange_rate" :disabled="!canWrite" />
+            </el-form-item>
+            <el-form-item :label="t('proforma.orderAmountKrw')">
+              <el-input v-model="form.order_amount_krw" :disabled="!canWrite" />
+            </el-form-item>
+            <el-form-item :label="t('proforma.freightNote')">
+              <el-input v-model="form.freight_note" :disabled="!canWrite" />
+            </el-form-item>
+            <el-form-item :label="t('proforma.freightAmount')">
+              <el-input v-model="form.freight_amount" :disabled="!canWrite" />
+            </el-form-item>
+          </div>
+        </el-collapse-item>
+      </el-form>
+    </template>
+    <template #toolbar>
+      <h4>{{ t('proforma.items') }}</h4>
+      <div v-if="canWrite" class="toolbar-actions">
+        <el-button size="small" @click="pickerVisible = true">{{ t('proforma.pickStock') }}</el-button>
+        <el-button size="small" @click="addItemRow">{{ t('proforma.addItem') }}</el-button>
+      </div>
+      <p v-if="canWrite" class="sheet-hint">{{ t('sheet.hint') }}</p>
+    </template>
+    <template #table="{ tableHeight }">
+      <DocumentItemsTable
+        v-if="dialogVisible"
+        ref="sheetRef"
+        :height="tableHeight"
+        :columns="sheetColumns"
+        :items="form.items"
+        :can-write="canWrite"
+        :blank-item="blankItem"
+        :recalc-row="recalcRow"
+        :upload-image="uploadRowImage"
+        :clear-image="clearRowImage"
+        @items-change="onSheetItems"
+      />
+    </template>
+    <template #extra>
+      <h4 class="sub-title">{{ t('proforma.summary') }}</h4>
+      <div class="summary-grid">
+        <div><span class="label">{{ t('proforma.quantity') }}</span><strong>{{ summary.quantity }}</strong></div>
+        <div><span class="label">{{ t('proforma.total') }}</span><strong>{{ summary.total }}</strong></div>
+        <div><span class="label">{{ t('proforma.totalReal') }}</span><strong>{{ summary.total_real }}</strong></div>
+        <div><span class="label">{{ t('proforma.profitTotal') }}</span><strong>{{ summary.profit_total }}</strong></div>
+        <div><span class="label">{{ t('proforma.percentage') }}</span><strong>{{ summary.percentage }}</strong></div>
+      </div>
+    </template>
+  </DocumentEditorShell>
+
+  <StockItemPicker v-model="pickerVisible" @confirm="onPickStock" />
+  <DocumentSmartImportDialog
+    v-model="smartImportVisible"
+    :order-id="orderId"
+    target-kind="proforma"
+    @confirmed="onSmartConfirmed"
+    @open-pair="onOpenPair"
+  />
 </template>
 
 <script setup>
-import { computed, defineAsyncComponent, inject, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, inject, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import StockItemPicker from '@/components/StockItemPicker.vue'
-import EmptyState from '@/components/EmptyState.vue'
-import SheetFullscreen from '@/components/SheetFullscreen.vue'
-
-const UniverSheet = defineAsyncComponent(() => import('@/components/UniverSheet.vue'))
+import DocumentEditorShell from '@/components/DocumentEditorShell.vue'
+import DocumentItemsTable from '@/components/DocumentItemsTable.vue'
+const DocumentSmartImportDialog = defineAsyncComponent(() => import('@/components/DocumentSmartImportDialog.vue'))
 import {
   customerListApi,
   orderDetailApi,
   proformaCreateApi,
-  proformaDocumentDeleteApi,
-  proformaDocumentListApi,
-  proformaGenerateDocumentApi,
+  proformaDeleteApi,
   proformaListApi,
   proformaUpdateApi,
   proformaUploadImageApi,
 } from '@/api'
 import { useAuthStore } from '@/stores/auth'
-import { downloadFile } from '@/utils/fileDownload'
-import { registerPoll, unregisterPoll } from '@/utils/pollScheduler'
+import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 
-const PdfViewer = defineAsyncComponent(() => import('@/components/PdfViewer.vue'))
 
 const props = defineProps({
   orderId: { type: [Number, String], required: true },
 })
 
-const emit = defineEmits(['changed'])
+const emit = defineEmits(['changed', 'open-pair'])
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -329,10 +186,10 @@ const canEdit = computed(() => auth.can('pi.edit'))
 const canDelete = computed(() => auth.can('pi.delete'))
 const canWrite = computed(() => canEdit.value || canCreate.value)
 const sharedOrderDetail = inject('orderDetail', null)
+const orderDocuments = inject('orderDocuments', null)
 
-const loading = ref(false)
 const saving = ref(false)
-const generating = ref(false)
+const smartImportVisible = ref(false)
 const dialogVisible = ref(false)
 const sheetRef = ref(null)
 const pickerVisible = ref(false)
@@ -342,32 +199,15 @@ const proforma = ref(null)
 const customers = ref([])
 const snapshotDirty = ref(false)
 
-const documents = ref([])
-const documentsLoading = ref(false)
-const activeDocumentId = ref(null)
-const downloadingDoc = ref(false)
-const deletingDoc = ref(false)
-const documentPreviewVisible = ref(false)
-const documentPreviewPdfUrl = ref('')
-const documentPreviewUseIframe = ref(false)
-const documentPreviewSlow = ref(false)
-let documentPreviewSlowTimer = null
-
-const activeDocument = computed(
-  () => documents.value.find((d) => d.id === activeDocumentId.value) || null,
-)
-
-const canPreviewActiveDocument = computed(() => {
-  const doc = activeDocument.value
-  return Boolean(doc && doc.conversion_status === 'done' && doc.preview_pdf_url)
-})
-
-const documentPreviewTitle = computed(() => {
-  const name = activeDocument.value?.original_name
-  return name ? `${t('proforma.previewTitle')} · ${name}` : t('proforma.previewTitle')
-})
 
 const form = reactive(blankForm())
+const guard = useUnsavedGuard({
+  t,
+  canWrite,
+  payload: () => buildPayload(),
+  save: () => save(form.status),
+  discard: () => applyProforma(proforma.value),
+})
 
 function blankForm() {
   return {
@@ -383,9 +223,12 @@ function blankForm() {
     offer_note: 'We take the pleasure in offering you as follows :',
     payment_terms: '1. Payment Terms : TT in Advance (정식 발주 50% / 출고 전 50%, EX-Work)',
     remark: '',
+    exchange_rate: '',
+    order_amount_krw: '',
+    freight_note: '',
+    freight_amount: '',
     status: 'draft',
     items: [],
-    _gen: 'idle',
   }
 }
 
@@ -398,10 +241,12 @@ function blankItem(overrides = {}) {
     model_name: '',
     specification: '',
     end_customer: '',
+    source_line_no: '',
     quantity: '',
     unit_price: '',
     real_price: '',
     remark: '',
+    picture_text: '',
     total: '',
     total_real: '',
     profit: '',
@@ -494,10 +339,6 @@ function statusLabel(status) {
   return status === 'confirmed' ? t('proforma.confirmed') : t('proforma.draft')
 }
 
-function genLabel(status) {
-  return t(`proforma.gen.${status || 'idle'}`)
-}
-
 function markSnapshotDirty() {
   snapshotDirty.value = true
 }
@@ -550,14 +391,14 @@ function applyProforma(p) {
     Object.assign(form, base)
     form.items = []
     snapshotDirty.value = false
+    guard.mark()
     if (!preserveSheetHistory) sheetRef.value?.reload(form.items)
     return
   }
   Object.keys(base).forEach((key) => {
-    if (key === 'items' || key === '_gen') return
+    if (key === 'items') return
     form[key] = p[key] ?? base[key]
   })
-  form._gen = p.generation_status || 'idle'
   form.items = (p.items || []).map((it) => {
     const row = blankItem({ ...it })
     row.image_id = it.image_id ?? null
@@ -566,6 +407,7 @@ function applyProforma(p) {
     return row
   })
   snapshotDirty.value = false
+  guard.mark()
   if (!preserveSheetHistory) sheetRef.value?.reload(form.items)
 }
 
@@ -584,7 +426,6 @@ async function loadCustomers() {
 }
 
 async function loadList() {
-  loading.value = true
   try {
     const res = await proformaListApi(props.orderId)
     proformas.value = res.data || []
@@ -596,195 +437,10 @@ async function loadList() {
     }
   } catch (e) {
     ElMessage.error(e?.message || t('proforma.loadFailed'))
-  } finally {
-    loading.value = false
   }
 }
 
-function piDocPollKey() {
-  return `pi-doc:${props.orderId}`
-}
-
-function piGenPollKey() {
-  return `pi-gen:${props.orderId}`
-}
-
-function stopDocumentPoll() {
-  unregisterPoll(piDocPollKey())
-}
-
-function startDocumentPollIfNeeded() {
-  stopDocumentPoll()
-  const needsPoll = documents.value.some((d) =>
-    ['pending', 'processing'].includes(d.conversion_status),
-  )
-  if (!needsPoll) return
-  registerPoll(
-    piDocPollKey(),
-    async () => {
-      await loadDocuments({ silent: true })
-      const stillPending = documents.value.some((d) =>
-        ['pending', 'processing'].includes(d.conversion_status),
-      )
-      if (!stillPending) stopDocumentPoll()
-    },
-    { maxTicks: 40 },
-  )
-}
-
-async function loadDocuments({ silent = false, preferNewest = false } = {}) {
-  if (!silent) documentsLoading.value = true
-  try {
-    const res = await proformaDocumentListApi(props.orderId)
-    documents.value = res.data || []
-    if (!documents.value.length) {
-      activeDocumentId.value = null
-      closeDocumentPreview()
-      return
-    }
-    const keep = preferNewest
-      ? documents.value[0]
-      : documents.value.find((d) => d.id === activeDocumentId.value) || documents.value[0]
-    activeDocumentId.value = keep.id
-    startDocumentPollIfNeeded()
-  } catch (e) {
-    if (!silent) ElMessage.error(e?.message || t('proforma.documentLoadFailed'))
-  } finally {
-    if (!silent) documentsLoading.value = false
-  }
-}
-
-function clearDocumentPreviewSlowTimer() {
-  if (documentPreviewSlowTimer) {
-    clearTimeout(documentPreviewSlowTimer)
-    documentPreviewSlowTimer = null
-  }
-}
-
-function startDocumentPreviewSlowWatch() {
-  clearDocumentPreviewSlowTimer()
-  documentPreviewSlow.value = false
-  documentPreviewSlowTimer = setTimeout(() => {
-    documentPreviewSlow.value = true
-  }, 8000)
-}
-
-function closeDocumentPreview() {
-  clearDocumentPreviewSlowTimer()
-  documentPreviewVisible.value = false
-  documentPreviewPdfUrl.value = ''
-  documentPreviewUseIframe.value = false
-  documentPreviewSlow.value = false
-}
-
-function onDocumentPreviewClosed() {
-  closeDocumentPreview()
-}
-
-function onDocumentPreviewReady() {
-  clearDocumentPreviewSlowTimer()
-  documentPreviewSlow.value = false
-}
-
-function onDocumentPreviewError() {
-  documentPreviewUseIframe.value = true
-  startDocumentPreviewSlowWatch()
-}
-
-function openDocumentPreviewInNewTab() {
-  const url = documentPreviewPdfUrl.value
-  if (url) window.open(url, '_blank', 'noopener')
-}
-
-async function openDocumentPreview() {
-  const doc = activeDocument.value
-  if (!doc) return
-  if (doc.conversion_status === 'pending' || doc.conversion_status === 'processing') {
-    ElMessage.info(t('order.convertingWait'))
-    return
-  }
-  if (doc.conversion_status === 'failed') {
-    ElMessage.warning(t('order.convertFailed'))
-    return
-  }
-  await loadDocuments({ silent: true })
-  const fresh = activeDocument.value
-  if (!fresh?.preview_pdf_url || fresh.conversion_status !== 'done') {
-    ElMessage.warning(t('order.convertFailed'))
-    return
-  }
-  documentPreviewUseIframe.value = false
-  documentPreviewSlow.value = false
-  documentPreviewPdfUrl.value = fresh.preview_pdf_url
-  documentPreviewVisible.value = true
-  startDocumentPreviewSlowWatch()
-}
-
-async function downloadActiveDocument() {
-  if (generating.value) return
-  downloadingDoc.value = true
-  try {
-    await loadDocuments({ silent: true })
-    const doc = activeDocument.value
-    if (!doc?.file_url) {
-      ElMessage.error(t('proforma.documentLoadFailed'))
-      return
-    }
-    await downloadFile(doc.file_url, doc.original_name)
-  } catch (e) {
-    ElMessage.error(e?.message || t('common.downloadFailed'))
-  } finally {
-    downloadingDoc.value = false
-  }
-}
-
-async function deleteActiveDocument() {
-  if (generating.value) return
-  const doc = activeDocument.value
-  if (!doc) return
-  try {
-    await ElMessageBox.confirm(t('proforma.documentDeleteConfirm'), t('common.delete'))
-  } catch {
-    return
-  }
-  deletingDoc.value = true
-  try {
-    await proformaDocumentDeleteApi(doc.id)
-    ElMessage.success(t('proforma.documentDeleted'))
-    await loadDocuments()
-    emit('changed')
-  } catch (e) {
-    if (e?.code === 'NOT_FOUND') {
-      await loadDocuments({ preferNewest: true })
-      ElMessage.success(t('proforma.documentDeleted'))
-      emit('changed')
-    } else {
-      ElMessage.error(e?.message || t('proforma.saveFailed'))
-    }
-  } finally {
-    deletingDoc.value = false
-  }
-}
-
-function onSelectProforma(id) {
-  const current = proformas.value.find((p) => p.id === id)
-  applyProforma(current || null)
-}
-
-async function openDialog() {
-  await loadCustomers()
-  if (!proforma.value && canWrite.value) {
-    await createBlank()
-  }
-  await loadDocuments({ silent: true })
-  dialogVisible.value = true
-}
-
-function onDialogClosed() {
-  stopPoll()
-}
-
-async function createBlank() {
+async function createBlank(source = 'none') {
   saving.value = true
   try {
     let customerId = null
@@ -807,7 +463,7 @@ async function createBlank() {
       issue_date: issueDate,
       status: 'draft',
       items: [],
-      prefill_from_ordersheet: true,
+      prefill_source: source,
     }
     const c = customers.value.find((x) => x.id === customerId)
     if (c) {
@@ -824,10 +480,34 @@ async function createBlank() {
     applyProforma(res.data)
     await loadList()
     emit('changed')
+    return true
   } catch (e) {
     ElMessage.error(e?.message || t('proforma.saveFailed'))
+    return false
   } finally {
     saving.value = false
+  }
+}
+
+async function deleteCurrentProforma() {
+  const id = proforma.value?.id
+  if (!id || !canDelete.value) return
+  try {
+    await ElMessageBox.confirm(t('proforma.deleteProformaConfirm'), t('proforma.deleteProforma'), {
+      type: 'warning',
+    })
+  } catch {
+    return
+  }
+  try {
+    await proformaDeleteApi(id)
+    dialogVisible.value = false
+    ElMessage.success(t('proforma.deleted'))
+    activeId.value = null
+    await loadList()
+    emit('changed')
+  } catch (e) {
+    ElMessage.error(e?.message || t('proforma.saveFailed'))
   }
 }
 
@@ -845,10 +525,15 @@ function buildPayload(status) {
     offer_note: form.offer_note || '',
     payment_terms: form.payment_terms || '',
     remark: form.remark || '',
+    exchange_rate: form.exchange_rate === '' ? null : form.exchange_rate,
+    order_amount_krw: form.order_amount_krw === '' ? null : form.order_amount_krw,
+    freight_note: form.freight_note || '',
+    freight_amount: form.freight_amount === '' ? null : form.freight_amount,
     status: status || form.status || 'draft',
     items: form.items.map((row, idx) => ({
       id: row.id || undefined,
       line_no: idx + 1,
+      source_line_no: row.source_line_no || '',
       stock_item: row.stock_item || null,
       image_id: row.image_id ?? null,
       model_name: row.model_name || '',
@@ -859,6 +544,7 @@ function buildPayload(status) {
       unit_price: row.unit_price === '' || row.unit_price == null ? '0' : String(row.unit_price),
       real_price: row.real_price === '' || row.real_price == null ? '0' : String(row.real_price),
       remark: row.remark || '',
+      picture_text: row.picture_text || '',
     })),
   }
 }
@@ -866,7 +552,7 @@ function buildPayload(status) {
 async function save(status) {
   if (!proforma.value?.id) {
     await createBlank()
-    if (!proforma.value?.id) return
+    if (!proforma.value?.id) return false
   }
   saving.value = true
   try {
@@ -875,8 +561,10 @@ async function save(status) {
     applyProforma(res.data)
     await loadList()
     emit('changed')
+    return true
   } catch (e) {
     ElMessage.error(e?.message || t('proforma.saveFailed'))
+    return false
   } finally {
     saving.value = false
   }
@@ -959,166 +647,70 @@ function clearRowImage(row) {
   row.image_url = ''
 }
 
-function stopPoll() {
-  unregisterPoll(piGenPollKey())
-}
 
-function startPoll() {
-  stopPoll()
-  let ticks = 0
-  registerPoll(
-    piGenPollKey(),
-    async () => {
-      ticks += 1
-      await loadList()
-      const status = proforma.value?.generation_status
-      if (status === 'done') {
-        ElMessage.success(t('proforma.generateDone'))
-        stopPoll()
-        generating.value = false
-        closeDocumentPreview()
-        await loadDocuments({ preferNewest: true })
-        emit('changed')
-      } else if (status === 'failed') {
-        ElMessage.error(proforma.value?.generation_error || t('proforma.generateFailed'))
-        stopPoll()
-        generating.value = false
-      } else if (ticks >= 40) {
-        stopPoll()
-        generating.value = false
-      }
-    },
-    { maxTicks: 40 },
-  )
-}
-
-async function generateDocument() {
-  if (!proforma.value?.id) {
-    ElMessage.warning(t('proforma.saveFirst'))
-    return
-  }
+// 先保存再导出，避免 Excel 里是旧内容
+async function exportExcel() {
   if (!form.items.length) {
     ElMessage.warning(t('proforma.needItems'))
     return
   }
-  await save(form.status || 'draft')
-  if (!proforma.value?.id) return
-  generating.value = true
-  closeDocumentPreview()
-  try {
-    const res = await proformaGenerateDocumentApi(proforma.value.id)
-    ElMessage.success(t('proforma.generateQueued'))
-    applyProforma({
-      ...proforma.value,
-      generation_status: res.data?.generation_status || 'pending',
-    })
-    startPoll()
-  } catch (e) {
-    generating.value = false
-    ElMessage.error(e?.message || t('proforma.generateFailed'))
-  }
+  if (!(await guard.saveChanges())) return
+  await orderDocuments?.exportFile('proforma', proforma.value.id)
 }
 
-watch(
-  () => props.orderId,
-  () => {
-    stopPoll()
-    stopDocumentPoll()
-    activeId.value = null
-    activeDocumentId.value = null
-    documents.value = []
-    loadList()
-  },
-  { immediate: true },
-)
+async function openEditById(id) {
+  await Promise.all([loadList(), loadCustomers()])
+  const target =
+    proformas.value.find((item) => item.id === id) || proformas.value[0] || null
+  if (!target) return
+  applyProforma(target)
+  dialogVisible.value = true
+}
 
-onBeforeUnmount(() => {
-  stopPoll()
-  stopDocumentPoll()
-  clearDocumentPreviewSlowTimer()
+async function onSmartConfirmed(result) {
+  await Promise.all([loadList(), loadCustomers()])
+  const created = proformas.value.find((item) => item.id === result.result_proforma)
+  if (created) {
+    applyProforma(created)
+    orderDocuments?.select('proforma', created.id)
+  }
+  dialogVisible.value = true
+  emit('changed')
+}
+
+function onOpenPair(result) {
+  emit('open-pair', result)
+}
+
+async function createFrom(source) {
+  await loadCustomers()
+  if (!(await createBlank(source))) return false
+  dialogVisible.value = true
+  return true
+}
+
+function openImport() {
+  smartImportVisible.value = true
+}
+
+async function removeById(id) {
+  await loadList()
+  const target = proformas.value.find((item) => item.id === id)
+  if (!target) return
+  applyProforma(target)
+  await deleteCurrentProforma()
+}
+
+defineExpose({
+  openEditById,
+  createFrom,
+  openImport,
+  removeById,
 })
+
 </script>
 
 <style scoped>
-.pi-panel {
-  margin-bottom: 12px;
-}
-.section-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 8px;
-}
-.section-head h3 {
-  margin: 0;
-  font-size: 15px;
-}
-.head-actions {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-.pi-summary-line {
-  font-size: 13px;
-}
-.pi-document-zone {
-  margin-top: 12px;
-  padding: 12px;
-  border: 1px solid var(--erp-border, #e5e7eb);
-  border-radius: 10px;
-  background: #fafbfc;
-}
-.pi-document-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-bottom: 8px;
-}
-.pi-document-head h4 {
-  margin: 0;
-  font-size: 14px;
-}
-.pi-document-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.pi-document-name {
-  margin: 0 0 8px;
-  font-size: 13px;
-  font-weight: 600;
-}
-.converting-hint {
-  margin: 0;
-  font-size: 12px;
-}
-.pi-document-preview-body {
-  min-height: 240px;
-}
-.pi-preview-iframe {
-  width: 100%;
-  height: calc(92vh - 140px);
-  border: none;
-  border-radius: 8px;
-  background: #f8fafc;
-}
-.pi-preview-fallback {
-  margin-top: 12px;
-  padding: 12px;
-  border: 1px dashed var(--erp-border, #e5e7eb);
-  border-radius: 8px;
-  background: #fafafa;
-}
-.pi-preview-fallback-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-top: 8px;
-}
 .muted {
   color: var(--el-text-color-secondary);
 }

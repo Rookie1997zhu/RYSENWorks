@@ -14,6 +14,10 @@ from apps.common.response import fail, ok
 from apps.orders.access import getOrderForUser
 from apps.orders.models import Order, StageAttachment
 from apps.orders.serializers import StageAttachmentSerializer
+from apps.ordersheets.prefill import readPrefillSource
+from apps.proformas.document_builder import deleteGeneratedDocuments
+from apps.proformas.import_parser import MAX_IMPORT_BYTES, ProformaImportError
+from apps.proformas.import_service import applyProformaImport
 from apps.proformas.models import ProformaImage, ProformaInvoice
 from apps.proformas.serializers import ProformaInvoiceSerializer
 from apps.proformas.tasks import enqueue_proforma_document_generation
@@ -36,7 +40,8 @@ class OrderProformaListCreateView(APIView):
     def post(self, request, order_id):
         order = getOrderForUser(request.user, order_id)
         data = request.data.copy()
-        prefill = str(data.pop("prefill_from_ordersheet", "")).lower() in (
+        source = readPrefillSource(data, "proforma")
+        prefill = source == "ordersheet" or str(data.pop("prefill_from_ordersheet", "")).lower() in (
             "1",
             "true",
             "yes",
@@ -147,7 +152,11 @@ class ProformaDetailView(APIView):
             target_label=proforma.pi_no,
             order=proforma.order,
         )
-        proforma.delete()
+        with transaction.atomic():
+            # 先锁住单据，避免后台正在写入的文件漏删
+            ProformaInvoice.objects.select_for_update().filter(pk=proforma.pk).first()
+            deleteGeneratedDocuments(proforma)
+            proforma.delete()
         return ok({}, message="已删除", request=request)
 
 
@@ -286,3 +295,56 @@ class ProformaDocumentDetailView(APIView):
             attachment.delete()
             scheduleStorageDeletesAfterCommit(storage_names)
         return ok({}, message="已删除", request=request)
+
+
+class ProformaImportDocumentView(APIView):
+    """Upload xlsx to create a new PI draft (does not overwrite existing)."""
+
+    permission_classes = [IsAuthenticated, RequirePermission]
+    permission_code = "pi.create"
+    parser_classes = [MultiPartParser, FormParser]
+
+    def post(self, request, order_id):
+        order = getOrderForUser(request.user, order_id)
+        uploaded = request.FILES.get("file")
+        if not uploaded:
+            return fail(
+                "VALIDATION_ERROR",
+                "请上传 Excel 文件",
+                errors={"file": ["必填"]},
+                request=request,
+                status=400,
+            )
+        name = (getattr(uploaded, "name", "") or "").lower()
+        if not name.endswith(".xlsx"):
+            return fail(
+                "PI_IMPORT_INVALID_TEMPLATE",
+                "仅支持 .xlsx 文件",
+                request=request,
+                status=400,
+            )
+        size = getattr(uploaded, "size", None)
+        if size is not None and size > MAX_IMPORT_BYTES:
+            return fail(
+                "PI_IMPORT_TOO_LARGE",
+                f"文件过大，上限 {MAX_IMPORT_BYTES // (1024 * 1024)}MB",
+                request=request,
+                status=400,
+            )
+        file_bytes = uploaded.read()
+        try:
+            result = applyProformaImport(
+                order=order, file_bytes=file_bytes, actor=request.user
+            )
+        except ProformaImportError as exc:
+            return fail(exc.code, exc.message, request=request, status=400)
+
+        proforma = result["proforma"]
+        data = ProformaInvoiceSerializer(proforma, context={"request": request}).data
+        data["warnings"] = result.get("warnings") or []
+        return ok(
+            data,
+            message="导入成功，已创建 PI 草稿",
+            request=request,
+            status=201,
+        )

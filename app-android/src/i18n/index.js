@@ -1,4 +1,5 @@
 import { createI18n } from 'vue-i18n'
+import { TAB_DESTINATIONS } from '../config/navigation.js'
 import zh from './zh-CN'
 import ko from './ko-KR'
 
@@ -36,43 +37,10 @@ i18n.global.t = (key, arg1, arg2) => {
   })
 }
 
-const TAB_BAR_ITEMS = [
-  {
-    index: 0,
-    textKey: 'tabBar.orders',
-    iconPath: 'static/tab/orders.png',
-    selectedIconPath: 'static/tab/orders-active.png',
-  },
-  {
-    index: 1,
-    textKey: 'tabBar.schedule',
-    iconPath: 'static/tab/schedule.png',
-    selectedIconPath: 'static/tab/schedule-active.png',
-  },
-  {
-    index: 2,
-    textKey: 'tabBar.inventory',
-    iconPath: 'static/tab/inventory.png',
-    selectedIconPath: 'static/tab/inventory-active.png',
-  },
-  {
-    index: 3,
-    textKey: 'tabBar.arrivals',
-    iconPath: 'static/tab/arrivals.png',
-    selectedIconPath: 'static/tab/arrivals-active.png',
-  },
-  {
-    index: 4,
-    textKey: 'tabBar.profile',
-    iconPath: 'static/tab/profile.png',
-    selectedIconPath: 'static/tab/profile-active.png',
-  },
-]
-
 export function syncTabBarLocale() {
   try {
     const t = i18n.global.t
-    TAB_BAR_ITEMS.forEach((item) => {
+    TAB_DESTINATIONS.forEach((item) => {
       uni.setTabBarItem({
         index: item.index,
         text: t(item.textKey),

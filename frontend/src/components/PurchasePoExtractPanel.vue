@@ -4,7 +4,7 @@
       <h3>{{ t('purchasePo.title') }}</h3>
       <div class="panel-actions">
         <el-button
-          v-if="extracts.length"
+          v-if="visibleExtracts.length"
           link
           type="primary"
           :loading="translating"
@@ -62,12 +62,12 @@
         <h4>{{ t('purchasePo.costTitle') }}</h4>
       </div>
       <EmptyState
-        v-if="!loading && !extracts.length"
+        v-if="!loading && !visibleExtracts.length"
         size="inline"
         :text="t('purchasePo.empty')"
       />
       <template v-else>
-        <div v-for="doc in extracts" :key="doc.id" class="po-doc">
+        <div v-for="doc in visibleExtracts" :key="doc.id" class="po-doc">
           <div class="po-doc-head">
             <div class="po-doc-main">
               <strong>{{ doc.po_no || t('purchasePo.unknownPo') }}</strong>
@@ -214,12 +214,15 @@ const translating = ref(false)
 const showTranslation = ref(false)
 const translations = ref({})
 const extracts = ref([])
+const visibleExtracts = computed(() =>
+  extracts.value.filter((doc) => doc.status !== 'failed'),
+)
 const deletingId = ref(null)
 let pollTimer = null
 
 const grandTotalLines = computed(() => {
   const byCurrency = {}
-  for (const doc of extracts.value) {
+  for (const doc of visibleExtracts.value) {
     const currency = doc.currency || ''
     for (const line of doc.lines || []) {
       const amount = Number(line.amount)
@@ -312,7 +315,7 @@ function translatedDocText(doc, field) {
 
 function translationFields() {
   const fields = {}
-  for (const doc of extracts.value) {
+  for (const doc of visibleExtracts.value) {
     for (const field of DOC_TEXT_FIELDS) {
       const text = String(doc[field] || '').trim()
       if (text) fields[docFieldKey(doc, field)] = text

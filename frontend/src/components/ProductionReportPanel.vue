@@ -90,6 +90,7 @@ import { useAuthStore } from '@/stores/auth'
 const props = defineProps({
   orderId: { type: [Number, String], required: true },
 })
+const emit = defineEmits(['changed'])
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -168,6 +169,7 @@ async function save() {
     } else {
       await orderProductionReportCreateApi(props.orderId, payload)
       ElMessage.success(t('order.productionReport.createSuccess'))
+      emit('changed')
     }
     dialogVisible.value = false
     await load()

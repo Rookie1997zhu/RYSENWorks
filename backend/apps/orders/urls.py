@@ -1,6 +1,15 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
+from apps.orders.document_export import OrderDocumentExportView
+from apps.orders.document_overview import OrderDocumentsOverviewView
+from apps.orders.document_smart_views import (
+    DocumentSmartImportCancelView,
+    DocumentSmartImportConfirmView,
+    DocumentSmartImportDetailView,
+    DocumentSmartImportListCreateView,
+    DocumentSmartImportRetryView,
+)
 from apps.orders.views import (
     CommentTranslateView,
     OrderCommentListCreateView,
@@ -36,6 +45,31 @@ router = DefaultRouter()
 router.register("orders", OrderViewSet, basename="order")
 
 urlpatterns = [
+    path(
+        "orders/<int:order_id>/document-smart-imports/",
+        DocumentSmartImportListCreateView.as_view(),
+        name="document-smart-imports",
+    ),
+    path(
+        "orders/<int:order_id>/document-smart-imports/<int:import_id>/",
+        DocumentSmartImportDetailView.as_view(),
+        name="document-smart-import-detail",
+    ),
+    path(
+        "orders/<int:order_id>/document-smart-imports/<int:import_id>/confirm/",
+        DocumentSmartImportConfirmView.as_view(),
+        name="document-smart-import-confirm",
+    ),
+    path(
+        "orders/<int:order_id>/document-smart-imports/<int:import_id>/cancel/",
+        DocumentSmartImportCancelView.as_view(),
+        name="document-smart-import-cancel",
+    ),
+    path(
+        "orders/<int:order_id>/document-smart-imports/<int:import_id>/retry/",
+        DocumentSmartImportRetryView.as_view(),
+        name="document-smart-import-retry",
+    ),
     path(
         "orders/production-defect-report-template/",
         ProductionDefectReportTemplateView.as_view(),
@@ -106,6 +140,16 @@ urlpatterns = [
         "orders/<int:order_id>/quality-inspections/<int:inspection_id>/",
         OrderQualityInspectionDetailView.as_view(),
         name="order_quality_inspection_detail",
+    ),
+    path(
+        "orders/<int:order_id>/documents-overview/",
+        OrderDocumentsOverviewView.as_view(),
+        name="order_documents_overview",
+    ),
+    path(
+        "orders/<int:order_id>/documents/<str:kind>/<int:document_id>/export/",
+        OrderDocumentExportView.as_view(),
+        name="order_document_export",
     ),
     path(
         "orders/<int:order_id>/comments/<int:comment_id>/translate/",

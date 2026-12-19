@@ -6,6 +6,10 @@ export function getAccessToken() {
   return uni.getStorageSync(ACCESS_KEY) || ''
 }
 
+export function getRefreshToken() {
+  return uni.getStorageSync(REFRESH_KEY) || ''
+}
+
 export function getUser() {
   try {
     const raw = uni.getStorageSync(USER_KEY)

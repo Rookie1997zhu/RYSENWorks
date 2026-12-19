@@ -66,6 +66,25 @@ function triggerNativeDownload(url, filename) {
   document.body.removeChild(link)
 }
 
+/**
+ * 已签名附件 / 文件夹归档专用：直接交给浏览器原生下载，避免 fetch + res.blob() 把整个响应缓冲进内存。
+ */
+export function triggerSignedAttachmentDownload(url, filename) {
+  if (!url) return false
+  triggerNativeDownload(url, filename)
+  return true
+}
+
+/** 保存已经取到的内容；延后释放地址，给浏览器留出写文件的时间 */
+export function saveBlob(blob, filename) {
+  const objectUrl = URL.createObjectURL(blob)
+  try {
+    triggerNativeDownload(objectUrl, filename)
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000)
+  }
+}
+
 export async function downloadFile(url, filename) {
   if (!url) return
   try {
@@ -91,12 +110,7 @@ export async function downloadFile(url, filename) {
     }
 
     // Cross-origin URLs ignore <a download="...">; use a blob URL so the given name sticks.
-    const objectUrl = URL.createObjectURL(blob)
-    try {
-      triggerNativeDownload(objectUrl, filename)
-    } finally {
-      setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000)
-    }
+    saveBlob(blob, filename)
   } catch (e) {
     if (e?.name === 'AbortError') return
     ElMessage.error(e?.message || i18n.global.t('common.downloadFailed'))

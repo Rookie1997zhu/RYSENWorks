@@ -14,6 +14,7 @@ from urllib.parse import unquote, urlparse
 from django.conf import settings
 from django.core.cache import cache
 
+from apps.common.html_sanitize import sanitize_html
 from apps.orders.cover_image import absolutizeMediaUrl, extractFirstImageSrc
 
 logger = logging.getLogger(__name__)
@@ -142,11 +143,14 @@ def prefetchOssExistence(names: Iterable[str]) -> None:
 
 
 def prefetchCoverImageExistence(orders: Iterable) -> None:
-    """列表场景预热：提取每张封面图的对象名后并发探测。"""
+    """列表场景预热：优先缩略图对象名，否则首张封面原图。"""
     names = []
     for order in orders or []:
-        src = extractFirstImageSrc(getattr(order, "image_html", "") or "")
-        name = extractRichFilesObjectName(src)
+        thumb = (getattr(order, "cover_thumb", "") or "").strip()
+        name = extractRichFilesObjectName(thumb) if thumb else None
+        if not name:
+            src = extractFirstImageSrc(getattr(order, "image_html", "") or "")
+            name = extractRichFilesObjectName(src)
         if name:
             names.append(name)
     prefetchOssExistence(names)
@@ -215,7 +219,8 @@ def normalizeRichMediaHtml(html: str) -> str:
         stable = toStableMediaPath(name)
         return f"{match.group('prefix')}{stable}{match.group('q')}"
 
-    return _ATTR_URL_RE.sub(_repl, text)
+    # 改写地址时用的是解码后的对象名，必须在改写之后再清洗
+    return sanitize_html(_ATTR_URL_RE.sub(_repl, text))
 
 
 def resignMediaSrc(src: str, request=None) -> str:
@@ -247,4 +252,5 @@ def resignRichMediaHtml(html: str, request=None) -> str:
         fresh = resignMediaSrc(toStableMediaPath(name), request)
         return f"{match.group('prefix')}{fresh}{match.group('q')}"
 
-    return _ATTR_URL_RE.sub(_repl, str(html))
+    # 读出时也清洗一遍：以前存进库里的内容同样要干净
+    return sanitize_html(_ATTR_URL_RE.sub(_repl, str(html)))

@@ -1,81 +1,140 @@
 <template>
-  <view class="page">
+  <AppPage tab>
     <view class="card hero">
       <view class="avatar" :style="profileAvatarStyle" @click="chooseAvatar">
         <image v-if="user?.avatar_url" class="avatar-img" :src="user.avatar_url" mode="aspectFill" />
         <text v-else>{{ avatarLetter }}</text>
       </view>
-      <button class="avatar-btn" size="mini" @click="chooseAvatar">{{ t('profile.avatarChange') }}</button>
-      <button v-if="user?.avatar_url" class="avatar-btn danger" size="mini" @click="removeAvatar">
-        {{ t('profile.avatarRemove') }}
-      </button>
-      <text class="username">{{ user?.username || '-' }}</text>
-      <text class="role">{{ roleLabel }}</text>
-    </view>
-
-    <view class="card">
-      <view class="row">
-        <text class="label">{{ t('profile.name') }}</text>
-        <text class="value">{{ user?.first_name || '-' }}</text>
+      <view class="hero-text">
+        <text class="username">{{ displayName }}</text>
+        <text class="role">{{ roleLabel }}</text>
+        <text class="email">{{ user?.email || '-' }}</text>
       </view>
-      <view class="row">
-        <text class="label">{{ t('profile.email') }}</text>
-        <text class="value">{{ user?.email || '-' }}</text>
-      </view>
-      <view class="row">
-        <text class="label">{{ t('profile.pushStatus') }}</text>
-        <text class="value">
-          {{ pushReady ? t('profile.pushOn') : t('profile.pushOff') }}
-        </text>
+      <view class="avatar-actions">
+        <AppButton variant="secondary" size="mini" @click="chooseAvatar">
+          {{ t('profile.avatarChange') }}
+        </AppButton>
+        <AppButton
+          v-if="user?.avatar_url"
+          variant="danger"
+          size="mini"
+          @click="removeAvatar"
+        >
+          {{ t('profile.avatarRemove') }}
+        </AppButton>
       </view>
     </view>
 
-    <view class="card">
-      <view class="row clickable" @click="onNotifications">
-        <text class="label">{{ t('nav.notifications') }}</text>
-        <view class="entry-side">
-          <text v-if="notifyUnreadCount > 0" class="badge">{{ notifyUnreadLabel }}</text>
-          <text class="value link">></text>
+    <view class="section">
+      <SectionHeader :title="t('profile.workSection')" />
+      <view class="entry-list">
+        <BusinessEntry
+          v-if="showWorkbench"
+          :title="t('workbench.title')"
+          :summary="workbenchBadge"
+          @click="onWorkbench"
+        />
+        <BusinessEntry
+          v-if="showCustomers"
+          :title="t('customers.title')"
+          @click="onCustomers"
+        />
+        <BusinessEntry
+          :title="t('nav.notifications')"
+          :summary="notifyUnreadLabel"
+          @click="onNotifications"
+        />
+        <BusinessEntry
+          v-if="showApprovals"
+          :title="t('approval.title')"
+          :summary="approvalTodoLabel"
+          @click="onApprovals"
+        />
+      </view>
+    </view>
+
+    <view class="section">
+      <SectionHeader :title="t('profile.settingsSection')" />
+      <view class="card">
+        <view class="row clickable" @click="onToggleLang">
+          <text class="label">{{ t('profile.language') }}</text>
+          <text class="value link">
+            {{ locale === 'ko-KR' ? t('common.langZh') : t('common.langKo') }}
+          </text>
+        </view>
+        <view class="row">
+          <text class="label">{{ t('profile.pushStatus') }}</text>
+          <text class="value">{{ t(statusLabelKey) }}</text>
+        </view>
+        <view class="push-actions">
+          <AppButton
+            v-if="systemPermission === 'denied'"
+            variant="secondary"
+            size="mini"
+            @click="openSystemSettings"
+          >
+            {{ t('profile.pushOpenSettings') }}
+          </AppButton>
+          <AppButton
+            v-if="registerStatus === 'failed' || registerStatus === 'idle'"
+            variant="secondary"
+            size="mini"
+            :loading="registerStatus === 'loading'"
+            @click="onRetryPush"
+          >
+            {{ t('profile.pushRetry') }}
+          </AppButton>
         </view>
       </view>
-      <view v-if="showApprovals" class="row clickable" @click="onApprovals">
-        <text class="label">{{ t('approval.title') }}</text>
-        <text class="value link">></text>
-      </view>
     </view>
 
-    <view class="card">
-      <view class="row clickable" @click="onToggleLang">
-        <text class="label">{{ t('profile.language') }}</text>
-        <text class="value link">
-          {{ locale === 'ko-KR' ? t('common.langZh') : t('common.langKo') }}
-        </text>
-      </view>
-    </view>
-
-    <button class="logout-btn" @click="onLogout">{{ t('common.logout') }}</button>
-  </view>
+    <AppButton variant="danger" block @click="onLogout">{{ t('common.logout') }}</AppButton>
+  </AppPage>
 </template>
 
 <script setup>
 import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { useI18n } from 'vue-i18n'
-import { meApi, meAvatarDeleteApi, meAvatarUploadApi, notificationUnreadCountApi } from '../../api/index.js'
+import {
+  approvalSummaryApi,
+  meApi,
+  meAvatarDeleteApi,
+  meAvatarUploadApi,
+  notificationUnreadCountApi,
+  orderAttentionApi,
+} from '../../api/index.js'
+import AppButton from '../../components/app/AppButton.vue'
+import AppPage from '../../components/app/AppPage.vue'
+import BusinessEntry from '../../components/app/BusinessEntry.vue'
+import SectionHeader from '../../components/app/SectionHeader.vue'
+import { useNotificationSettings } from '../../composables/useNotificationSettings.js'
 import { setNavTitle, syncTabBarLocale, toggleLocale } from '../../i18n/index.js'
-import { clearAuth, getUser, isLoggedIn, setAuth } from '../../stores/auth.js'
+import { logoutAndReset } from '../../services/sessionLifecycle.js'
+import { getUser, isLoggedIn, setAuth } from '../../stores/auth.js'
 import { isCustomer } from '../../utils/permissions.js'
-import { isPushRegistered, registerPushDevice, unregisterPushDevice } from '../../utils/push.js'
 import { notifyUnreadCount, refreshApprovalTabBadge, syncNotifyTabBadge } from '../../utils/tabBar.js'
 
 const { t, locale } = useI18n()
 const user = ref(getUser())
-const pushReady = ref(isPushRegistered())
+const approvalTodo = ref(0)
+const workbenchAttention = ref(0)
+const {
+  systemPermission,
+  registerStatus,
+  statusLabelKey,
+  refreshLocalFlags,
+  probeSystemPermission,
+  retryRegister,
+  openSystemSettings,
+} = useNotificationSettings()
 
 const avatarLetter = computed(() => {
   const name = user.value?.first_name || user.value?.username || '?'
   return String(name).trim().slice(0, 1).toUpperCase() || '?'
 })
+
+const displayName = computed(() => user.value?.first_name || user.value?.username || '-')
 
 const profileAvatarStyle = computed(() => {
   if (user.value?.avatar_url) return {}
@@ -125,12 +184,34 @@ const roleLabel = computed(() => {
 })
 
 const showApprovals = computed(() => user.value && !isCustomer(user.value))
+const showWorkbench = computed(() => user.value && !isCustomer(user.value))
+const showCustomers = computed(() => user.value && !isCustomer(user.value))
 
 const notifyUnreadLabel = computed(() => {
   const count = Number(notifyUnreadCount.value) || 0
   if (count <= 0) return ''
   return count > 99 ? '99+' : String(count)
 })
+
+const approvalTodoLabel = computed(() => {
+  const count = Number(approvalTodo.value) || 0
+  if (count <= 0) return ''
+  return count > 99 ? '99+' : String(count)
+})
+
+const workbenchBadge = computed(() => {
+  const count = Number(workbenchAttention.value) || 0
+  if (count <= 0) return ''
+  return count > 99 ? '99+' : String(count)
+})
+
+function onWorkbench() {
+  uni.navigateTo({ url: '/pages/workbench/index' })
+}
+
+function onCustomers() {
+  uni.navigateTo({ url: '/pages/customers/index' })
+}
 
 function onNotifications() {
   uni.navigateTo({ url: '/pages/notifications/index' })
@@ -145,6 +226,39 @@ async function loadNotifyUnread() {
   }
 }
 
+async function loadApprovalTodo() {
+  const role = user.value?.role
+  if (role !== 'admin' && role !== 'purchase') {
+    approvalTodo.value = 0
+    return
+  }
+  try {
+    const res = await approvalSummaryApi()
+    approvalTodo.value = Number(res.data?.todo_count) || 0
+  } catch {
+    approvalTodo.value = 0
+  }
+}
+
+async function loadWorkbenchAttention() {
+  if (!showWorkbench.value) {
+    workbenchAttention.value = 0
+    return
+  }
+  try {
+    const res = await orderAttentionApi({ limit: 0 })
+    const s = res.data?.summary || {}
+    workbenchAttention.value =
+      Number(s.delivery_overdue || 0) +
+      Number(s.delivery_today || 0) +
+      Number(s.delivery_soon || 0) +
+      Number(s.milestone_overdue || 0) +
+      Number(s.milestone_soon || 0)
+  } catch {
+    workbenchAttention.value = 0
+  }
+}
+
 function onApprovals() {
   uni.navigateTo({ url: '/pages/approvals/index' })
 }
@@ -155,18 +269,20 @@ function onToggleLang() {
   syncTabBarLocale()
 }
 
+async function onRetryPush() {
+  const ok = await retryRegister()
+  if (!ok) {
+    uni.showToast({ title: t('profile.pushRegisterFailed'), icon: 'none' })
+  }
+}
+
 function onLogout() {
   uni.showModal({
     title: t('common.logout'),
     content: t('profile.logoutConfirm'),
     success(res) {
       if (!res.confirm) return
-      unregisterPushDevice()
-        .catch(() => {})
-        .finally(() => {
-          clearAuth()
-          uni.reLaunch({ url: '/pages/login/index' })
-        })
+      logoutAndReset({ goLogin: true, keepPendingNotification: false })
     },
   })
 }
@@ -178,133 +294,114 @@ async function reload() {
   }
   try {
     const res = await meApi()
-    if (res.data) {
-      user.value = res.data
-      setAuth({ user: res.data })
-    }
+    applyMe(res.data)
   } catch {
-    user.value = getUser()
+    /* keep cached user */
   }
-  try {
-    await registerPushDevice()
-  } catch {
-    /* ignore */
-  }
-  pushReady.value = isPushRegistered()
-  await loadNotifyUnread()
+  refreshLocalFlags()
+  probeSystemPermission()
+  loadNotifyUnread()
+  loadApprovalTodo()
+  loadWorkbenchAttention()
+  refreshApprovalTabBadge()
 }
 
 onShow(() => {
   setNavTitle('nav.profile')
   syncTabBarLocale()
-  reload().finally(() => {
-    refreshApprovalTabBadge()
-  })
+  reload()
 })
 </script>
 
-<style scoped>
-.page {
-  min-height: 100vh;
-  padding: 24rpx 28rpx calc(120rpx + env(safe-area-inset-bottom));
-  background: #f4f6f8;
-  box-sizing: border-box;
-}
-.card {
-  background: #fff;
-  border-radius: 14rpx;
-  padding: 8rpx 28rpx;
-  margin-bottom: 20rpx;
-}
+<style lang="scss" scoped>
+@import '../../styles/tokens.scss';
+
 .hero {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  gap: $rw-space-md;
   align-items: center;
-  padding: 40rpx 28rpx 36rpx;
+  margin-bottom: $rw-space-md;
+  padding: $rw-space-lg !important;
 }
 .avatar {
   width: 112rpx;
   height: 112rpx;
   border-radius: 50%;
-  background: #1a3a4a;
-  color: #fff;
-  font-size: 44rpx;
-  font-weight: 600;
+  overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: 16rpx;
-  overflow: hidden;
+  color: $rw-paper;
+  font-size: $rw-font-title;
+  font-weight: 700;
 }
 .avatar-img {
-  width: 112rpx;
-  height: 112rpx;
+  width: 100%;
+  height: 100%;
 }
-.avatar-btn {
-  margin-bottom: 12rpx;
-  background: #1a3a4a !important;
-  color: #fff !important;
-}
-.avatar-btn.danger {
-  background: #fff !important;
-  color: #b91c1c !important;
+.hero-text {
+  flex: 1;
+  min-width: 240rpx;
 }
 .username {
-  font-size: 34rpx;
-  font-weight: 600;
-  color: #1a3a4a;
+  display: block;
+  font-size: $rw-font-section;
+  font-weight: 700;
+  color: $rw-brand;
+  word-break: break-word;
 }
-.role {
-  margin-top: 8rpx;
-  font-size: 26rpx;
-  color: #7a8a94;
+.role,
+.email {
+  display: block;
+  margin-top: 6rpx;
+  font-size: $rw-font-aux;
+  color: $rw-muted;
+  word-break: break-word;
+}
+.avatar-actions {
+  width: 100%;
+  display: flex;
+  gap: $rw-space-sm;
+}
+.section {
+  margin-bottom: $rw-space-md;
+}
+.entry-list {
+  display: flex;
+  flex-direction: column;
+  gap: $rw-space-sm;
+}
+.card {
+  background: $rw-paper;
+  border-radius: $rw-radius-card;
+  padding: $rw-space-xs $rw-space-lg;
 }
 .row {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 26rpx 0;
-  border-bottom: 1px solid #eef1f3;
+  gap: $rw-space-md;
+  padding: 28rpx 0;
+  border-bottom: 1px solid $rw-line;
 }
 .row:last-child {
   border-bottom: none;
 }
-.row.clickable:active {
-  opacity: 0.7;
-}
 .label {
-  font-size: 28rpx;
-  color: #5a6a74;
+  font-size: $rw-font-body;
+  color: $rw-text;
 }
 .value {
-  font-size: 28rpx;
-  color: #1a3a4a;
-  max-width: 60%;
-  text-align: right;
+  font-size: $rw-font-aux;
+  color: $rw-muted;
 }
 .value.link {
-  color: #7a8a94;
+  color: $rw-accent;
 }
-.entry-side {
+.push-actions {
   display: flex;
-  align-items: center;
-  gap: 12rpx;
-}
-.badge {
-  min-width: 32rpx;
-  padding: 0 10rpx;
-  height: 32rpx;
-  line-height: 32rpx;
-  border-radius: 16rpx;
-  background: #c45c26;
-  color: #fff;
-  font-size: 20rpx;
-  text-align: center;
-}
-.logout-btn {
-  margin-top: 12rpx;
-  background: #fff !important;
-  color: #b91c1c !important;
-  border-radius: 14rpx !important;
+  gap: $rw-space-sm;
+  padding-bottom: $rw-space-md;
 }
 </style>

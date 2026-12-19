@@ -1,3 +1,4 @@
+import { resetPopupShown } from '@/utils/announcementSession'
 import { defineStore } from 'pinia'
 import { loginApi, meApi, refreshAccessApi } from '@/api'
 
@@ -138,6 +139,7 @@ export const useAuthStore = defineStore('auth', {
       localStorage.removeItem(ACCESS_KEY)
       localStorage.removeItem(REFRESH_KEY)
       localStorage.removeItem(USER_KEY)
+      resetPopupShown()
     },
   },
 })

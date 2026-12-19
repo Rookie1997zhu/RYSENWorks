@@ -225,6 +225,14 @@ class HsApiTests(TestCase):
         self.assertTrue(by_code["010121"]["has_children"])
         self.assertFalse(by_code["0101291000"]["has_children"])
 
+    def test_tree_root_has_no_chapter_00(self):
+        # 源文件里 7~9 位的中间级条目会被左侧补零成 10 位，它们不是“第 00 章”
+        HsCode.objects.create(hs_code="0000307992", name_ko_official="건조한 것")
+        root = self.client.get("/api/hs/tree/")
+        codes = {item["code"] for item in root.data["data"]["items"]}
+        self.assertNotIn("00", codes)
+        self.assertIn("01", codes)
+
     def test_tariffs_keep_multiple_rows_and_filter_date(self):
         current = self.client.get("/api/hs/codes/0101211000/tariffs/", {"date": "2026-06-01"})
         self.assertEqual(len(current.data["data"]["items"]), 2)

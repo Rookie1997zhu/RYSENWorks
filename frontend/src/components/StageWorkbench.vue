@@ -1,17 +1,20 @@
 <template>
   <div class="workbench">
-    <!-- 一键 Ordersheet：仅订单阶段（先于 PI） -->
+    <!-- 四张单据：入口在单据总览，这里只挂载它们的编辑和导入窗口 -->
     <OrdersheetPanel
-      v-if="stage === 'order' && auth.can('ordersheet.view')"
+      v-if="openedPanels.includes('ordersheet') && auth.can('ordersheet.view')"
+      ref="ordersheetPanelRef"
       :order-id="orderId"
       @changed="emit('changed')"
+      @open-pair="onOrdersheetOpenPair"
     />
 
-    <!-- 一键PI：仅订单阶段 -->
     <ProformaInvoicePanel
-      v-if="stage === 'order' && auth.can('pi.view')"
+      v-if="openedPanels.includes('proforma') && auth.can('pi.view')"
+      ref="proformaPanelRef"
       :order-id="orderId"
       @changed="emit('changed')"
+      @open-pair="onProformaOpenPair"
     />
 
     <!-- 采购单提取核对表：采购阶段，仅采购/管理员 -->
@@ -21,16 +24,16 @@
       :order-id="orderId"
     />
 
-    <!-- 一键BOM：仅采购阶段 -->
     <BomPanel
-      v-if="stage === 'purchase' && auth.can('bom.view')"
+      v-if="openedPanels.includes('bom') && auth.can('bom.view')"
+      ref="bomPanelRef"
       :order-id="orderId"
       @changed="onBomChanged"
     />
 
-    <!-- 出货单：仅出货阶段 -->
     <ShipmentPanel
-      v-if="stage === 'shipping' && auth.can('shipment.view')"
+      v-if="openedPanels.includes('shipment') && auth.can('shipment.view')"
+      ref="shipmentPanelRef"
       :order-id="orderId"
       @changed="emit('changed')"
     />
@@ -39,46 +42,30 @@
     <ProductionReportPanel
       v-if="stage === 'production' && !auth.isCustomer"
       :order-id="orderId"
+      @changed="emit('changed')"
     />
     <QualityInspectionPanel
       v-if="stage === 'production' && !auth.isCustomer"
       :order-id="orderId"
+      @changed="emit('changed')"
     />
 
-    <!-- 文件区：点击打开弹窗 -->
-    <section v-if="canViewFiles" class="panel-inner files-entry-section">
-      <button type="button" class="files-entry-btn" @click="filesDialogVisible = true">
-        <span class="files-entry-main">
-          <span class="files-entry-label">{{ t('order.filesOnly') }}</span>
-          <span v-if="filesSummary" class="files-entry-meta muted">{{ filesSummary }}</span>
-        </span>
-        <span class="files-entry-action">{{ t('order.openFiles') }}</span>
-      </button>
-    </section>
-
-    <el-dialog
+    <!-- 文件区：直接显示 -->
+    <StageFileTree
       v-if="canViewFiles"
-      v-model="filesDialogVisible"
-      :title="filesDialogTitle"
-      width="760px"
-      class="files-dialog"
-      destroy-on-close
-    >
-      <StageFileTree
-        :order-id="orderId"
-        :stage="stage"
-        :can-review="canReview"
-        in-dialog
-        @changed="onFilesChanged"
-        @loaded="onFilesLoaded"
-      />
-    </el-dialog>
+      :order-id="orderId"
+      :stage="stage"
+      :can-review="canReview"
+      @changed="onFilesChanged"
+    />
 
+    <slot />
 
     <!-- 留言区：全阶段共用 -->
     <section class="comments panel-inner">
       <div class="section-head">
         <h3>{{ t('order.comments') }}</h3>
+        <span class="erp-pill stage-purchase">{{ t('order.commentsShared') }}</span>
         <SearchCapsule
           v-model="commentSearch"
           :placeholder="t('common.search')"
@@ -209,7 +196,7 @@
 </template>
 
 <script setup>
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import {
@@ -229,7 +216,6 @@ import OrdersheetPanel from '@/components/OrdersheetPanel.vue'
 import PurchasePoExtractPanel from '@/components/PurchasePoExtractPanel.vue'
 import ProductionReportPanel from '@/components/ProductionReportPanel.vue'
 import QualityInspectionPanel from '@/components/QualityInspectionPanel.vue'
-import { prefetchUniver } from '@/composables/prefetchUniver'
 import { useAuthStore } from '@/stores/auth'
 import { downloadFile } from '@/utils/fileDownload'
 import { formatDateTime } from '@/utils/formatDateTime'
@@ -255,11 +241,52 @@ const sending = ref(false)
 const replyToId = ref(null)
 const commentEditorRef = ref(null)
 const translationMap = ref({})
-const filesDialogVisible = ref(false)
-const filesSummary = ref('')
 
 const purchasePoPanelRef = ref(null)
+const ordersheetPanelRef = ref(null)
+const proformaPanelRef = ref(null)
+const bomPanelRef = ref(null)
+const shipmentPanelRef = ref(null)
+const orderDocuments = inject('orderDocuments', null)
+
+const PANEL_REF = {
+  ordersheet: ordersheetPanelRef,
+  proforma: proformaPanelRef,
+  bom: bomPanelRef,
+  shipment: shipmentPanelRef,
+}
+// 第一次用到某张单据时才挂载它的面板
+const openedPanels = ref([])
+
+async function documentPanel(kind) {
+  if (!openedPanels.value.includes(kind)) {
+    openedPanels.value = [...openedPanels.value, kind]
+    await nextTick()
+  }
+  return PANEL_REF[kind].value
+}
+
+watch(
+  () => props.orderId,
+  () => {
+    openedPanels.value = []
+  },
+)
+
+defineExpose({ documentPanel })
 let commentsLoadSeq = 0
+
+function onOrdersheetOpenPair(result) {
+  const pairId = result?.pair_proforma
+  if (!pairId) return
+  orderDocuments?.open('proforma', pairId)
+}
+
+function onProformaOpenPair(result) {
+  const pairId = result?.pair_ordersheet
+  if (!pairId) return
+  orderDocuments?.open('ordersheet', pairId)
+}
 
 let univerIdleHandle = null
 let univerIdleViaTimeout = false
@@ -267,7 +294,6 @@ let univerIdleViaTimeout = false
 onMounted(() => {
   const run = () => {
     univerIdleHandle = null
-    prefetchUniver(locale.value).catch(() => {})
   }
   if (typeof window.requestIdleCallback === 'function') {
     univerIdleViaTimeout = false
@@ -298,28 +324,13 @@ const composerPlaceholder = computed(() => {
   return t('common.commentPlaceholder')
 })
 
-const filesDialogTitle = computed(() => {
-  const stageLabel = t(`order.stages.${props.stage}`)
-  return `${t('order.filesDialogTitle')} · ${stageLabel}`
-})
-
-function onFilesLoaded({ folderCount, fileCount }) {
-  filesSummary.value = t('order.filesSummary', {
-    folders: folderCount,
-    files: fileCount,
-  })
-}
-
 function refreshPurchasePoExtract() {
   purchasePoPanelRef.value?.reload?.()
 }
 
 function onFilesChanged(payload) {
-  if (payload?.summary) {
-    onFilesLoaded(payload.summary)
-  }
   refreshPurchasePoExtract()
-  emit('changed')
+  // 文件区变更只刷新采购提取，不向订单详情/列表冒泡，避免左侧整表刷新
 }
 
 function onBomChanged() {
@@ -329,9 +340,8 @@ function onBomChanged() {
 
 function stripHtml(html) {
   if (!html) return ''
-  const div = document.createElement('div')
-  div.innerHTML = html
-  return div.textContent || div.innerText || ''
+  // 用 DOMParser：往页面文档的元素里塞 HTML 会触发图片加载和事件
+  return new DOMParser().parseFromString(html, 'text/html').body.textContent || ''
 }
 
 const threadedComments = computed(() => {
@@ -514,20 +524,9 @@ watch(
   () => {
     translationMap.value = {}
     replyToId.value = null
-    filesSummary.value = ''
-    filesDialogVisible.value = false
     load()
   },
   { immediate: true },
-)
-
-watch(
-  () => props.stage,
-  () => {
-    // 附件计数改由打开文件弹窗后 StageFileTree @loaded 回填，避免首屏拉全量
-    filesSummary.value = ''
-    filesDialogVisible.value = false
-  },
 )
 </script>
 
@@ -536,9 +535,16 @@ watch(
   display: grid;
   gap: 16px;
 }
-.panel-inner {
-  border-top: 1px solid var(--erp-border);
-  padding-top: 16px;
+.workbench {
+  grid-template-columns: minmax(0, 1fr);
+}
+.workbench > .panel-inner {
+  margin: 0;
+  padding: 16px 18px;
+  border: 1px solid var(--erp-border);
+  border-radius: 12px;
+  background: var(--erp-panel);
+  box-shadow: var(--erp-shadow-panel);
 }
 .section-head {
   display: flex;
@@ -575,7 +581,6 @@ watch(
 .comment-list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
   margin-bottom: 12px;
   max-height: 420px;
   overflow: auto;
@@ -583,17 +588,14 @@ watch(
 .comment-thread {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 4px;
-  border-radius: 10px;
+  padding: 0 4px;
+  border-bottom: 1px solid #edf1f2;
 }
 .comment-thread.is-reply-target {
-  background: var(--erp-accent-soft, #ccfbf1);
+  background: var(--erp-accent-soft);
 }
 .comment-item {
-  background: #f8fafc;
-  border-radius: 8px;
-  padding: 10px 12px;
+  padding: 12px 0;
 }
 .comment-row {
   display: flex;
@@ -612,7 +614,7 @@ watch(
   color: #fff;
   font-size: 14px;
   font-weight: 600;
-  background: #0f766e;
+  background: var(--erp-accent, #007e73);
 }
 .comment-avatar img {
   width: 100%;
@@ -637,7 +639,7 @@ watch(
   margin: 0 1px;
   border-radius: 4px;
   background: #ecfdf5;
-  color: #0f766e;
+  color: var(--erp-accent, #007e73);
   font-weight: 600;
 }
 .comment-head {
@@ -698,45 +700,6 @@ watch(
   display: flex;
   justify-content: flex-end;
 }
-.files-entry-btn {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 14px;
-  border: 1px solid var(--erp-border);
-  border-radius: 10px;
-  background: #f8fafc;
-  cursor: pointer;
-  text-align: left;
-  transition: border-color 0.15s ease, background 0.15s ease;
-}
-.files-entry-btn:hover {
-  border-color: var(--erp-accent);
-  background: var(--erp-accent-soft, #ccfbf1);
-}
-.files-entry-main {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-.files-entry-label {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--erp-ink);
-}
-.files-entry-meta {
-  font-size: 13px;
-}
-.files-entry-action {
-  flex-shrink: 0;
-  font-size: 13px;
-  color: var(--erp-accent);
-  font-weight: 600;
-}
-
 @media (max-width: 768px) {
   .section-head .search-capsule {
     width: 100%;

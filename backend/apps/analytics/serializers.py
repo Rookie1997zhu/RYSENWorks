@@ -52,7 +52,11 @@ class BehaviorEventInputSerializer(serializers.Serializer):
 class BehaviorEventBatchSerializer(serializers.Serializer):
     session_key = serializers.CharField(max_length=64, required=False, allow_blank=True, default="")
     client = serializers.ChoiceField(
-        choices=[BehaviorEvent.Client.WEB, BehaviorEvent.Client.MINIAPP],
+        choices=[
+            BehaviorEvent.Client.WEB,
+            BehaviorEvent.Client.MINIAPP,
+            BehaviorEvent.Client.ANDROID,
+        ],
         required=False,
         default=BehaviorEvent.Client.WEB,
     )

@@ -63,6 +63,11 @@ function removeRow(index) {
 </script>
 
 <style scoped>
+/* 窄屏下让表格在自身内部横向滚动 */
+.line-items {
+  width: 100%;
+  min-width: 0;
+}
 .line-foot {
   display: flex;
   justify-content: space-between;

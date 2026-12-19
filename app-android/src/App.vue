@@ -1,8 +1,10 @@
 <script>
 import { startArrivalUnreadPolling, stopArrivalUnreadPolling } from './utils/arrivalUnread.js'
-import { installPushClickHandler, registerPushDevice } from './utils/push.js'
+import { installPushClickHandler } from './utils/push.js'
 import { isLoggedIn } from './stores/auth.js'
 import { refreshApprovalTabBadge } from './utils/tabBar.js'
+import { consumePendingNotificationNavigation } from './services/notificationNavigation.js'
+import { registerPushSingleFlight } from './services/sessionLifecycle.js'
 
 export default {
   onLaunch() {
@@ -12,7 +14,8 @@ export default {
     refreshApprovalTabBadge()
     startArrivalUnreadPolling()
     if (isLoggedIn()) {
-      registerPushDevice().catch(() => {})
+      registerPushSingleFlight().catch(() => {})
+      consumePendingNotificationNavigation()
     }
   },
   onHide() {

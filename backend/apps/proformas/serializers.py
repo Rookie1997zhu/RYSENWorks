@@ -7,7 +7,12 @@ from rest_framework import serializers
 from apps.catalog.models import Customer
 from apps.common.oss_storage import scheduleStorageDeletesAfterCommit
 from apps.inventory.models import StockItem
-from apps.proformas.models import ProformaImage, ProformaInvoice, ProformaInvoiceItem
+from apps.proformas.models import (
+    ProformaImage,
+    ProformaInvoice,
+    ProformaInvoiceItem,
+    ProformaItemImage,
+)
 
 
 def toDecimal(value, default="0") -> Decimal:
@@ -112,6 +117,10 @@ class ProformaInvoiceItemSerializer(serializers.ModelSerializer):
     image_id = serializers.IntegerField(required=False, allow_null=True)
     stock_item_detail = serializers.SerializerMethodField()
     image_url = serializers.SerializerMethodField()
+    extra_image_ids = serializers.ListField(
+        child=serializers.IntegerField(), required=False, allow_empty=True
+    )
+    extra_image_urls = serializers.SerializerMethodField()
     total = serializers.SerializerMethodField()
     total_real = serializers.SerializerMethodField()
     profit = serializers.SerializerMethodField()
@@ -123,10 +132,13 @@ class ProformaInvoiceItemSerializer(serializers.ModelSerializer):
         fields = (
             "id",
             "line_no",
+            "source_line_no",
             "stock_item",
             "stock_item_detail",
             "image_id",
             "image_url",
+            "extra_image_ids",
+            "extra_image_urls",
             "model_name",
             "specification",
             "end_customer",
@@ -134,6 +146,7 @@ class ProformaInvoiceItemSerializer(serializers.ModelSerializer):
             "unit_price",
             "real_price",
             "remark",
+            "picture_text",
             "total",
             "total_real",
             "profit",
@@ -143,6 +156,7 @@ class ProformaInvoiceItemSerializer(serializers.ModelSerializer):
         read_only_fields = (
             "stock_item_detail",
             "image_url",
+            "extra_image_urls",
             "total",
             "total_real",
             "profit",
@@ -185,6 +199,30 @@ class ProformaInvoiceItemSerializer(serializers.ModelSerializer):
         if request:
             return request.build_absolute_uri(url)
         return url
+
+    def get_extra_image_urls(self, obj):
+        request = self.context.get("request")
+        urls = []
+        for link in obj.extra_images.select_related("image").all():
+            if not link.image_id or not link.image or not link.image.file:
+                continue
+            try:
+                url = link.image.file.url
+            except Exception:
+                continue
+            if request:
+                url = request.build_absolute_uri(url)
+            urls.append(url)
+        return urls
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data["extra_image_ids"] = list(
+            instance.extra_images.order_by("sort_order", "id").values_list(
+                "image_id", flat=True
+            )
+        )
+        return data
 
     def _stockImageUrl(self, stock):
         request = self.context.get("request")
@@ -237,6 +275,14 @@ class ProformaInvoiceSerializer(serializers.ModelSerializer):
             "offer_note",
             "payment_terms",
             "remark",
+            "exchange_rate",
+            "order_amount_krw",
+            "freight_note",
+            "freight_amount",
+            "side_schedule_note",
+            "side_owner_note",
+            "side_payment_note",
+            "side_shipping_note",
             "status",
             "generation_status",
             "generation_error",
@@ -276,9 +322,24 @@ class ProformaInvoiceSerializer(serializers.ModelSerializer):
                 {"image_id": f"图片不存在或不属于当前 PI: {image_id}"}
             ) from exc
 
+    def _syncExtraImages(self, item, image_ids, proforma):
+        item.extra_images.all().delete()
+        for sort_order, image_id in enumerate(image_ids or [], start=1):
+            image = self._resolveImage(proforma, image_id)
+            if image is None:
+                continue
+            ProformaItemImage.objects.create(
+                item=item, image=image, sort_order=sort_order
+            )
+
     def _gcOrphanImages(self, proforma):
         used = set(
             proforma.items.exclude(image_id=None).values_list("image_id", flat=True)
+        )
+        used.update(
+            ProformaItemImage.objects.filter(item__proforma=proforma).values_list(
+                "image_id", flat=True
+            )
         )
         orphans = list(proforma.images.exclude(id__in=used))
         names = [o.file.name for o in orphans if o.file]
@@ -292,14 +353,18 @@ class ProformaInvoiceSerializer(serializers.ModelSerializer):
             payload = dict(raw)
             item_id = payload.pop("id", None)
             image_id = payload.pop("image_id", serializers.empty)
+            extra_image_ids = payload.pop("extra_image_ids", serializers.empty)
             payload.pop("stock_item_detail", None)
             payload.pop("image_url", None)
+            payload.pop("extra_image_urls", None)
             payload.pop("total", None)
             payload.pop("total_real", None)
             payload.pop("profit", None)
             payload.pop("profit_total", None)
             payload.pop("percentage", None)
             payload["line_no"] = payload.get("line_no") or idx
+            payload["source_line_no"] = (payload.get("source_line_no") or "")[:32]
+            payload["picture_text"] = (payload.get("picture_text") or "")[:500]
 
             stock_item = payload.get("stock_item")
             if isinstance(stock_item, int):
@@ -342,6 +407,8 @@ class ProformaInvoiceSerializer(serializers.ModelSerializer):
                     proforma=proforma, image=image, **payload
                 )
                 keep_ids.append(item.id)
+            if extra_image_ids is not serializers.empty:
+                self._syncExtraImages(item, extra_image_ids, proforma)
         proforma.items.exclude(id__in=keep_ids).delete()
         self._gcOrphanImages(proforma)
 

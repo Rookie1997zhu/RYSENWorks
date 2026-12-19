@@ -519,6 +519,7 @@ def generateAndAttachDocuments(shipment_id: int, user_id: int | None) -> list[in
                     order=shipment.order,
                     stage=Order.Stage.SHIPPING,
                     original_name=marked,
+                    file_size=len(content) if content is not None else None,
                     is_image=False,
                     display_zone=StageAttachment.DisplayZone.PANEL,
                     conversion_status=StageAttachment.ConversionStatus.PENDING,

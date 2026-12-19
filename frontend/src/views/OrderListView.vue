@@ -1,7 +1,7 @@
 <template>
   <div class="page">
     <div class="header-row">
-      <h2 class="page-title">{{ auth.isCustomer ? t('nav.myOrders') : t('order.list') }}</h2>
+      <h2 class="page-title">{{ auth.isCustomer ? t('nav.myOrders') : t('order.list') }}<small class="page-sub">{{ t('pageSub.orders') }}</small></h2>
       <div class="header-tools">
         <el-button v-if="auth.canManageOrders" type="primary" @click="openCreate">{{ t('order.create') }}</el-button>
       </div>
@@ -33,10 +33,63 @@
       <div class="list-pane panel" :style="listPaneStyle">
         <div class="tabs-row">
           <el-tabs v-model="query.tab" class="order-tabs">
-            <el-tab-pane :label="t('order.tabActive')" name="active" />
-            <el-tab-pane :label="t('order.tabDone')" name="done" />
+            <el-tab-pane
+              v-for="tab in listTabs"
+              :key="tab.name"
+              :label="tab.name === query.tab && !loading ? `${tab.label} ${pagination.count}` : tab.label"
+              :name="tab.name"
+            />
           </el-tabs>
-          <div class="tabs-tools">
+          <div class="view-toggle">
+            <button
+              type="button"
+              class="view-btn"
+              :class="{ on: listViewMode === 'table' }"
+              @click="setListViewMode('table')"
+            >
+              <el-icon><List /></el-icon>{{ t('order.viewList') }}
+            </button>
+            <button
+              type="button"
+              class="view-btn"
+              :class="{ on: listViewMode === 'cover' }"
+              @click="setListViewMode('cover')"
+            >
+              <el-icon><Grid /></el-icon>{{ t('order.viewCover') }}
+            </button>
+          </div>
+        </div>
+        <div class="filter-row">
+          <SearchCapsule
+            v-model="listSearch"
+            :placeholder="t('order.listSearchPlaceholder')"
+            :button-label="t('common.search')"
+            @search="onOrderSearch"
+          />
+          <select
+            v-if="showPhaseFilter"
+            class="filter-select"
+            :value="phaseValue"
+            :aria-label="t('order.filter.stageLabel')"
+            @change="onPhaseChange($event.target.value)"
+          >
+            <option v-for="opt in phaseOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+          </select>
+          <select
+            v-if="showDueFilter"
+            v-model="query.due"
+            class="filter-select"
+            :aria-label="t('order.filter.dueLabel')"
+          >
+            <option v-for="opt in dueOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+          </select>
+          <el-switch
+            v-model="groupByCustomer"
+            class="group-by-customer-switch"
+            :active-text="t('order.groupByCustomer')"
+            @change="onGroupByCustomerChange"
+          />
+          <div class="sort-tools">
             <el-select
               v-model="listSortField"
               class="sort-select"
@@ -54,112 +107,127 @@
               <el-option :label="t('order.sortAsc')" value="ascending" />
               <el-option :label="t('order.sortDesc')" value="descending" />
             </el-select>
-            <SearchCapsule
-              v-model="listSearch"
-              :placeholder="t('common.search')"
-              :button-label="t('common.search')"
-              @search="onOrderSearch"
-            />
-            <el-button-group class="view-toggle">
-              <el-tooltip :content="t('order.viewList')" placement="top">
-                <el-button
-                  :type="listViewMode === 'table' ? 'primary' : 'default'"
-                  @click="setListViewMode('table')"
-                >
-                  <el-icon><List /></el-icon>
-                </el-button>
-              </el-tooltip>
-              <el-tooltip :content="t('order.viewCover')" placement="top">
-                <el-button
-                  :type="listViewMode === 'cover' ? 'primary' : 'default'"
-                  @click="setListViewMode('cover')"
-                >
-                  <el-icon><Grid /></el-icon>
-                </el-button>
-              </el-tooltip>
-            </el-button-group>
           </div>
         </div>
         <div class="table-scroll" v-loading="loading">
           <el-table
             v-if="listViewMode === 'table'"
             ref="orderTableRef"
+            :key="isCompact ? 'compact' : 'full'"
             :data="orders"
             highlight-current-row
             :row-class-name="rowClassName"
             @row-click="selectOrder"
             @sort-change="onSortChange"
-            style="cursor: pointer"
+            class="order-table"
           >
             <el-table-column
-              prop="order_no"
+              prop="name"
               sortable="custom"
-              :label="t('order.orderNo')"
-              min-width="160"
+              :label="t('order.productOrder')"
+              :min-width="isCompact ? 180 : 260"
             >
               <template #default="{ row }">
-                <span class="order-no-cell">
-                  <span v-if="(row.unread_count || 0) > 0" class="unread-badge">
-                    {{ row.unread_count > 99 ? '99+' : row.unread_count }}
-                  </span>
-                  <span v-if="row.has_unread_mention || row.has_unread_reply" class="unread-hints">
-                    <span v-if="row.has_unread_mention">{{ t('order.unreadMentionHint') }}</span>
-                    <span v-if="row.has_unread_mention && row.has_unread_reply"> · </span>
-                    <span v-if="row.has_unread_reply">{{ t('order.unreadReplyHint') }}</span>
-                  </span>
-                  {{ row.order_no }}
-                </span>
+                <div class="product-cell">
+                  <div class="thumb" @click.stop="row.cover_image_url ? null : selectOrder(row)">
+                    <el-image
+                      v-if="row.cover_image_url"
+                      :src="row.cover_image_url"
+                      :preview-src-list="[row.cover_image_url]"
+                      preview-teleported
+                      fit="cover"
+                      lazy
+                    />
+                    <el-icon v-else><Picture /></el-icon>
+                  </div>
+                  <div class="product-text">
+                    <strong>{{ row.name || row.order_no }}</strong>
+                    <span class="sub">
+                      <span v-if="(row.unread_count || 0) > 0" class="unread-badge">
+                        {{ row.unread_count > 99 ? '99+' : row.unread_count }}
+                      </span>
+                      {{ row.order_no }}
+                    </span>
+                    <span v-if="row.has_unread_mention || row.has_unread_reply" class="unread-hints">
+                      <span v-if="row.has_unread_mention">{{ t('order.unreadMentionHint') }}</span>
+                      <span v-if="row.has_unread_mention && row.has_unread_reply"> · </span>
+                      <span v-if="row.has_unread_reply">{{ t('order.unreadReplyHint') }}</span>
+                    </span>
+                    <span v-if="row.requirement && !isCompact" class="sub requirement" :title="row.requirement">
+                      {{ row.requirement }}
+                    </span>
+                  </div>
+                </div>
               </template>
             </el-table-column>
             <el-table-column
-              prop="requirement"
-              sortable="custom"
-              :label="t('order.condition')"
-              min-width="120"
-              show-overflow-tooltip
+              v-if="!isCompact"
+              :label="auth.isCustomer ? t('order.endCustomer') : t('order.customerPair')"
+              min-width="170"
             >
-              <template #default="{ row }">{{ row.requirement || '—' }}</template>
+              <template #default="{ row }">
+                <div class="product-text">
+                  <template v-if="!auth.isCustomer">
+                    <strong>{{ row.customer_detail?.name || '—' }}</strong>
+                    <span class="sub">{{ row.end_customer_detail?.name || '—' }}</span>
+                  </template>
+                  <strong v-else>{{ row.end_customer_detail?.name || '—' }}</strong>
+                </div>
+              </template>
             </el-table-column>
             <el-table-column
-              v-if="!auth.isCustomer"
-              prop="customer"
-              :label="t('order.orderingCustomer')"
-              min-width="120"
-            >
-              <template #default="{ row }">{{ row.customer_detail?.name || '—' }}</template>
-            </el-table-column>
-            <el-table-column prop="end_customer" :label="t('order.endCustomer')" min-width="120">
-              <template #default="{ row }">{{ row.end_customer_detail?.name || '—' }}</template>
-            </el-table-column>
-            <el-table-column prop="name" sortable="custom" :label="t('order.name')" min-width="140">
-              <template #default="{ row }">{{ row.name || row.order_no }}</template>
-            </el-table-column>
-            <el-table-column
+              v-if="!isCompact"
               prop="delivery_date"
               sortable="custom"
               :label="t('order.deliveryDate')"
-              width="120"
+              width="125"
             />
-            <el-table-column prop="current_stage" sortable="custom" :label="t('order.stage')" width="100">
-              <template #default="{ row }">{{ t(`order.stages.${row.current_stage}`) }}</template>
-            </el-table-column>
-            <el-table-column v-if="!auth.isCustomer" :label="t('arrival.ready')" width="110">
+            <el-table-column
+              v-if="!isCompact"
+              prop="current_stage"
+              sortable="custom"
+              :label="t('order.stage')"
+              width="120"
+            >
               <template #default="{ row }">
-                <el-tag v-if="arrivalBadge(row)?.kind === 'ready'" type="success" size="small">{{ t('arrival.ready') }}</el-tag>
-                <el-tag v-else-if="arrivalBadge(row)?.kind === 'short'" type="warning" size="small">
-                  {{ t('arrival.short', { count: arrivalBadge(row).count }) }}
-                </el-tag>
+                <span class="erp-pill" :class="`stage-${row.current_stage}`">
+                  {{ t(`order.stages.${row.current_stage}`) }}
+                </span>
+              </template>
+            </el-table-column>
+            <el-table-column v-if="!isCompact && !auth.isCustomer" :label="t('order.readyRate')" width="170">
+              <template #default="{ row }">
+                <div v-if="readyRate(row) != null" class="erp-meter" :title="arrivalText(row)">
+                  <span class="erp-meter-track">
+                    <span
+                      class="erp-meter-fill"
+                      :class="{ low: readyRate(row) < 80 }"
+                      :style="{ width: `${readyRate(row)}%` }"
+                    />
+                  </span>
+                  <b>{{ readyRate(row) }}%</b>
+                </div>
                 <span v-else class="muted">—</span>
               </template>
             </el-table-column>
-            <el-table-column
-              v-if="auth.canEditOrders"
-              :label="t('common.actions')"
-              width="100"
-              fixed="right"
-            >
+            <el-table-column v-if="!isCompact && showDocColumn" :label="t('order.documents')" width="216">
               <template #default="{ row }">
-                <el-button size="small" @click.stop="openEdit(row)">{{ t('order.edit') }}</el-button>
+                <div v-if="docFlags(row).length" class="doc-chips">
+                  <span v-for="doc in docFlags(row)" :key="doc.name" class="doc-chip" :class="doc.tone">
+                    {{ doc.name }} {{ doc.mark }}
+                  </span>
+                </div>
+                <span v-else class="muted">—</span>
+              </template>
+            </el-table-column>
+            <el-table-column :label="t('order.deliveryStatus')" :width="isCompact ? 110 : 130">
+              <template #default="{ row }">
+                <span class="erp-pill" :class="deliveryStatus(row).tone">{{ deliveryStatus(row).text }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column v-if="auth.canEditOrders" width="70" align="right">
+              <template #default="{ row }">
+                <el-button link type="primary" @click.stop="openEdit(row)">{{ t('order.edit') }}</el-button>
               </template>
             </el-table-column>
           </el-table>
@@ -195,28 +263,43 @@
                   <span v-if="row.has_unread_reply">{{ t('order.unreadReplyHint') }}</span>
                 </p>
                 <p class="cover-title" :title="`${row.order_no} ${row.name || ''}`">
-                  <strong>{{ row.order_no }}</strong>
-                  <span v-if="row.name"> · {{ row.name }}</span>
+                  <strong>{{ row.name || row.order_no }}</strong>
                 </p>
                 <p class="cover-meta muted">
-                  <template v-if="!auth.isCustomer">
-                    <span>{{ row.customer_detail?.name || '—' }}</span>
-                    <span v-if="row.end_customer_detail?.name">·</span>
-                  </template>
-                  <span v-if="row.end_customer_detail?.name">{{ row.end_customer_detail.name }}</span>
-                  <span v-if="row.end_customer_detail?.name">·</span>
-                  <span>{{ row.delivery_date || '—' }}</span>
-                  <span>·</span>
-                  <span>{{ t(`order.stages.${row.current_stage}`) }}</span>
+                  <span>{{ row.order_no }}</span>
                   <template v-if="!auth.isCustomer">
                     <span>·</span>
-                    <el-tag v-if="arrivalBadge(row)?.kind === 'ready'" type="success" size="small">{{ t('arrival.ready') }}</el-tag>
-                    <el-tag v-else-if="arrivalBadge(row)?.kind === 'short'" type="warning" size="small">
-                      {{ t('arrival.short', { count: arrivalBadge(row).count }) }}
-                    </el-tag>
-                    <span v-else>—</span>
+                    <span>{{ row.customer_detail?.name || '—' }}</span>
                   </template>
+                  <template v-if="row.end_customer_detail?.name">
+                    <span>·</span>
+                    <span>{{ row.end_customer_detail.name }}</span>
+                  </template>
+                  <span>·</span>
+                  <span>{{ row.delivery_date || '—' }}</span>
                 </p>
+                <div class="cover-tags">
+                  <span class="erp-pill" :class="`stage-${row.current_stage}`">
+                    {{ t(`order.stages.${row.current_stage}`) }}
+                  </span>
+                  <span class="erp-pill" :class="deliveryStatus(row).tone">{{ deliveryStatus(row).text }}</span>
+                </div>
+                <div v-if="!auth.isCustomer && readyRate(row) != null" class="erp-meter" :title="arrivalText(row)">
+                  <span class="erp-meter-track">
+                    <span
+                      class="erp-meter-fill"
+                      :class="{ low: readyRate(row) < 80 }"
+                      :style="{ width: `${readyRate(row)}%` }"
+                    />
+                  </span>
+                  <b>{{ readyRate(row) }}%</b>
+                </div>
+                <div v-if="showDocColumn && docFlags(row).length" class="doc-chips cover-docs">
+                  <small class="muted">{{ t('order.documents') }}</small>
+                  <span v-for="doc in docFlags(row)" :key="doc.name" class="doc-chip" :class="doc.tone">
+                    {{ doc.name }} {{ doc.mark }}
+                  </span>
+                </div>
                 <div v-if="auth.canEditOrders" class="cover-actions">
                   <el-button size="small" @click.stop="openEdit(row)">{{ t('order.edit') }}</el-button>
                 </div>
@@ -224,8 +307,19 @@
             </article>
           </div>
         </div>
-        <div ref="listSentinel" class="list-sentinel">
-          <span v-if="loadingMore" class="muted">{{ t('common.loading') }}</span>
+        <div class="list-pager">
+          <span class="muted">
+            {{ t('order.pagerSummary', { count: pagination.count, page: listPage, pages: pageCount }) }}
+          </span>
+          <el-pagination
+            v-model:current-page="listPage"
+            :page-size="PAGE_SIZE"
+            :total="pagination.count"
+            layout="prev, pager, next"
+            background
+            small
+            @current-change="onListPageChange"
+          />
         </div>
       </div>
 
@@ -282,32 +376,40 @@
             :text="t('order.customerEmptyHint')"
           />
         </el-form-item>
-        <el-form-item :label="t('order.endCustomer')">
-          <el-select
-            v-model="form.end_customer"
-            filterable
-            clearable
-            style="width: 100%"
-            :placeholder="t('order.endCustomerPlaceholder')"
-            :disabled="!form.customer"
-          >
-            <el-option
-              v-for="ec in availableEndCustomers"
-              :key="ec.id"
-              :label="ec.name"
-              :value="ec.id"
-            />
+        <el-form-item v-if="canSeeSampleOrders && !editingId" :label="t('order.orderType')" prop="order_type">
+          <el-select v-model="form.order_type" style="width: 100%">
+            <el-option :label="t('order.typeProduction')" value="production" />
+            <el-option :label="t('order.typeSample')" value="sample" />
           </el-select>
-          <EmptyState
-            v-if="form.customer && !availableEndCustomers.length"
-            class="start-hint"
-            size="inline"
-            :text="t('order.endCustomerEmptyHint')"
-          />
         </el-form-item>
-        <el-form-item :label="t('order.requirement')">
-          <el-input v-model="form.requirement" type="textarea" :rows="2" />
-        </el-form-item>
+        <template v-if="!isSampleForm">
+          <el-form-item :label="t('order.endCustomer')">
+            <el-select
+              v-model="form.end_customer"
+              filterable
+              clearable
+              style="width: 100%"
+              :placeholder="t('order.endCustomerPlaceholder')"
+              :disabled="!form.customer"
+            >
+              <el-option
+                v-for="ec in availableEndCustomers"
+                :key="ec.id"
+                :label="ec.name"
+                :value="ec.id"
+              />
+            </el-select>
+            <EmptyState
+              v-if="form.customer && !availableEndCustomers.length"
+              class="start-hint"
+              size="inline"
+              :text="t('order.endCustomerEmptyHint')"
+            />
+          </el-form-item>
+          <el-form-item :label="t('order.requirement')">
+            <el-input v-model="form.requirement" type="textarea" :rows="2" />
+          </el-form-item>
+        </template>
         <el-form-item v-if="editingId && !duplicateSourceId" :label="t('order.orderNo')" prop="order_no">
           <el-input
             v-model="form.order_no"
@@ -328,10 +430,43 @@
         <el-form-item :label="t('order.name')" prop="name">
           <el-input v-model="form.name" />
         </el-form-item>
-        <el-form-item :label="t('order.deliveryDate')" prop="delivery_date">
+        <el-form-item :label="isSampleForm ? t('order.sampleArrivalDate') : t('order.deliveryDate')" prop="delivery_date">
           <el-date-picker v-model="form.delivery_date" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
           <p v-if="!editingId" class="muted start-hint">{{ t('order.startDateAutoHint') }}</p>
         </el-form-item>
+        <template v-if="isSampleForm">
+          <el-form-item :label="t('order.sampleCost')">
+            <el-input-number
+              v-model="form.sample_cost"
+              :min="0"
+              :precision="2"
+              :controls="false"
+              style="width: 100%"
+            />
+          </el-form-item>
+          <el-form-item :label="t('order.sampleShippingFee')">
+            <el-input-number
+              v-model="form.sample_shipping_fee"
+              :min="0"
+              :precision="2"
+              :controls="false"
+              style="width: 100%"
+            />
+          </el-form-item>
+          <el-form-item v-if="!editingId" :label="t('order.samplePhotos')">
+            <el-upload
+              multiple
+              accept="image/*"
+              :auto-upload="false"
+              :file-list="samplePhotoFileList"
+              :on-change="onSamplePhotoChange"
+              :on-remove="onSamplePhotoRemove"
+            >
+              <el-button size="small">{{ t('order.samplePhotosPick') }}</el-button>
+            </el-upload>
+            <p class="muted start-hint">{{ t('order.samplePhotosHint') }}</p>
+          </el-form-item>
+        </template>
         <el-form-item
           v-if="deliveryDateChanged"
           :label="t('order.deliveryChange.reason')"
@@ -349,8 +484,8 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">{{ t('common.cancel') }}</el-button>
-        <el-button type="primary" :loading="saving" @click="submitForm">{{ t('common.confirm') }}</el-button>
+        <el-button @click="dialogVisible = false" :disabled="saving">{{ t('common.cancel') }}</el-button>
+        <el-button type="primary" :loading="saving" :disabled="saving" @click="submitForm">{{ t('common.confirm') }}</el-button>
       </template>
     </el-dialog>
   </div>
@@ -361,7 +496,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch, nextTick } 
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Grid, List } from '@element-plus/icons-vue'
+import { Grid, List, Picture } from '@element-plus/icons-vue'
 import {
   customerListApi,
   notificationReadOrderApi,
@@ -372,12 +507,14 @@ import {
   arrivalOrderStatusApi,
   orderListApi,
   orderUpdateApi,
+  stageUploadApi,
 } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 import OrderDetailPanel from '@/components/OrderDetailPanel.vue'
 import SearchCapsule from '@/components/SearchCapsule.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import { extractFirstImageSrc } from '@/utils/orderCover'
+import { formatAttentionOffset } from '@/utils/attention'
 import {
   fromOrderingParam,
   toOrderingParam,
@@ -387,6 +524,7 @@ import {
 const SPLIT_RATIO_KEY = 'erp.orderSplitRatio'
 const VIEW_MODE_KEY = 'erp.orderListViewMode'
 const SORT_KEY = 'erp.orderListSort'
+const GROUP_BY_CUSTOMER_KEY = 'erp.orderListGroupByCustomer'
 const ATTENTION_BANNER_DISMISS_KEY = 'erp.attention.banner.dismissed'
 const TOOLBAR_SORT_FIELDS = new Set(['order_no', 'delivery_date'])
 const ORDER_SORT_FIELDS = new Set([
@@ -397,6 +535,7 @@ const ORDER_SORT_FIELDS = new Set([
   'current_stage',
   'created_at',
 ])
+const TABLE_SORT_COLUMNS = new Set(['name', 'delivery_date', 'current_stage'])
 const SPLIT_MIN = 0.28
 const SPLIT_MAX = 0.7
 const SPLIT_DEFAULT = 0.4
@@ -411,8 +550,36 @@ function loadViewMode() {
   return 'table'
 }
 
+function loadGroupByCustomer() {
+  try {
+    const raw = localStorage.getItem(GROUP_BY_CUSTOMER_KEY)
+    if (raw === '0' || raw === 'false') return false
+    if (raw === '1' || raw === 'true') return true
+  } catch {
+    /* ignore */
+  }
+  return true
+}
+
+function persistGroupByCustomer(enabled) {
+  try {
+    localStorage.setItem(GROUP_BY_CUSTOMER_KEY, enabled ? '1' : '0')
+  } catch {
+    /* ignore */
+  }
+}
+
 function defaultOrderForField(field) {
   return field === 'delivery_date' ? 'descending' : 'ascending'
+}
+
+function stripCustomerOrdering(sortValue) {
+  const parts = String(sortValue || '')
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .filter((part) => part.replace(/^-/, '') !== 'customer')
+  return parts.join(',')
 }
 
 /** Migrate legacy JSON sort preference into ordering string once. */
@@ -445,29 +612,35 @@ migrateLegacySortStorage()
 
 const { t } = useI18n()
 const auth = useAuthStore()
+const canSeeSampleOrders = computed(() => auth.isAdmin || auth.isPurchase)
 const route = useRoute()
 const router = useRouter()
 const { state: query, patchReserved } = useListQuerySync({
   keys: {
     q: { type: 'string', default: '' },
-    tab: { type: 'enum', values: ['active', 'done'], default: 'active' },
+    tab: {
+      type: 'enum',
+      values: ['active', 'ready', 'production_complete', 'done', 'sample_active', 'sample_done'],
+      default: 'active',
+    },
     sort: { type: 'string', default: '', storageKey: SORT_KEY },
+    phase: { type: 'enum', values: ['order', 'purchase', 'warehouse', 'production', 'shipping'], default: '' },
+    due: { type: 'enum', values: ['attention', 'overdue', 'today', 'week', 'material_short'], default: '' },
   },
   reservedKeys: ['order', 'stage', 'focusStage'],
 })
-const PAGE_SIZE = 20
+const PAGE_SIZE = 10
 const orders = ref([])
 const arrivalStatusMap = ref({})
 const customers = ref([])
 const listSearch = ref(query.q || '')
 const listViewMode = ref(loadViewMode())
+const groupByCustomer = ref(loadGroupByCustomer())
 const orderTableRef = ref(null)
-const listSentinel = ref(null)
 const listPage = ref(1)
 const pagination = reactive({
   count: 0,
 })
-let listObserver = null
 let listRequestId = 0
 function secondaryOrderingFromSort(sortValue) {
   const raw = String(sortValue || '')
@@ -476,10 +649,12 @@ function secondaryOrderingFromSort(sortValue) {
   return fromOrderingParam(secondary)
 }
 
-function buildCustomerGroupedOrdering(field, order) {
+function buildListOrdering(field, order, grouped = groupByCustomer.value) {
   const secondary = toOrderingParam(field, order, ORDER_SORT_FIELDS)
-  if (!secondary) return 'customer,-delivery_date'
-  return `customer,${secondary}`
+  if (!secondary) {
+    return grouped ? 'customer,-delivery_date' : '-delivery_date'
+  }
+  return grouped ? `customer,${secondary}` : secondary
 }
 
 const listSortField = computed({
@@ -490,7 +665,7 @@ const listSortField = computed({
   set(field) {
     const nextField = TOOLBAR_SORT_FIELDS.has(field) ? field : 'delivery_date'
     const { order } = secondaryOrderingFromSort(query.sort)
-    query.sort = buildCustomerGroupedOrdering(
+    query.sort = buildListOrdering(
       nextField,
       order === 'ascending' || order === 'descending' ? order : defaultOrderForField(nextField),
     )
@@ -505,11 +680,10 @@ const listSortDir = computed({
   },
   set(order) {
     const dir = order === 'ascending' ? 'ascending' : 'descending'
-    query.sort = buildCustomerGroupedOrdering(listSortField.value, dir)
+    query.sort = buildListOrdering(listSortField.value, dir)
   },
 })
 const loading = ref(false)
-const loadingMore = ref(false)
 const saving = ref(false)
 const dialogVisible = ref(false)
 const editingId = ref(null)
@@ -535,11 +709,20 @@ const form = reactive({
   customer: null,
   end_customer: null,
   requirement: '',
+  order_type: 'production',
   order_no: '',
   name: '',
   delivery_date: '',
   delivery_change_reason: '',
+  sample_cost: null,
+  sample_shipping_fee: null,
+  sample_currency: 'CNY',
 })
+const samplePhotoFiles = ref([])
+const samplePhotoFileList = ref([])
+const isSampleForm = computed(
+  () => canSeeSampleOrders.value && form.order_type === 'sample',
+)
 const originalDeliveryDate = ref('')
 const deliveryDateChanged = computed(() => {
   if (!editingId.value) return false
@@ -675,11 +858,9 @@ function onOrderingCustomerChange() {
 function syncTableSortIndicator() {
   if (listViewMode.value !== 'table') return
   nextTick(() => {
-    const { prop, order } = fromOrderingParam(query.sort)
-    if (!prop || !order || !ORDER_SORT_FIELDS.has(prop)) {
-      orderTableRef.value?.clearSort()
-      return
-    }
+    const { prop, order } = secondaryOrderingFromSort(query.sort)
+    orderTableRef.value?.clearSort()
+    if (!prop || !order || !TABLE_SORT_COLUMNS.has(prop)) return
     orderTableRef.value?.sort(prop, order)
   })
 }
@@ -692,13 +873,24 @@ function onToolbarSortDirChange(order) {
   listSortDir.value = order || 'descending'
 }
 
+function onGroupByCustomerChange(enabled) {
+  const next = Boolean(enabled)
+  groupByCustomer.value = next
+  persistGroupByCustomer(next)
+  const { prop, order } = secondaryOrderingFromSort(query.sort)
+  const field = TOOLBAR_SORT_FIELDS.has(prop) ? prop : 'delivery_date'
+  const dir = order === 'ascending' || order === 'descending' ? order : defaultOrderForField(field)
+  query.sort = buildListOrdering(field, dir, next)
+}
+
 function onSortChange({ prop, order }) {
   if (!order || !ORDER_SORT_FIELDS.has(prop)) return
   if (TOOLBAR_SORT_FIELDS.has(prop)) {
-    query.sort = buildCustomerGroupedOrdering(prop, order)
+    query.sort = buildListOrdering(prop, order)
     return
   }
-  query.sort = toOrderingParam(prop, order, ORDER_SORT_FIELDS)
+  const secondary = toOrderingParam(prop, order, ORDER_SORT_FIELDS)
+  query.sort = groupByCustomer.value && secondary ? `customer,${secondary}` : secondary
 }
 
 function onOrderSearch(searchQuery) {
@@ -765,44 +957,124 @@ onBeforeUnmount(() => {
   window.removeEventListener('mousemove', onResizeMove)
   window.removeEventListener('mouseup', onResizeEnd)
   window.removeEventListener('resize', updateSplitHeight)
-  if (listObserver) listObserver.disconnect()
 })
 
-watch(selectedOrderId, async () => {
+watch(selectedOrderId, async (id, prev) => {
+  // 分栏开合会重建表格，需要补回排序箭头
+  if (!id !== !prev) syncTableSortIndicator()
   await nextTick()
   updateSplitHeight()
 })
 
 let listQueryReady = false
-const hasMoreOrders = computed(() => orders.value.length < pagination.count)
 
 watch(
-  () => [query.q, query.tab, query.sort],
+  () => [query.q, query.tab, query.sort, query.phase, query.due],
   () => {
     listSearch.value = query.q || ''
     if (!listQueryReady) return
+    listPage.value = 1
     load()
     syncTableSortIndicator()
   },
 )
 
-function maybeLoadMore() {
-  const el = listSentinel.value
-  if (!el || loading.value || loadingMore.value || !hasMoreOrders.value) return
-  const rect = el.getBoundingClientRect()
-  if (rect.top <= window.innerHeight + 120) load({ append: true })
+function onListPageChange(page) {
+  load({ page: Number(page) || 1 })
 }
 
-function setupListObserver() {
-  if (listObserver) listObserver.disconnect()
-  if (!listSentinel.value) return
-  listObserver = new IntersectionObserver(
-    (entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) load({ append: true })
-    },
-    { root: null, rootMargin: '120px' },
-  )
-  listObserver.observe(listSentinel.value)
+const listTabs = computed(() => {
+  const tabs = [
+    { name: 'active', label: t('order.tabActive') },
+    { name: 'ready', label: t('order.tabMaterialReady') },
+    { name: 'production_complete', label: t('order.tabProductionComplete') },
+    { name: 'done', label: t('order.tabDone') },
+  ]
+  if (canSeeSampleOrders.value) {
+    tabs.push(
+      { name: 'sample_active', label: t('order.tabSampleActive') },
+      { name: 'sample_done', label: t('order.tabSampleDone') },
+    )
+  }
+  return tabs
+})
+const isCompact = computed(() => !!selectedOrderId.value)
+
+// 样品单没有生产阶段；已完成页签里交期筛选没有意义
+const showPhaseFilter = computed(() => !query.tab.startsWith('sample_'))
+const showDueFilter = computed(() => !['done', 'sample_done'].includes(query.tab))
+const phaseValue = computed(() => (query.tab === 'done' ? 'done' : query.phase))
+const phaseOptions = computed(() => [
+  { value: '', label: t('order.filter.allStages') },
+  ...['order', 'purchase', 'warehouse', 'production', 'shipping', 'done'].map((value) => ({
+    value,
+    label: value === 'production' ? t('order.filter.productionQc') : t(`order.stages.${value}`),
+  })),
+])
+const dueOptions = computed(() => {
+  const values = ['attention', 'overdue', 'today', 'week']
+  if (!auth.isCustomer) values.push('material_short')
+  return [
+    { value: '', label: t('order.filter.allDue') },
+    ...values.map((value) => ({ value, label: t(`order.filter.due.${value}`) })),
+  ]
+})
+
+// 完成的订单只在“已完成”页签里，所以选“完成”时切换页签
+function onPhaseChange(value) {
+  if (value === 'done') {
+    query.phase = ''
+    query.tab = 'done'
+    return
+  }
+  if (query.tab === 'done') query.tab = 'active'
+  query.phase = value
+}
+
+const showDocColumn = computed(() => ['ordersheet', 'pi', 'bom', 'shipment'].some((code) => auth.can(`${code}.view`)))
+
+/** 四张单据状态：已确认 ✓ / 草稿 / 缺；无查看权限时后端返回 null，样品单不走这些单据 */
+const DOC_STATES = {
+  done: { mark: () => '✓', tone: 'is-ready' },
+  draft: { mark: () => t('order.docDraft'), tone: 'is-draft' },
+  missing: { mark: () => t('order.docMissing'), tone: 'is-missing' },
+}
+function docFlags(row) {
+  if (row.order_type === 'sample') return []
+  return [
+    ['ORDERSHEET', row.ordersheet_state],
+    ['PI', row.pi_state],
+    ['BOM', row.bom_state],
+    [t('order.docShipment'), row.shipment_state],
+  ]
+    .filter(([, state]) => DOC_STATES[state])
+    .map(([name, state]) => ({ name, mark: DOC_STATES[state].mark(), tone: DOC_STATES[state].tone }))
+}
+const pageCount = computed(() => Math.max(1, Math.ceil(pagination.count / PAGE_SIZE)))
+
+function readyRate(row) {
+  const item = arrivalStatusMap.value[row.order_no]
+  const total = Number(item?.total || 0)
+  if (!total) return null
+  const missing = Number(item.partial || 0) + Number(item.pending || 0)
+  return Math.round(((total - missing) / total) * 100)
+}
+
+function arrivalText(row) {
+  const badge = arrivalBadge(row)
+  if (!badge) return ''
+  return badge.kind === 'ready' ? t('arrival.ready') : t('arrival.short', { count: badge.count })
+}
+
+function deliveryStatus(row) {
+  if (row.current_stage === 'done') return { tone: 'grn', text: t('order.stages.done') }
+  const offset = row.delivery_offset_days
+  if (row.order_type === 'sample' || offset == null) return { tone: 'plain', text: '—' }
+  let tone = 'plain'
+  if (row.border_tone === 'early_ship') tone = 'grn'
+  else if (row.border_tone === 'overdue' || offset <= 0) tone = 'red'
+  else if (row.border_tone === 'due_soon') tone = 'org'
+  return { tone, text: formatAttentionOffset(t, offset) }
 }
 
 function arrivalBadge(row) {
@@ -813,70 +1085,62 @@ function arrivalBadge(row) {
   return { kind: 'short', count: missing }
 }
 
-async function loadArrivalStatus(items, reset) {
+async function loadArrivalStatus(items) {
   if (auth.isCustomer) {
     arrivalStatusMap.value = {}
     return
   }
   const nos = [...new Set(items.map((row) => row.order_no).filter(Boolean))]
-  if (reset) arrivalStatusMap.value = {}
+  arrivalStatusMap.value = {}
   if (!nos.length) return
   try {
     const res = await arrivalOrderStatusApi(nos.join(','))
-    const next = res.data?.items || {}
-    arrivalStatusMap.value = reset ? next : { ...arrivalStatusMap.value, ...next }
+    arrivalStatusMap.value = res.data?.items || {}
   } catch {
     /* 来料状态查询失败时不打断订单列表 */
   }
 }
 
-async function load({ append = false } = {}) {
-  if (append && (loading.value || loadingMore.value || !hasMoreOrders.value)) return
+async function load({ page } = {}) {
+  if (loading.value) return
   const requestId = ++listRequestId
-  const page = append ? listPage.value + 1 : 1
-  if (append) loadingMore.value = true
-  else loading.value = true
+  const targetPage = Number(page) > 0 ? Number(page) : listPage.value || 1
+  loading.value = true
   try {
     const params = {
-      page,
+      page: targetPage,
       page_size: PAGE_SIZE,
       stage: query.tab,
     }
     const q = (query.q || '').trim()
     if (q) params.search = q
-    params.ordering = query.sort
-      ? (String(query.sort).includes('customer') ? query.sort : buildCustomerGroupedOrdering(
-          secondaryOrderingFromSort(query.sort).prop || 'delivery_date',
-          secondaryOrderingFromSort(query.sort).order || defaultOrderForField('delivery_date'),
-        ))
-      : 'customer,-delivery_date'
+    if (showPhaseFilter.value && query.tab !== 'done' && query.phase) params.phase = query.phase
+    if (showDueFilter.value && query.due) params.due = query.due
+    if (query.sort) {
+      const secondary = stripCustomerOrdering(query.sort)
+      const { prop, order } = secondaryOrderingFromSort(secondary || query.sort)
+      const field = ORDER_SORT_FIELDS.has(prop) ? prop : 'delivery_date'
+      const dir = order === 'ascending' || order === 'descending' ? order : defaultOrderForField(field)
+      params.ordering = buildListOrdering(field, dir)
+    } else {
+      params.ordering = buildListOrdering('delivery_date', defaultOrderForField('delivery_date'))
+    }
     const res = await orderListApi(params)
     if (requestId !== listRequestId) return
     const payload = res.data || {}
     const items = Array.isArray(payload.items) ? payload.items : (Array.isArray(payload) ? payload : [])
-    if (append) {
-      orders.value = orders.value.concat(items)
-      listPage.value = page
-    } else {
-      orders.value = items
-      listPage.value = 1
-    }
-    await loadArrivalStatus(items, !append)
+    orders.value = items
+    listPage.value = targetPage
+    await loadArrivalStatus(items)
     if (requestId !== listRequestId) return
-    if (append && !items.length) {
-      pagination.count = orders.value.length
-    } else {
-      const meta = payload.pagination || {}
-      pagination.count = Number(meta.count ?? orders.value.length)
-    }
+    const meta = payload.pagination || {}
+    pagination.count = Number(meta.count ?? orders.value.length)
   } catch (e) {
     if (requestId !== listRequestId) return
     ElMessage.error(e?.message || t('common.error'))
   } finally {
     if (requestId === listRequestId) {
       loading.value = false
-      loadingMore.value = false
-      nextTick(() => maybeLoadMore())
     }
   }
 }
@@ -892,11 +1156,41 @@ function resetForm() {
   form.customer = null
   form.end_customer = null
   form.requirement = ''
+  form.order_type = 'production'
   form.order_no = ''
   form.name = ''
   form.delivery_date = ''
   form.delivery_change_reason = ''
+  form.sample_cost = null
+  form.sample_shipping_fee = null
+  form.sample_currency = 'CNY'
+  samplePhotoFiles.value = []
+  samplePhotoFileList.value = []
   originalDeliveryDate.value = ''
+}
+
+function onSamplePhotoChange(_file, fileList) {
+  samplePhotoFileList.value = fileList
+  samplePhotoFiles.value = fileList.map((item) => item.raw).filter(Boolean)
+}
+
+function onSamplePhotoRemove(_file, fileList) {
+  samplePhotoFileList.value = fileList
+  samplePhotoFiles.value = fileList.map((item) => item.raw).filter(Boolean)
+}
+
+async function uploadSamplePhotos(orderId) {
+  const files = samplePhotoFiles.value.slice()
+  if (!orderId || !files.length) return { ok: true, failed: 0 }
+  let failed = 0
+  for (const file of files) {
+    try {
+      await stageUploadApi(orderId, 'order', file, 'panel')
+    } catch {
+      failed += 1
+    }
+  }
+  return { ok: failed === 0, failed }
 }
 
 async function openCreate() {
@@ -918,12 +1212,18 @@ async function openDuplicate(row) {
   duplicateSourceId.value = row.id
   editingCustomerName.value = ''
   form.customer = row.customer
-  form.end_customer = row.end_customer || null
-  form.requirement = row.requirement || ''
+  form.end_customer = row.order_type === 'sample' ? null : row.end_customer || null
+  form.requirement = row.order_type === 'sample' ? '' : row.requirement || ''
+  form.order_type = row.order_type === 'sample' ? 'sample' : 'production'
   form.order_no = ''
   form.name = row.name || ''
   form.delivery_date = row.delivery_date || ''
   form.delivery_change_reason = ''
+  form.sample_cost = row.sample_cost != null ? Number(row.sample_cost) : null
+  form.sample_shipping_fee = row.sample_shipping_fee != null ? Number(row.sample_shipping_fee) : null
+  form.sample_currency = row.sample_currency || 'CNY'
+  samplePhotoFiles.value = []
+  samplePhotoFileList.value = []
   originalDeliveryDate.value = ''
   try {
     await ensureCustomersLoaded(true)
@@ -939,12 +1239,18 @@ async function openEdit(row) {
   duplicateSourceId.value = null
   editingCustomerName.value = row.customer_detail?.name || ''
   form.customer = row.customer
-  form.end_customer = row.end_customer || null
-  form.requirement = row.requirement || ''
+  form.end_customer = row.order_type === 'sample' ? null : row.end_customer || null
+  form.requirement = row.order_type === 'sample' ? '' : row.requirement || ''
+  form.order_type = row.order_type === 'sample' ? 'sample' : 'production'
   form.order_no = row.order_no
   form.name = row.name || ''
   form.delivery_date = row.delivery_date
   form.delivery_change_reason = ''
+  form.sample_cost = row.sample_cost != null ? Number(row.sample_cost) : null
+  form.sample_shipping_fee = row.sample_shipping_fee != null ? Number(row.sample_shipping_fee) : null
+  form.sample_currency = row.sample_currency || 'CNY'
+  samplePhotoFiles.value = []
+  samplePhotoFileList.value = []
   originalDeliveryDate.value = row.delivery_date || ''
   try {
     await ensureCustomersLoaded(true)
@@ -955,23 +1261,22 @@ async function openEdit(row) {
 }
 
 function isCustomerGroupStart(row, rowIndex) {
+  if (!groupByCustomer.value) return false
   if (rowIndex <= 0) return true
   return orders.value[rowIndex - 1]?.customer !== row.customer
 }
 
 function rowClassName({ row, rowIndex }) {
-  const classes = [`stage-tone-${row.current_stage || 'order'}`]
+  const classes = []
   if (row.id === selectedOrderId.value) classes.push('is-selected-row')
-  if (row.border_tone) classes.push(`border-tone-${row.border_tone}`)
   if (isCustomerGroupStart(row, rowIndex)) classes.push('customer-group-start')
   return classes.join(' ')
 }
 
 function coverCardClass(row) {
   const index = orders.value.findIndex((item) => item.id === row.id)
-  const classes = [`stage-tone-${row.current_stage || 'order'}`]
+  const classes = []
   if (row.id === selectedOrderId.value) classes.push('selected')
-  if (row.border_tone) classes.push(`border-tone-${row.border_tone}`)
   if (isCustomerGroupStart(row, index)) classes.push('customer-group-start')
   return classes
 }
@@ -1032,6 +1337,7 @@ function onDetailLoaded() {
 }
 
 async function submitForm() {
+  if (saving.value) return
   const isEdit = Boolean(editingId.value)
   const isDuplicate = Boolean(duplicateSourceId.value)
   try {
@@ -1042,13 +1348,22 @@ async function submitForm() {
 
   const orderNo = form.order_no.trim()
 
+  const sampleMode = isSampleForm.value
+  const sampleFields = sampleMode
+    ? {
+        sample_cost: form.sample_cost,
+        sample_shipping_fee: form.sample_shipping_fee,
+        sample_currency: form.sample_currency || 'CNY',
+      }
+    : {}
   const payload = isEdit
     ? {
         order_no: orderNo,
         name: form.name.trim(),
         delivery_date: form.delivery_date,
-        end_customer: form.end_customer || null,
-        requirement: (form.requirement || '').trim(),
+        end_customer: sampleMode ? null : form.end_customer || null,
+        requirement: sampleMode ? '' : (form.requirement || '').trim(),
+        ...sampleFields,
         ...(deliveryDateChanged.value
           ? { delivery_change_reason: form.delivery_change_reason.trim() }
           : {}),
@@ -1058,8 +1373,10 @@ async function submitForm() {
         order_no: orderNo,
         name: form.name.trim(),
         delivery_date: form.delivery_date,
-        end_customer: form.end_customer || null,
-        requirement: (form.requirement || '').trim(),
+        end_customer: sampleMode ? null : form.end_customer || null,
+        requirement: sampleMode ? '' : (form.requirement || '').trim(),
+        ...sampleFields,
+        ...(canSeeSampleOrders.value ? { order_type: form.order_type || 'production' } : {}),
       }
   saving.value = true
   try {
@@ -1074,15 +1391,29 @@ async function submitForm() {
     } else if (isDuplicate) {
       const sourceId = duplicateSourceId.value
       const res = await orderDuplicateApi(sourceId, payload)
+      const created = res?.data
+      if (!created?.id) {
+        ElMessage.error(t('common.error'))
+        return
+      }
+      const uploadResult = sampleMode ? await uploadSamplePhotos(created.id) : { ok: true }
       dialogVisible.value = false
       ElMessage.success(t('order.duplicateSuccess'))
+      if (!uploadResult.ok) {
+        ElMessage.warning(t('order.samplePhotosUploadPartial'))
+      }
       await load()
-      await selectOrder(res.data)
+      await selectOrder(created)
     } else {
       const res = await orderCreateApi(payload)
+      const created = res.data
+      const uploadResult = sampleMode ? await uploadSamplePhotos(created?.id) : { ok: true }
       dialogVisible.value = false
+      if (!uploadResult.ok) {
+        ElMessage.warning(t('order.samplePhotosUploadPartial'))
+      }
       await load()
-      await selectOrder(res.data)
+      await selectOrder(created)
     }
   } catch (e) {
     const msg = e?.errors?.order_no?.[0] || e?.errors?.customer?.[0] || e?.message || t('common.error')
@@ -1120,13 +1451,18 @@ watch(
 
 onMounted(async () => {
   window.addEventListener('resize', updateSplitHeight)
-  await Promise.all([load(), loadAttentionBanner()])
+  await Promise.all([load({ page: 1 }), loadAttentionBanner()])
   listQueryReady = true
   applyQuerySelection()
   await nextTick()
-  setupListObserver()
   syncTableSortIndicator()
   updateSplitHeight()
+  // 从工作台点“新建订单”进来：直接打开新建对话框，并把参数清掉，刷新页面不会再弹
+  if (route.query.create === '1') {
+    const { create: _create, ...rest } = route.query
+    router.replace({ query: rest })
+    if (auth.canManageOrders) await openCreate()
+  }
   if (selectedOrderId.value) {
     try {
       await notificationReadOrderApi(selectedOrderId.value)
@@ -1198,10 +1534,13 @@ onMounted(async () => {
   width: 150px;
   flex-shrink: 0;
 }
-.list-sentinel {
-  min-height: 24px;
-  margin-top: 8px;
-  text-align: center;
+.list-pager {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 20px;
   font-size: 13px;
 }
 .split {
@@ -1264,18 +1603,6 @@ onMounted(async () => {
 .split.open .detail-pane {
   height: 100%;
 }
-.order-no-cell {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.red-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #ef4444;
-  flex-shrink: 0;
-}
 .unread-badge {
   display: inline-flex;
   align-items: center;
@@ -1291,14 +1618,9 @@ onMounted(async () => {
   flex-shrink: 0;
 }
 .unread-hints {
-  display: inline-flex;
-  align-items: center;
-  gap: 0;
   color: var(--erp-level-overdue, #dc2626);
   font-size: 12px;
   font-weight: 600;
-  flex-shrink: 0;
-  white-space: nowrap;
 }
 .cover-unread-hints {
   margin: 0 0 4px;
@@ -1306,38 +1628,155 @@ onMounted(async () => {
   font-size: 12px;
   font-weight: 600;
 }
-.order-tabs {
-  flex: 1;
-  min-width: 0;
+.list-pane.panel {
+  padding: 0;
 }
 .tabs-row {
   display: flex;
   align-items: center;
   gap: 12px;
-  margin-bottom: 8px;
   flex-wrap: wrap;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--erp-border);
 }
-.tabs-tools {
+.order-tabs {
+  flex: 1;
+  min-width: 0;
+}
+.order-tabs :deep(.el-tabs__header) {
+  margin: 0;
+}
+.order-tabs :deep(.el-tabs__content),
+.order-tabs :deep(.el-tabs__active-bar),
+.order-tabs :deep(.el-tabs__nav-wrap::after) {
+  display: none;
+}
+.order-tabs :deep(.el-tabs__item) {
+  height: 34px;
+  padding: 0 12px !important;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--erp-muted);
+}
+.order-tabs :deep(.el-tabs__item.is-active) {
+  background: var(--erp-accent-soft);
+  color: var(--erp-accent);
+}
+.view-toggle {
+  display: flex;
+  gap: 4px;
+}
+.view-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--erp-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.view-btn.on {
+  background: var(--erp-accent-soft);
+  color: var(--erp-accent);
+}
+.filter-row {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-left: auto;
+  gap: 12px;
   flex-wrap: wrap;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--erp-border);
 }
-.view-toggle :deep(.el-button) {
-  padding: 8px 10px;
+.filter-row :deep(.search-capsule) {
+  flex: 1 1 220px;
+  max-width: 320px;
 }
-.tabs-tools :deep(.search-capsule) {
+.filter-select {
+  flex: 0 1 130px;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--erp-border);
+  border-radius: 8px;
+  background: #fff;
+  color: #1b2b32;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.filter-select:focus-visible {
+  outline: 3px solid rgba(0, 126, 115, 0.45);
+  outline-offset: 1px;
+}
+.sort-tools {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+.order-table {
+  width: 100%;
+  cursor: pointer;
+}
+.order-table :deep(th.el-table__cell:first-child .cell),
+.order-table :deep(td.el-table__cell:first-child .cell) {
+  padding-left: 20px;
+}
+.product-cell {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
   flex-shrink: 0;
+  overflow: hidden;
+  border: 1px solid var(--erp-border);
+  border-radius: 8px;
+  background: #eef2f2;
+  color: #8a9b9f;
+  font-size: 18px;
+}
+.thumb :deep(.el-image) {
+  width: 100%;
+  height: 100%;
+}
+.product-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.5;
+}
+.product-text .sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--erp-muted);
+  font-size: 12px;
+}
+.product-text .requirement {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .cover-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 14px;
-  padding: 4px 2px 12px;
+  padding: 16px 20px;
 }
 .split.open .cover-grid {
-  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .cover-card {
   display: flex;
@@ -1355,7 +1794,7 @@ onMounted(async () => {
 }
 .cover-card.selected {
   border-color: var(--erp-accent);
-  background: #f0fdfa;
+  background: var(--erp-accent-softer, #f1f8f6);
 }
 .cover-media {
   position: relative;
@@ -1429,75 +1868,68 @@ onMounted(async () => {
   font-size: 12px;
   line-height: 1.4;
 }
-.order-tabs {
-  margin-bottom: 8px;
-}
-.order-tabs :deep(.el-tabs__header) {
-  margin-bottom: 0;
-}
 .sort-dir-select {
   width: 100px;
+}
+.group-by-customer-switch {
+  flex-shrink: 0;
+}
+.group-by-customer-switch :deep(.el-switch__label) {
+  color: var(--erp-muted, #64748b);
+  font-size: 13px;
+}
+.group-by-customer-switch :deep(.el-switch__label.is-active) {
+  color: var(--erp-text, #0f172a);
 }
 :deep(.customer-group-start td) {
   border-top: 3px solid #334155 !important;
 }
-:deep(tr.border-tone-overdue > td) {
-  box-shadow: inset 0 0 0 2px #c62828;
+.cover-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
-:deep(tr.border-tone-due_soon > td) {
-  box-shadow: inset 0 0 0 2px #ef6c00;
+.doc-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
 }
-:deep(tr.border-tone-early_ship > td) {
-  box-shadow: inset 0 0 0 2px #2e7d32;
+.cover-docs {
+  margin-top: 8px;
 }
-:deep(.stage-tone-order .el-tag),
-.cover-card.stage-tone-order {
-  --stage-tone: #64748b;
+.cover-docs small {
+  font-size: 12px;
 }
-:deep(.stage-tone-purchase .el-tag),
-.cover-card.stage-tone-purchase {
-  --stage-tone: #2563eb;
+.doc-chip {
+  padding: 2px 7px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 18px;
+  white-space: nowrap;
 }
-:deep(.stage-tone-warehouse .el-tag),
-.cover-card.stage-tone-warehouse {
-  --stage-tone: #7c3aed;
+.doc-chip.is-ready {
+  background: #e3f3ec;
+  color: #0c6b4a;
 }
-:deep(.stage-tone-production .el-tag),
-.cover-card.stage-tone-production {
-  --stage-tone: #d97706;
+.doc-chip.is-draft {
+  background: #fdf0da;
+  color: #9a5b00;
 }
-:deep(.stage-tone-shipping .el-tag),
-.cover-card.stage-tone-shipping {
-  --stage-tone: #0f766e;
-}
-:deep(.stage-tone-done .el-tag),
-.cover-card.stage-tone-done {
-  --stage-tone: #16a34a;
-}
-:deep(tr.stage-tone-order td:nth-child(1)),
-:deep(tr.stage-tone-purchase td:nth-child(1)),
-:deep(tr.stage-tone-warehouse td:nth-child(1)),
-:deep(tr.stage-tone-production td:nth-child(1)),
-:deep(tr.stage-tone-shipping td:nth-child(1)),
-:deep(tr.stage-tone-done td:nth-child(1)) {
-  box-shadow: inset 4px 0 0 var(--stage-tone, transparent);
+.doc-chip.is-missing {
+  border: 1px dashed #e3a5af;
+  background: #fff;
+  color: #a52e41;
 }
 .cover-card.customer-group-start {
   border-top: 3px solid #334155;
 }
-.cover-card.border-tone-overdue {
-  box-shadow: 0 0 0 3px #c62828;
-}
-.cover-card.border-tone-due_soon {
-  box-shadow: 0 0 0 3px #ef6c00;
-}
-.cover-card.border-tone-early_ship {
-  box-shadow: 0 0 0 3px #2e7d32;
-}
-/* 封面不加阶段左边色条；表格行 stage-tone 侧色与交期粗框仍保留 */
 @media (max-width: 1024px) {
   .split {
     flex-direction: column;
+    align-items: stretch;
     gap: 16px;
     height: auto !important;
   }
@@ -1513,9 +1945,18 @@ onMounted(async () => {
     width: 100%;
     max-height: none;
   }
+  .cover-grid,
+  .split.open .cover-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 768px) {
+  /* 手机上订单标签单独占一行，视图切换换到下一行 */
+  .tabs-row .order-tabs {
+    flex: 1 0 100%;
+    min-width: 0;
+  }
   .split.open .list-pane {
     display: none;
   }

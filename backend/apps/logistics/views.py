@@ -1,5 +1,6 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.files.base import ContentFile
+from django.db import transaction
 from django.db.models import Prefetch
 from django.shortcuts import get_object_or_404
 from rest_framework.parsers import FormParser, MultiPartParser
@@ -11,8 +12,10 @@ from apps.common.permissions import (
     IsNotCustomerRole,
     RequirePermission,
 )
+from apps.audit.models import AuditLog
 from apps.audit.services import recordAuditChanges
 from apps.boms.serializers import compressUploadedImage
+from apps.common.oss_storage import scheduleStorageDeletesAfterCommit
 from apps.common.response import fail, ok
 from apps.logistics.freight import calcAirFreight
 from apps.logistics.models import CompanyProfile, FreightRate, Shipment, ShipmentItem, ShipmentPhoto
@@ -23,6 +26,7 @@ from apps.logistics.serializers import (
     ShipmentSerializer,
 )
 from apps.orders.models import Order
+from apps.ordersheets.prefill import readPrefillSource
 
 
 def shipmentQueryset():
@@ -54,17 +58,20 @@ class OrderShipmentListCreateView(APIView):
     def post(self, request, order_id):
         order = get_object_or_404(Order, pk=order_id)
         data = request.data.copy()
+        source = readPrefillSource(data, "shipment")
         prefill = str(data.pop("prefill_from_ordersheet", "")).lower() in (
             "1",
             "true",
             "yes",
         )
+        if source is None and prefill:
+            source = "ordersheet"
         ser = ShipmentSerializer(
             data=data,
             context={
                 "order": order,
                 "request": request,
-                "prefill_from_ordersheet": prefill,
+                "prefill_source": source,
             },
         )
         if not ser.is_valid():
@@ -120,7 +127,30 @@ class ShipmentDetailView(APIView):
 
     def delete(self, request, shipment_id):
         shipment = get_object_or_404(Shipment, pk=shipment_id)
-        shipment.delete()
+        if shipment.generation_status in (
+            Shipment.GenerationStatus.PENDING,
+            Shipment.GenerationStatus.PROCESSING,
+        ):
+            return fail(
+                "LOGISTICS_GENERATION_BUSY",
+                "单据正在生成中",
+                request=request,
+                status=409,
+            )
+        # 照片随出货单一起删；已生成的单据是阶段附件，保留在文件区
+        photoNames = [photo.file.name for photo in shipment.photos.all() if photo.file]
+        with transaction.atomic():
+            recordAuditChanges(
+                request,
+                shipment,
+                {"invoice_no": shipment.invoice_no, "transport_mode": shipment.transport_mode},
+                {},
+                action=AuditLog.Action.DELETE,
+                target_label=shipment.invoice_no or f"#{shipment.id}",
+                order=shipment.order,
+            )
+            shipment.delete()
+            scheduleStorageDeletesAfterCommit(photoNames)
         return ok({}, message="已删除", request=request)
 
 

@@ -37,6 +37,20 @@ class ProformaInvoice(models.Model):
     offer_note = models.TextField(blank=True, default="")
     payment_terms = models.TextField(blank=True, default="")
     remark = models.TextField(blank=True, default="")
+    exchange_rate = models.DecimalField(
+        max_digits=12, decimal_places=4, null=True, blank=True
+    )
+    order_amount_krw = models.DecimalField(
+        max_digits=16, decimal_places=2, null=True, blank=True
+    )
+    freight_note = models.CharField(max_length=200, blank=True, default="")
+    freight_amount = models.DecimalField(
+        max_digits=16, decimal_places=2, null=True, blank=True
+    )
+    side_schedule_note = models.CharField(max_length=200, blank=True, default="")
+    side_owner_note = models.CharField(max_length=200, blank=True, default="")
+    side_payment_note = models.CharField(max_length=200, blank=True, default="")
+    side_shipping_note = models.TextField(blank=True, default="")
     status = models.CharField(
         max_length=20, choices=Status.choices, default=Status.DRAFT
     )
@@ -81,6 +95,7 @@ class ProformaInvoiceItem(models.Model):
         ProformaInvoice, on_delete=models.CASCADE, related_name="items"
     )
     line_no = models.PositiveIntegerField(default=1)
+    source_line_no = models.CharField(max_length=32, blank=True, default="")
     stock_item = models.ForeignKey(
         "inventory.StockItem",
         null=True,
@@ -108,9 +123,26 @@ class ProformaInvoiceItem(models.Model):
         max_digits=12, decimal_places=6, default=Decimal("0")
     )
     remark = models.TextField(blank=True, default="")
+    picture_text = models.CharField(max_length=500, blank=True, default="")
 
     class Meta:
         ordering = ["line_no", "id"]
 
     def __str__(self):
         return f"{self.line_no}:{self.model_name}"
+
+
+class ProformaItemImage(models.Model):
+    """Extra pictures for one PI line; primary stays on ProformaInvoiceItem.image."""
+
+    item = models.ForeignKey(
+        ProformaInvoiceItem, on_delete=models.CASCADE, related_name="extra_images"
+    )
+    image = models.ForeignKey(
+        ProformaImage, on_delete=models.CASCADE, related_name="item_links"
+    )
+    sort_order = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        ordering = ["sort_order", "id"]
+        unique_together = (("item", "image"),)

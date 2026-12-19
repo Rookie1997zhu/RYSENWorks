@@ -11,6 +11,7 @@ from apps.catalog.serializers import (
 )
 from apps.common.html_sanitize import html_has_content, sanitize_html
 from apps.common.permissions import isCustomerRole
+from apps.common.permission_registry import userHasPermission
 from apps.orders.cover_image import extractFirstImageSrc
 from apps.orders.models import (
     Order,
@@ -61,6 +62,7 @@ class StageAttachmentSerializer(serializers.ModelSerializer):
             "file_url",
             "preview_pdf_url",
             "original_name",
+            "file_size",
             "is_image",
             "display_zone",
             "conversion_status",
@@ -78,6 +80,7 @@ class StageAttachmentSerializer(serializers.ModelSerializer):
             "folder_id",
             "file_url",
             "preview_pdf_url",
+            "file_size",
             "is_image",
             "display_zone",
             "conversion_status",
@@ -267,6 +270,10 @@ class OrderListSerializer(serializers.ModelSerializer):
     cover_image_url = serializers.SerializerMethodField()
     delivery_offset_days = serializers.SerializerMethodField()
     border_tone = serializers.SerializerMethodField()
+    ordersheet_state = serializers.SerializerMethodField()
+    pi_state = serializers.SerializerMethodField()
+    bom_state = serializers.SerializerMethodField()
+    shipment_state = serializers.SerializerMethodField()
 
     class Meta:
         model = Order
@@ -288,6 +295,10 @@ class OrderListSerializer(serializers.ModelSerializer):
             "remark",
             "current_stage",
             "current_stage_label",
+            "order_type",
+            "sample_cost",
+            "sample_shipping_fee",
+            "sample_currency",
             "had_delivery_overdue",
             "delivery_offset_days",
             "border_tone",
@@ -300,8 +311,35 @@ class OrderListSerializer(serializers.ModelSerializer):
             "has_unread_mention",
             "has_unread_reply",
             "cover_image_url",
+            "ordersheet_state",
+            "pi_state",
+            "bom_state",
+            "shipment_state",
         )
         read_only_fields = fields
+
+    def _documentState(self, obj, code, annotation):
+        """单据状态 done / draft / missing；客户账号或没有查看权限时返回 None。"""
+        request = self.context.get("request")
+        user = getattr(request, "user", None) if request else None
+        if not user or isCustomerRole(user):
+            return None
+        if user.role != "admin" and not userHasPermission(user, code):
+            return None
+        # 只有 OrderViewSet 的查询带标记，其它来源返回 None
+        return getattr(obj, annotation, None)
+
+    def get_ordersheet_state(self, obj):
+        return self._documentState(obj, "ordersheet.view", "_ordersheet_state")
+
+    def get_pi_state(self, obj):
+        return self._documentState(obj, "pi.view", "_pi_state")
+
+    def get_bom_state(self, obj):
+        return self._documentState(obj, "bom.view", "_bom_state")
+
+    def get_shipment_state(self, obj):
+        return self._documentState(obj, "shipment.view", "_shipment_state")
 
     def _today(self):
         from django.utils import timezone
@@ -347,6 +385,9 @@ class OrderListSerializer(serializers.ModelSerializer):
         return False
 
     def get_cover_image_url(self, obj):
+        thumb = (getattr(obj, "cover_thumb", "") or "").strip()
+        if thumb:
+            return resignMediaSrc(thumb, self.context.get("request"))
         src = extractFirstImageSrc(getattr(obj, "image_html", "") or "")
         return resignMediaSrc(src, self.context.get("request"))
 
@@ -368,10 +409,24 @@ class OrderSerializer(OrderListSerializer):
     customer_detail = CustomerSerializer(source="customer", read_only=True)
     end_customer_detail = EndCustomerSerializer(source="end_customer", read_only=True)
     delivery_changes = serializers.SerializerMethodField()
+    shortage_in_production = serializers.SerializerMethodField()
 
     class Meta(OrderListSerializer.Meta):
-        fields = OrderListSerializer.Meta.fields + ("image_html", "delivery_changes")
-        read_only_fields = OrderListSerializer.Meta.read_only_fields + ("image_html", "delivery_changes")
+        fields = OrderListSerializer.Meta.fields + (
+            "image_html",
+            "delivery_changes",
+            "shortage_in_production",
+        )
+        read_only_fields = OrderListSerializer.Meta.read_only_fields + (
+            "image_html",
+            "delivery_changes",
+            "shortage_in_production",
+        )
+
+    def get_shortage_in_production(self, obj):
+        from apps.orders.services import computeShortageInProduction
+
+        return computeShortageInProduction(obj)
 
     def get_unread_count(self, obj):
         if hasattr(obj, "_unread_count"):
@@ -412,10 +467,21 @@ class OrderSerializer(OrderListSerializer):
 class OrderWriteSerializer(serializers.ModelSerializer):
     class Meta:
         model = Order
-        fields = ("name", "delivery_date", "end_customer", "requirement")
+        fields = (
+            "name",
+            "delivery_date",
+            "end_customer",
+            "requirement",
+            "sample_cost",
+            "sample_shipping_fee",
+            "sample_currency",
+        )
         extra_kwargs = {
             "end_customer": {"required": False, "allow_null": True},
             "requirement": {"required": False, "allow_blank": True},
+            "sample_cost": {"required": False, "allow_null": True},
+            "sample_shipping_fee": {"required": False, "allow_null": True},
+            "sample_currency": {"required": False, "allow_blank": True},
         }
 
     def validate_name(self, value):
@@ -445,20 +511,50 @@ class OrderWriteSerializer(serializers.ModelSerializer):
         if delivery_date < start:
             raise serializers.ValidationError({"delivery_date": "交货日期不能早于起始日期"})
 
-        if "end_customer" in attrs and self.instance is not None:
-            customer_id = self.instance.customer_id
-            validate_end_customer_belongs(attrs.get("end_customer"), customer_id)
+        is_sample = bool(
+            self.instance is not None and self.instance.order_type == Order.OrderType.SAMPLE
+        )
+        if is_sample:
+            if "end_customer" in attrs:
+                attrs["end_customer"] = None
+            if "requirement" in attrs:
+                attrs["requirement"] = ""
+            if "sample_currency" in attrs:
+                currency = (attrs.get("sample_currency") or "CNY").strip().upper() or "CNY"
+                attrs["sample_currency"] = currency[:8]
+        else:
+            attrs.pop("sample_cost", None)
+            attrs.pop("sample_shipping_fee", None)
+            attrs.pop("sample_currency", None)
+            if "end_customer" in attrs and self.instance is not None:
+                customer_id = self.instance.customer_id
+                validate_end_customer_belongs(attrs.get("end_customer"), customer_id)
         return attrs
 
 
 class OrderCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = Order
-        fields = ("customer", "order_no", "name", "delivery_date", "end_customer", "requirement")
+        fields = (
+            "customer",
+            "order_no",
+            "name",
+            "delivery_date",
+            "end_customer",
+            "requirement",
+            "order_type",
+            "sample_cost",
+            "sample_shipping_fee",
+            "sample_currency",
+        )
         extra_kwargs = {
             "customer": {"required": True},
             "end_customer": {"required": False, "allow_null": True},
             "requirement": {"required": False, "allow_blank": True},
+            "order_type": {"required": False},
+            "sample_cost": {"required": False, "allow_null": True},
+            "sample_shipping_fee": {"required": False, "allow_null": True},
+            "sample_currency": {"required": False, "allow_blank": True},
         }
 
     def validate_order_no(self, value):
@@ -485,6 +581,13 @@ class OrderCreateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("客户必选")
         return value
 
+    def validate_order_type(self, value):
+        value = (value or Order.OrderType.PRODUCTION).strip()
+        allowed = {choice.value for choice in Order.OrderType}
+        if value not in allowed:
+            raise serializers.ValidationError("订单类型不正确")
+        return value
+
     def validate(self, attrs):
         delivery_date = attrs.get("delivery_date")
         if delivery_date is not None:
@@ -492,13 +595,35 @@ class OrderCreateSerializer(serializers.ModelSerializer):
             if delivery_date < start:
                 raise serializers.ValidationError({"delivery_date": "交货日期不能早于起始日期"})
         customer = attrs.get("customer")
-        if customer is not None:
-            validate_end_customer_belongs(attrs.get("end_customer"), customer.pk)
+        order_type = attrs.get("order_type", Order.OrderType.PRODUCTION)
+        if order_type == Order.OrderType.SAMPLE:
+            from apps.orders.services import userCanSeeSampleOrders
+
+            request = self.context.get("request")
+            user = getattr(request, "user", None) if request is not None else None
+            if not userCanSeeSampleOrders(user):
+                raise serializers.ValidationError({"order_type": "无权创建样品单"})
+            attrs["end_customer"] = None
+            attrs["requirement"] = ""
+            currency = (attrs.get("sample_currency") or "CNY").strip().upper() or "CNY"
+            attrs["sample_currency"] = currency[:8]
+        else:
+            if customer is not None:
+                validate_end_customer_belongs(attrs.get("end_customer"), customer.pk)
+            # 生产单不写入样品费用字段
+            attrs.pop("sample_cost", None)
+            attrs.pop("sample_shipping_fee", None)
+            attrs.pop("sample_currency", None)
         return attrs
 
     def create(self, validated_data):
         user = self.context["request"].user
         order_no = validated_data.pop("order_no")
+        validated_data.setdefault("order_type", Order.OrderType.PRODUCTION)
+        if validated_data.get("order_type") != Order.OrderType.SAMPLE:
+            validated_data.pop("sample_cost", None)
+            validated_data.pop("sample_shipping_fee", None)
+            validated_data.pop("sample_currency", None)
         with transaction.atomic():
             order = Order.objects.create(
                 created_by=user,
@@ -755,6 +880,7 @@ class OrderQualityInspectionWriteSerializer(serializers.Serializer):
 
 class OrderScheduleSerializer(serializers.ModelSerializer):
     start_date = serializers.SerializerMethodField()
+    customer_name = serializers.CharField(source="customer.name", read_only=True)
     milestones = OrderMilestoneSerializer(many=True, read_only=True)
 
     class Meta:
@@ -763,6 +889,7 @@ class OrderScheduleSerializer(serializers.ModelSerializer):
             "id",
             "order_no",
             "name",
+            "customer_name",
             "start_date",
             "delivery_date",
             "current_stage",

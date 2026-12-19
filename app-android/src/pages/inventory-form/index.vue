@@ -1,45 +1,40 @@
 <template>
-  <view class="page">
+  <AppPage composer>
     <view class="card">
-      <view class="field">
-        <text class="label">{{ t('inventoryForm.image') }}</text>
+      <Field :label="t('inventoryForm.image')" :required="!isEdit">
         <view class="image-box" @click="onPickImage">
           <image v-if="imagePreview" class="preview" :src="imagePreview" mode="aspectFill" />
           <text v-else class="pick-hint">{{ t('inventoryForm.pickImage') }}</text>
         </view>
-      </view>
+      </Field>
 
-      <view class="field">
-        <text class="label">{{ t('inventoryForm.code') }}</text>
+      <Field :label="t('inventoryForm.code')" required>
         <input v-model="form.code" class="input" maxlength="64" />
-      </view>
-      <view class="field">
-        <text class="label">{{ t('inventoryForm.name') }}</text>
+      </Field>
+      <Field :label="t('inventoryForm.name')" required>
         <input v-model="form.name" class="input" maxlength="200" />
-      </view>
-      <view class="field">
-        <text class="label">{{ t('inventoryForm.modelNo') }}</text>
+      </Field>
+      <Field :label="t('inventoryForm.modelNo')" required>
         <input v-model="form.model_no" class="input" maxlength="200" />
-      </view>
-      <view v-if="!isEdit" class="field">
-        <text class="label">{{ t('inventoryForm.quantity') }}</text>
+      </Field>
+      <Field v-if="!isEdit" :label="t('inventoryForm.quantity')" required>
         <input v-model="form.quantity" class="input" type="number" />
-      </view>
-      <view v-else class="hint">{{ t('inventoryForm.quantityHint') }}</view>
-      <view class="field">
-        <text class="label">{{ t('inventoryForm.shelf') }}</text>
+      </Field>
+      <text v-else class="hint">{{ t('inventoryForm.quantityHint') }}</text>
+      <Field :label="t('inventoryForm.shelf')" required>
         <input v-model="form.shelf_location" class="input" maxlength="200" />
-      </view>
-      <view class="field">
-        <text class="label">{{ t('inventoryForm.supplier') }}</text>
+      </Field>
+      <Field :label="t('inventoryForm.supplier')">
         <input v-model="form.supplier_name" class="input" maxlength="200" />
-      </view>
-
-      <button class="submit" :loading="submitting" @click="onSubmit">
-        {{ t('inventoryForm.submit') }}
-      </button>
+      </Field>
     </view>
-  </view>
+
+    <BottomActionBar>
+      <AppButton variant="primary" block :loading="submitting" @click="onSubmit">
+        {{ t('inventoryForm.submit') }}
+      </AppButton>
+    </BottomActionBar>
+  </AppPage>
 </template>
 
 <script setup>
@@ -51,6 +46,10 @@ import {
   inventoryDetailApi,
   inventoryUpdateApi,
 } from '../../api/index.js'
+import AppButton from '../../components/app/AppButton.vue'
+import AppPage from '../../components/app/AppPage.vue'
+import BottomActionBar from '../../components/app/BottomActionBar.vue'
+import Field from '../../components/app/Field.vue'
 import { setNavTitle } from '../../i18n/index.js'
 import { getUser, isLoggedIn } from '../../stores/auth.js'
 import { canOperateInventory } from '../../utils/permissions.js'
@@ -207,39 +206,27 @@ onLoad(async (query) => {
 })
 </script>
 
-<style scoped>
-.page {
-  min-height: 100vh;
-  padding: 24rpx 28rpx calc(40rpx + env(safe-area-inset-bottom));
-  background: #f4f6f8;
-  box-sizing: border-box;
-}
+<style lang="scss" scoped>
+@import '../../styles/tokens.scss';
+
 .card {
-  background: #fff;
-  border-radius: 14rpx;
-  padding: 28rpx;
-}
-.field {
-  margin-bottom: 24rpx;
-}
-.label {
-  display: block;
-  font-size: 26rpx;
-  color: #667;
-  margin-bottom: 10rpx;
+  background: $rw-paper;
+  border-radius: $rw-radius-card;
+  padding: $rw-space-lg;
+  margin-bottom: 160rpx;
 }
 .input {
-  height: 76rpx;
-  padding: 0 20rpx;
-  background: #f8fafb;
-  border-radius: 10rpx;
-  font-size: 28rpx;
-  box-sizing: border-box;
+  flex: 1;
+  min-height: 64rpx;
+  font-size: $rw-font-body;
+  color: $rw-text;
+  background: transparent;
 }
 .image-box {
+  width: 100%;
   height: 240rpx;
-  border-radius: 12rpx;
-  background: #f8fafb;
+  border-radius: $rw-radius-control;
+  background: $rw-bg;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -250,18 +237,13 @@ onLoad(async (query) => {
   height: 100%;
 }
 .pick-hint {
-  font-size: 26rpx;
-  color: #889;
+  font-size: $rw-font-aux;
+  color: $rw-muted;
 }
 .hint {
   display: block;
-  margin-bottom: 20rpx;
-  font-size: 24rpx;
-  color: #889;
-}
-.submit {
-  margin-top: 8rpx;
-  background: #1a3a4a !important;
-  color: #fff !important;
+  margin-bottom: $rw-space-lg;
+  font-size: $rw-font-chip;
+  color: $rw-muted;
 }
 </style>

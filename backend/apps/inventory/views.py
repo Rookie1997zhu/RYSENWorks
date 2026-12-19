@@ -1,5 +1,5 @@
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Count, Q, Sum
 from django.utils import timezone
 from rest_framework import mixins, serializers, viewsets
 from rest_framework.decorators import action
@@ -34,6 +34,23 @@ def applyStockItemOrdering(queryset, ordering_param: str):
         return queryset
     order_expr = f"-{field}" if descending else field
     return queryset.order_by(order_expr, "id")
+
+
+def summarizeStock():
+    """页头统计：全部在库物料 + 本月（当地时间）出入库笔数。"""
+    items = StockItem.objects.filter(is_deleted=False).aggregate(
+        item_count=Count("id"), total_quantity=Sum("quantity")
+    )
+    month_start = timezone.localtime().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    movements = StockMovement.objects.filter(created_at__gte=month_start).aggregate(
+        month_in=Count("id", filter=Q(movement_type=StockMovement.MovementType.IN)),
+        month_out=Count("id", filter=Q(movement_type=StockMovement.MovementType.OUT)),
+    )
+    return {
+        "item_count": items["item_count"],
+        "total_quantity": items["total_quantity"] or 0,
+        **movements,
+    }
 
 
 class StockItemSerializer(serializers.ModelSerializer):
@@ -250,7 +267,9 @@ class StockItemViewSet(viewsets.ReadOnlyModelViewSet):
         ctx = {"request": request}
         if page is not None:
             serializer = StockItemSerializer(page, many=True, context=ctx)
-            return self.get_paginated_response(serializer.data)
+            response = self.get_paginated_response(serializer.data)
+            response.data["data"]["summary"] = summarizeStock()
+            return response
         return ok(StockItemSerializer(queryset, many=True, context=ctx).data, request=request)
 
     def retrieve(self, request, *args, **kwargs):

@@ -6,6 +6,12 @@ from apps.boms.views import (
     BomDocumentListCreateView,
     BomGenerateDocumentView,
     BomImageUploadView,
+    BomImportDocumentView,
+    BomSmartImportCancelView,
+    BomSmartImportConfirmView,
+    BomSmartImportDetailView,
+    BomSmartImportListCreateView,
+    BomSmartImportRetryView,
     OrderBomListCreateView,
 )
 
@@ -14,6 +20,36 @@ urlpatterns = [
         "orders/<int:order_id>/boms/",
         OrderBomListCreateView.as_view(),
         name="order-boms",
+    ),
+    path(
+        "orders/<int:order_id>/boms/import-document/",
+        BomImportDocumentView.as_view(),
+        name="bom-import-document",
+    ),
+    path(
+        "orders/<int:order_id>/boms/smart-imports/",
+        BomSmartImportListCreateView.as_view(),
+        name="bom-smart-imports",
+    ),
+    path(
+        "orders/<int:order_id>/boms/smart-imports/<int:import_id>/",
+        BomSmartImportDetailView.as_view(),
+        name="bom-smart-import-detail",
+    ),
+    path(
+        "orders/<int:order_id>/boms/smart-imports/<int:import_id>/confirm/",
+        BomSmartImportConfirmView.as_view(),
+        name="bom-smart-import-confirm",
+    ),
+    path(
+        "orders/<int:order_id>/boms/smart-imports/<int:import_id>/cancel/",
+        BomSmartImportCancelView.as_view(),
+        name="bom-smart-import-cancel",
+    ),
+    path(
+        "orders/<int:order_id>/boms/smart-imports/<int:import_id>/retry/",
+        BomSmartImportRetryView.as_view(),
+        name="bom-smart-import-retry",
     ),
     path(
         "orders/<int:order_id>/bom-documents/",

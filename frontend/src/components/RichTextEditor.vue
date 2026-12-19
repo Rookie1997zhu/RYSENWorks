@@ -108,6 +108,8 @@ const props = defineProps({
   mentionEmptyLabel: { type: String, default: '' },
   /** 新插入图片的默认宽度百分比（相对编辑器内容区） */
   defaultImagePercent: { type: Number, default: 100 },
+  /** 关掉后工具栏不显示插入附件按钮 */
+  attachable: { type: Boolean, default: true },
 })
 
 const emit = defineEmits(['update:modelValue'])
@@ -160,7 +162,7 @@ const toolbar = {
   container: [
     ['bold', 'italic', 'underline'],
     [{ list: 'ordered' }, { list: 'bullet' }],
-    ['link', 'image', 'attach'],
+    ['link', 'image', ...(props.attachable ? ['attach'] : [])],
   ],
   // handler 必须在工具栏初始化时就存在，否则 Quill 不会给未注册格式 attach 绑定点击
   handlers: {
@@ -828,7 +830,7 @@ defineExpose({ getHtml, hasContent, clear, getMentionedUserIds })
   margin: 0 1px;
   border-radius: 4px;
   background: #ecfdf5;
-  color: #0f766e;
+  color: var(--erp-accent, #007e73);
   font-weight: 600;
 }
 </style>

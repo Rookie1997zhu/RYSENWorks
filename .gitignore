@@ -1,6 +1,7 @@
 .env
 .env.production
 api key.md
+apikey.md
 账户信息.md
 .DS_Store
 backend/db.sqlite3

@@ -115,7 +115,7 @@ class OrderDuplicateApiTests(TestCase):
         self.source.refresh_from_db()
         self.assertEqual(self.source.current_stage, Order.Stage.PURCHASE)
 
-    def test_stage_attachments_summary_counts_panel_zone(self):
+    def test_stage_attachments_summary_includes_bom_files(self):
         StageAttachment.objects.create(
             order=self.source,
             stage=Order.Stage.PURCHASE,
@@ -131,7 +131,7 @@ class OrderDuplicateApiTests(TestCase):
         res = self.client.get(f"/api/orders/{self.source.id}/stages/purchase/attachments/summary/")
         self.assertEqual(res.status_code, 200, res.data)
         data = res.data["data"]
-        self.assertEqual(data["file_count"], 1)
+        self.assertEqual(data["file_count"], 2)
         self.assertEqual(data["folder_count"], 2)
         self.assertEqual(data["pending_review_count"], 0)
         listing = self.client.get(f"/api/orders/{self.source.id}/stages/purchase/attachments/")

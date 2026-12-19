@@ -3,6 +3,7 @@ import os
 import re
 import zipfile
 from collections.abc import Iterator
+from urllib.parse import quote
 
 from django.conf import settings
 
@@ -10,6 +11,40 @@ from apps.common.streaming import CHUNK_SIZE
 from apps.orders.models import StageAttachment, StageFolder
 
 logger = logging.getLogger(__name__)
+
+# 已压缩格式直接装包（ZIP_STORED），避免二次压缩消耗 CPU 与时间
+PRECOMPRESSED_EXTS = {
+    ".xlsx",
+    ".docx",
+    ".pptx",
+    ".pdf",
+    ".jpg",
+    ".jpeg",
+    ".png",
+    ".gif",
+    ".webp",
+    ".zip",
+    ".rar",
+    ".7z",
+    ".gz",
+    ".mp4",
+    ".mov",
+}
+
+
+def compressionForPath(archive_path: str) -> int:
+    _, ext = os.path.splitext((archive_path or "").lower())
+    if ext in PRECOMPRESSED_EXTS:
+        return zipfile.ZIP_STORED
+    return zipfile.ZIP_DEFLATED
+
+
+def _openAttachmentStream(attachment: StageAttachment):
+    storage = attachment.file.storage
+    open_stream = getattr(storage, "openStream", None)
+    if callable(open_stream):
+        return open_stream(attachment.file.name)
+    return attachment.file.open("rb")
 
 
 def archiveMaxFiles() -> int:
@@ -163,7 +198,12 @@ def iterZipStream(empty_dirs: list[str], files: list[tuple[str, StageAttachment]
                 truncated_at = archive_path
                 break
             try:
-                with attachment.file.open("rb") as source, zf.open(archive_path, "w") as target:
+                info = zipfile.ZipInfo(archive_path)
+                info.compress_type = compressionForPath(archive_path)
+                with _openAttachmentStream(attachment) as source, zf.open(info, "w") as target:
+                    header_chunk = sink.drain()
+                    if header_chunk:
+                        yield header_chunk
                     while True:
                         block = source.read(CHUNK_SIZE)
                         if not block:
@@ -213,9 +253,18 @@ def iterZipStream(empty_dirs: list[str], files: list[tuple[str, StageAttachment]
 def streamFolderZipResponse(filename: str, empty_dirs, files):
     from django.http import StreamingHttpResponse
 
+    safe_name = f"{sanitizeZipPath(filename)}.zip"
+    ascii_fallback = re.sub(r"[^\x20-\x7e]+", "_", safe_name)
+    if not ascii_fallback.strip("_."):
+        ascii_fallback = "folder.zip"
+    quoted = quote(safe_name)
+
     response = StreamingHttpResponse(
         iterZipStream(empty_dirs, files),
         content_type="application/zip",
     )
-    response["Content-Disposition"] = f'attachment; filename="{sanitizeZipPath(filename)}.zip"'
+    response["Content-Disposition"] = (
+        f'attachment; filename="{ascii_fallback}"; filename*=UTF-8\'\'{quoted}'
+    )
+    response["X-Accel-Buffering"] = "no"
     return response
